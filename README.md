@@ -37,19 +37,18 @@ signs the session cookie (changing it signs everyone out). All ports bind to 127
 
 1. In `.env`, fill `TP_KITE_API_KEY`, `TP_KITE_API_SECRET`, `TP_FYERS_CLIENT_ID`, `TP_FYERS_SECRET_KEY`.
    `TP_TOKEN_KEY` encrypts stored tokens (generate with `uv run python -m app.ingest.login genkey`).
-2. Set the redirect URL of the Kite app to `http://127.0.0.1:8765/kite/callback` and of the Fyers app to
-   `http://127.0.0.1:8765/fyers/callback` (or set `TP_KITE_REDIRECT_URI` / `TP_FYERS_REDIRECT_URI` to the
-   ones you use; the login then asks you to paste the redirected URL).
-3. `docker compose up -d --force-recreate ingestor` so the container picks up the keys.
+2. Set the redirect URL of the Kite app to `http://127.0.0.1:8080/api/v1/broker/kite/callback` and of the
+   Fyers app to `http://127.0.0.1:8080/api/v1/broker/fyers/callback` (the dashboard receives the login).
+3. `docker compose up -d --force-recreate api ingestor` so the containers pick up the keys.
 
 ### Every trading morning (before 09:00 IST)
 
-```bash
-uv run python -m app.ingest.login kite     # opens Zerodha login; token stored encrypted
-uv run python -m app.ingest.login fyers    # optional: only needed for backfill
-```
+Open the dashboard's **System** page and click **Log in to Kite**. Sign in on Zerodha's page (password and
+TOTP go to Zerodha only); you land back on the dashboard and the market feed starts within a minute. Click
+**Log in to Fyers** only on days you run a backfill. Tokens expire at 06:00 IST.
 
-Without a Kite session the stream stays off and an alert is logged (HLD §11). Tokens expire at 06:00 IST.
+Without a Kite session the stream stays off, the System page shows a warning, and an alert is logged
+(HLD §11). Fallback without the dashboard: `uv run python -m app.ingest.login kite|fyers`.
 
 ### History backfill
 

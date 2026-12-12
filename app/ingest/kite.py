@@ -13,6 +13,7 @@ import io
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -57,6 +58,14 @@ def parse_kite_ts(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def kite_login_url(cfg: KiteConfig, api_key: str, redirect_params: dict[str, str] | None = None) -> str:
+    """Zerodha's login page. ``redirect_params`` come back on the redirect URL (used for the state)."""
+    q = {"api_key": api_key, "v": "3"}
+    if redirect_params:
+        q["redirect_params"] = urlencode(redirect_params)
+    return f"{cfg.login_url}?{urlencode(q)}"
+
+
 class KiteRest:
     def __init__(
         self,
@@ -76,8 +85,8 @@ class KiteRest:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    def login_url(self) -> str:
-        return f"{self._cfg.login_url}?api_key={self._api_key}&v=3"
+    def login_url(self, redirect_params: dict[str, str] | None = None) -> str:
+        return kite_login_url(self._cfg, self._api_key, redirect_params)
 
     def _auth(self) -> dict[str, str]:
         if not self._token:

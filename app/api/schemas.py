@@ -40,10 +40,15 @@ class FeedStatus(BaseModel):
 
 class BrokerSessionStatus(BaseModel):
     broker: str
+    configured: bool  # API keys and TP_TOKEN_KEY are set, so the dashboard can start a login
     valid: bool
     user_id: str | None
     obtained_at: datetime | None
     expires_at: datetime | None
+
+
+class BrokerLoginStart(BaseModel):
+    url: str  # the broker's own login page; the browser goes there and comes back to the callback
 
 
 class Health(BaseModel):

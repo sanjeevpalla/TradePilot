@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlsplit
+
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from pydantic import SecretStr
 from redis.asyncio import Redis
 
@@ -13,6 +17,7 @@ from app.api.main import app
 from app.core.clock import SystemClock
 from app.core.config import Settings, load_config
 from app.db.session import make_engine, make_sessionmaker
+from app.ingest import broker_login
 from app.ingest.calendar import TradingCalendar
 from tests.conftest import ROOT
 
@@ -34,7 +39,15 @@ def test_throttle():
 
 @pytest.fixture
 async def client():
-    settings = Settings(dashboard_password=SecretStr("pw"), api_secret=SecretStr("secret"))
+    # Broker keys are blanked so the tests never depend on (or use) the real ones in .env.
+    settings = Settings(
+        dashboard_password=SecretStr("pw"),
+        api_secret=SecretStr("secret"),
+        kite_api_key="",
+        kite_api_secret=SecretStr(""),
+        fyers_client_id="",
+        fyers_secret_key=SecretStr(""),
+    )
     engine = make_engine(settings.database_url)
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     try:
@@ -92,3 +105,69 @@ async def test_login_and_read_endpoints(client):
 
     await client.post("/api/v1/auth/logout")
     assert (await client.get("/api/v1/auth/me")).json() == {"authenticated": False}
+
+
+async def _sign_in(client) -> None:
+    assert (await client.post("/api/v1/auth/login", json={"password": "pw"})).status_code == 200
+
+
+def _with_kite_keys() -> None:
+    st = app.state.tp
+    st.settings = st.settings.model_copy(
+        update={
+            "kite_api_key": "testkey",
+            "kite_api_secret": SecretStr("testsecret"),
+            "token_key": SecretStr(Fernet.generate_key().decode()),
+        }
+    )
+
+
+async def test_broker_login_needs_sign_in_and_keys(client):
+    assert (await client.post("/api/v1/broker/kite/login")).status_code == 401
+    await _sign_in(client)
+    h = (await client.get("/api/v1/health")).json()
+    assert [b["configured"] for b in h["brokers"]] == [False, False]
+    r = await client.post("/api/v1/broker/kite/login")
+    assert r.status_code == 503 and "TP_KITE_API_KEY" in r.json()["detail"]
+    assert (await client.post("/api/v1/broker/zerodha/login")).status_code == 422
+
+
+async def test_broker_login_round_trip(client, monkeypatch):
+    await _sign_in(client)
+    _with_kite_keys()
+    url = (await client.post("/api/v1/broker/kite/login")).json()["url"]
+    q = parse_qs(urlsplit(url).query)
+    assert q["api_key"] == ["testkey"] and q["v"] == ["3"]
+    state = parse_qs(q["redirect_params"][0])["state"][0]
+
+    seen = {}
+
+    async def fake_exchange(settings, cfg, sessions, broker, code, now):
+        seen.update(broker=broker, code=code)
+        return broker_login.LoginResult(broker, "AB1234", datetime(2030, 1, 1, tzinfo=UTC))
+
+    monkeypatch.setattr(broker_login, "exchange", fake_exchange)
+    cb = "/api/v1/broker/kite/callback"
+    params = {"request_token": "rt1", "action": "login", "status": "success", "state": state}
+
+    r = await client.get(cb, params=params)  # no cookie needed: the state is the proof
+    assert r.status_code == 303
+    assert parse_qs(urlsplit(r.headers["location"]).query) == {
+        "broker": ["kite"],
+        "login": ["ok"],
+        "user": ["AB1234"],
+    }
+    assert seen == {"broker": "kite", "code": "rt1"}
+
+    # The state is single use, and a login that the dashboard did not start is refused.
+    for p in (params, {**params, "state": "forged"}, {"request_token": "rt2"}):
+        r = await client.get(cb, params=p)
+        back = parse_qs(urlsplit(r.headers["location"]).query)
+        assert back["login"] == ["error"] and "not started from the dashboard" in back["detail"][0]
+    assert seen["code"] == "rt1"
+
+    # A state minted for Kite cannot complete a Fyers login.
+    url = (await client.post("/api/v1/broker/kite/login")).json()["url"]
+    state = parse_qs(parse_qs(urlsplit(url).query)["redirect_params"][0])["state"][0]
+    r = await client.get("/api/v1/broker/fyers/callback", params={"auth_code": "x", "state": state})
+    assert parse_qs(urlsplit(r.headers["location"]).query)["login"] == ["error"]

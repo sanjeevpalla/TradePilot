@@ -1,10 +1,10 @@
 """Daily broker login: ``uv run python -m app.ingest.login kite|fyers`` (HLD §12, §11).
 
-Login stays manual: the trader signs in on the broker's own page (password and TOTP are never seen or
-stored by TradePilot). The broker then redirects to the app's redirect URL with a one-time code:
+The usual way to log in is the dashboard's Log in button (System page). This command is the fallback when
+the dashboard is not running. The trader signs in on the broker's own page (password and TOTP are never
+seen or stored by TradePilot); the broker redirects with a one-time code:
 
-- If the redirect URL is http://127.0.0.1:<port>/... (recommended), this command listens there and
-  captures the code automatically.
+- If the redirect URL is on 127.0.0.1 and its port is free, this command listens there and captures it.
 - Otherwise, paste the full URL the browser ends up on when asked.
 
 ``genkey`` prints a new TP_TOKEN_KEY for .env.
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import secrets
 import sys
 import threading
 import webbrowser
@@ -26,9 +25,7 @@ from cryptography.fernet import Fernet
 from app.core.clock import IST, SystemClock
 from app.core.config import Settings, load_config
 from app.db.session import make_engine, make_sessionmaker
-from app.ingest.fyers import FyersRest
-from app.ingest.kite import KiteRest
-from app.ingest.sessions import SessionStore, TokenCipher
+from app.ingest.broker_login import CODE_PARAM, BrokerLoginError, exchange, login_url, missing_settings
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -73,11 +70,16 @@ def obtain_code(login_url: str, redirect_uri: str, key: str) -> str:
     print(f"\nOpen this URL and sign in:\n  {login_url}\n")
     webbrowser.open(login_url)
     if urlsplit(redirect_uri).hostname in LOCAL_HOSTS:
-        print(f"Waiting for the redirect on {redirect_uri} ...")
-        code = wait_for_redirect(redirect_uri, key)
-        if code:
-            return code
-        print("No redirect received.")
+        try:
+            print(f"Waiting for the redirect on {redirect_uri} ...")
+            code = wait_for_redirect(redirect_uri, key)
+            if code:
+                return code
+            print("No redirect received.")
+        except OSError:
+            # The port is taken, normally by the dashboard; it will refuse this login (no state), but the
+            # browser's address bar still holds the code.
+            print("The redirect port is in use (dashboard running?). Prefer the dashboard's Log in button.")
     pasted = input("Paste the full URL your browser was redirected to: ")
     code = code_from_url(pasted, key)
     if not code:
@@ -88,41 +90,22 @@ def obtain_code(login_url: str, redirect_uri: str, key: str) -> str:
 async def login(broker: str) -> None:
     settings = Settings()
     cfg = load_config(settings.config_path).config
-    clock = SystemClock()
+    missing = missing_settings(settings, broker)
+    if missing:
+        sys.exit(f"Set {', '.join(missing)} in .env first.")
+    redirect = settings.kite_redirect_uri if broker == "kite" else settings.fyers_redirect_uri
+    code = obtain_code(login_url(settings, cfg, broker), redirect, CODE_PARAM[broker])
     engine = make_engine(settings.database_url)
-    store = SessionStore(make_sessionmaker(engine), TokenCipher(settings.token_key.get_secret_value()))
     try:
-        if broker == "kite":
-            if not settings.kite_api_key or not settings.kite_api_secret.get_secret_value():
-                sys.exit("Set TP_KITE_API_KEY and TP_KITE_API_SECRET in .env first.")
-            kite = KiteRest(cfg.kite, settings.kite_api_key)
-            try:
-                code = obtain_code(kite.login_url(), settings.kite_redirect_uri, "request_token")
-                data = await kite.create_session(code, settings.kite_api_secret.get_secret_value())
-                token, user = data["access_token"], data.get("user_id")
-                await kite.profile()  # proves the token works
-            finally:
-                await kite.aclose()
-        else:
-            if not settings.fyers_client_id or not settings.fyers_secret_key.get_secret_value():
-                sys.exit("Set TP_FYERS_CLIENT_ID and TP_FYERS_SECRET_KEY in .env first.")
-            fy = FyersRest(cfg.fyers, settings.fyers_client_id)
-            try:
-                state = secrets.token_urlsafe(16)
-                code = obtain_code(
-                    fy.auth_url(settings.fyers_redirect_uri, state), settings.fyers_redirect_uri, "auth_code"
-                )
-                token = await fy.validate_authcode(code, settings.fyers_secret_key.get_secret_value())
-                user = (await fy.profile()).get("fy_id")
-            finally:
-                await fy.aclose()
-        expires = await store.save(broker, token, user, clock.now())
-        print(
-            f"\n{broker} session stored for {user or 'user'}; valid until "
-            f"{expires.astimezone(IST):%Y-%m-%d %H:%M} IST."
-        )
+        r = await exchange(settings, cfg, make_sessionmaker(engine), broker, code, SystemClock().now())
+    except BrokerLoginError as e:
+        sys.exit(str(e))
     finally:
         await engine.dispose()
+    print(
+        f"\n{broker} session stored for {r.user_id or 'user'}; valid until "
+        f"{r.expires_at.astimezone(IST):%Y-%m-%d %H:%M} IST."
+    )
 
 
 def main() -> None:

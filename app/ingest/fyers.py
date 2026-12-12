@@ -34,6 +34,11 @@ class FyersTokenError(FyersError):
     pass
 
 
+def fyers_auth_url(cfg: FyersConfig, client_id: str, redirect_uri: str, state: str) -> str:
+    q = {"client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "state": state}
+    return f"{cfg.api}/generate-authcode?{urlencode(q)}"
+
+
 class FyersRest:
     def __init__(
         self,
@@ -52,13 +57,7 @@ class FyersRest:
         await self._client.aclose()
 
     def auth_url(self, redirect_uri: str, state: str) -> str:
-        q = {
-            "client_id": self._client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "state": state,
-        }
-        return f"{self._cfg.api}/generate-authcode?{urlencode(q)}"
+        return fyers_auth_url(self._cfg, self._client_id, redirect_uri, state)
 
     async def _call(self, method: str, url: str, **kw) -> dict[str, Any]:
         try:

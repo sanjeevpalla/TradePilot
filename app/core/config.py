@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     # Broker credentials (HLD §12). SecretStr keeps them out of reprs and logs.
     kite_api_key: str = ""
     kite_api_secret: SecretStr = SecretStr("")
-    kite_redirect_uri: str = "http://127.0.0.1:8765/kite/callback"
+    kite_redirect_uri: str = "http://127.0.0.1:8080/api/v1/broker/kite/callback"
     fyers_client_id: str = ""
     fyers_secret_key: SecretStr = SecretStr("")
-    fyers_redirect_uri: str = "http://127.0.0.1:8765/fyers/callback"
+    fyers_redirect_uri: str = "http://127.0.0.1:8080/api/v1/broker/fyers/callback"
     token_key: SecretStr = SecretStr("")  # Fernet key for access tokens at rest
 
     # Dashboard / API (HLD §9.1, §12): single user, signed session cookie.

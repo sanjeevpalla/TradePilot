@@ -12,14 +12,18 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import IST, polling_tier
-from app.core.config import AppConfig
+from app.core.config import AppConfig, Settings
 from app.db.models import Candle, NewsItem
 from app.db.repos import market as market_repo
 from app.db.repos import news as news_repo
+from app.ingest import broker_login
+from app.ingest.broker_login import BrokerLoginError, LoginResult
 from app.ingest.candles import ist_midnight
+
+__all__ = ["BrokerLoginError", "LoginResult"]
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,28 @@ async def broker_status(session: AsyncSession, broker: str, now: datetime) -> Br
     if row is None:
         return BrokerStatus(broker, False, None, None, None)
     return BrokerStatus(broker, row.expires_at > now, row.user_id, row.obtained_at, row.expires_at)
+
+
+def broker_configured(settings: Settings, broker: str) -> bool:
+    return not broker_login.missing_settings(settings, broker)
+
+
+async def start_broker_login(redis: Redis, settings: Settings, cfg: AppConfig, broker: str) -> str:
+    """Login URL on the broker's own page, carrying a one-time state (raises BrokerLoginError)."""
+    return await broker_login.start(redis, settings, cfg, broker)
+
+
+async def finish_broker_login(
+    redis: Redis,
+    settings: Settings,
+    cfg: AppConfig,
+    sessions: async_sessionmaker[AsyncSession],
+    broker: str,
+    params: dict[str, str],
+    now: datetime,
+) -> LoginResult:
+    """Handle the broker's redirect: check the state, exchange the code, store the token encrypted."""
+    return await broker_login.finish(redis, settings, cfg, sessions, broker, params, now)
 
 
 async def recording_stats(session: AsyncSession, now: datetime) -> list[tuple[str, str, int, int, datetime]]:

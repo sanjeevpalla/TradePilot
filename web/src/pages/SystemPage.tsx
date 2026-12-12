@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Paper, Stack, Table, TableBody,
+  TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from "@mui/material";
+import LoginIcon from "@mui/icons-material/Login";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useHealth } from "../components/Layout";
@@ -21,20 +23,74 @@ function Tile({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+type Broker = "kite" | "fyers";
+const BROKER_NAME: Record<Broker, string> = { kite: "Kite", fyers: "Fyers" };
+const BROKER_USE: Record<Broker, string> = {
+  kite: "needed every trading day for live market data",
+  fyers: "only needed on days you run a history backfill",
+};
+
+/** Starts the daily broker login: the browser goes to the broker's own page and comes back here. */
+function useBrokerLogin() {
+  return useMutation({
+    mutationFn: async (broker: Broker) =>
+      unwrap(await api.POST("/api/v1/broker/{broker}/login", { params: { path: { broker } } })),
+    onSuccess: (d) => window.location.assign(d.url),
+  });
+}
+
 function BrokerTile({ b }: { b: Schemas["BrokerSessionStatus"] }) {
+  const broker = b.broker as Broker;
+  const login = useBrokerLogin();
   const status = b.valid ? "valid" : b.obtained_at ? "expired" : "missing";
   return (
-    <Tile title={`${b.broker} login`}>
+    <Tile title={`${BROKER_NAME[broker]} login`}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
         <StatusChip status={status} />
         {b.user_id && <Typography variant="body2">{b.user_id}</Typography>}
       </Stack>
       <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
-        {b.valid
-          ? `valid until ${fmtIst(b.expires_at)}`
-          : `run: uv run python -m app.ingest.login ${b.broker}`}
+        {b.valid ? `valid until ${fmtIst(b.expires_at)}` : BROKER_USE[broker]}
       </Typography>
+      <Tooltip title={b.configured ? "" : `Add the ${BROKER_NAME[broker]} API keys to .env first`}>
+        <span>
+          <Button
+            size="small"
+            variant={b.valid ? "text" : "contained"}
+            startIcon={<LoginIcon />}
+            sx={{ mt: 1 }}
+            disabled={!b.configured || login.isPending}
+            onClick={() => login.mutate(broker)}
+          >
+            {login.isPending ? "Opening…" : b.valid ? "Log in again" : `Log in to ${BROKER_NAME[broker]}`}
+          </Button>
+        </span>
+      </Tooltip>
+      {login.error && (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {login.error.message}
+        </Alert>
+      )}
     </Tile>
+  );
+}
+
+/** Result of the broker redirect: /system?broker=kite&login=ok|error&detail=... */
+function LoginResult() {
+  const [params, setParams] = useSearchParams();
+  const result = params.get("login");
+  if (!result) return null;
+  const broker = BROKER_NAME[params.get("broker") as Broker] ?? params.get("broker");
+  const clear = () => setParams({}, { replace: true });
+  return result === "ok" ? (
+    <Alert severity="success" onClose={clear}>
+      {broker} login stored{params.get("user") ? ` for ${params.get("user")}` : ""}. It is valid until 06:00
+      IST tomorrow; the market feed picks it up within a minute.
+    </Alert>
+  ) : (
+    <Alert severity="error" onClose={clear}>
+      {broker} login failed: {params.get("detail") ?? "unknown error"}
+    </Alert>
   );
 }
 
@@ -102,9 +158,16 @@ export function SystemPage() {
   if (!h) return null;
   const today = h.sources.reduce((n, s) => n + s.items_today, 0);
   const stale = h.sources.filter((s) => s.status === "stale").length;
+  const kite = h.brokers.find((b) => b.broker === "kite");
 
   return (
     <Stack spacing={2}>
+      <LoginResult />
+      {kite && !kite.valid && h.trading_day && (
+        <Alert severity="warning">
+          Kite is not logged in today, so there is no live market data. Use “Log in to Kite” below.
+        </Alert>
+      )}
       <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Tile title="Session">
           <Typography variant="h6">{h.trading_day ? "Trading day" : "Market holiday / weekend"}</Typography>
