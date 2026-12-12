@@ -195,6 +195,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BackupStatus */
+        BackupStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "failed" | "unknown";
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** File */
+            file: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Error */
+            error: string | null;
+        };
         /** BrokerLoginStart */
         BrokerLoginStart: {
             /** Url */
@@ -346,6 +362,7 @@ export interface components {
             brokers: components["schemas"]["BrokerSessionStatus"][];
             /** Sources */
             sources: components["schemas"]["SourceHealth"][];
+            backup: components["schemas"]["BackupStatus"];
         };
         /** InstrumentOut */
         InstrumentOut: {

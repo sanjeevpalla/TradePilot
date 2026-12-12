@@ -31,6 +31,28 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # Nightly database backup (HLD §13): compressed pg_dump at 01:30 IST into TP_BACKUP_DIR (default ./backups),
+  # checked after writing; 14 nightly + 6 monthly kept. Runs at start if the last backup is over 24 h old.
+  # Restore: docker compose run --rm backup restore <file> [--into DB] [--replace]
+  backup:
+    image: timescale/timescaledb-ha:pg16   # same image as the database: matching pg_dump / pg_restore
+    entrypoint: ["python3", "/opt/tp/pg_backup.py"]
+    command: ["serve"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-tradepilot}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-tradepilot}
+      PGDATABASE: ${POSTGRES_DB:-tradepilot}
+      TP_BACKUP_AT: ${TP_BACKUP_AT:-01:30}
+      TP_BACKUP_KEEP_DAILY: ${TP_BACKUP_KEEP_DAILY:-14}
+      TP_BACKUP_KEEP_MONTHLY: ${TP_BACKUP_KEEP_MONTHLY:-6}
+    volumes:
+      - ./scripts/pg_backup.py:/opt/tp/pg_backup.py:ro
+      - ${TP_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
   migrate:
     build: .
     command: ["alembic", "upgrade", "head"]
@@ -60,7 +82,7 @@ services:
     command: ["uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
     env_file: [.env]          # dashboard password and API secret; the values below take precedence
     environment: *app_env
-    volumes: ["./config:/app/config:ro"]
+    volumes: ["./config:/app/config:ro", "${TP_BACKUP_DIR:-./backups}:/backups:ro"]   # backup status for /health
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
       interval: 10s

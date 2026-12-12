@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppState, db, require_user, state
 from app.api.schemas import (
+    BackupStatus,
     BrokerSessionStatus,
     Coverage,
     Datasets,
@@ -50,7 +51,12 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         for b in ("kite", "fyers")
     ]
     feed = FeedStatus(**await ingest.feed_status(st.redis))
-    bad = any(s.status == "stale" for s in sources) or (trading and feed.status == "down")
+    backup = BackupStatus(**ingest.backup_status(st.settings, now))
+    bad = (
+        any(s.status == "stale" for s in sources)
+        or (trading and feed.status == "down")
+        or backup.status in ("stale", "failed")
+    )
     return Health(
         status="degraded" if bad else "ok",
         now=now,
@@ -60,6 +66,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         feed=feed,
         brokers=brokers,
         sources=sources,
+        backup=backup,
     )
 
 

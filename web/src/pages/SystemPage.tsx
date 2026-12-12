@@ -331,6 +331,20 @@ export function SystemPage() {
             {stale ? `${stale} source(s) stale` : "all sources and datasets healthy"}
           </Typography>
         </Tile>
+        <Tile title="Database backup">
+          <StatusChip status={h.backup.status} />
+          <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+            {h.backup.status === "unknown"
+              ? "no backup yet (backup container not running?)"
+              : `last good: ${fmtIst(h.backup.last_ok_at)} (${fmtAgo(h.backup.last_ok_at)})` +
+                (h.backup.size_bytes ? ` · ${(h.backup.size_bytes / 1048576).toFixed(1)} MB` : "")}
+          </Typography>
+          {h.backup.error && (
+            <Typography variant="body2" sx={{ mt: 0.5, color: "error.main" }}>
+              {h.backup.error}
+            </Typography>
+          )}
+        </Tile>
       </Stack>
 
       <Paper variant="outlined">

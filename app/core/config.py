@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     cookie_secure: bool = False  # True behind HTTPS (phase 2); local http on 127.0.0.1 in phase 1
     session_hours: int = 12
 
+    # Written by the backup container (scripts/pg_backup.py); mounted read-only into the api container.
+    backup_status_path: Path = Path("/backups/status.json")
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)

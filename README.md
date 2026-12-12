@@ -127,6 +127,28 @@ Closing these needs the HLD's always-on cloud news recorder (§13.1), which is n
 
 The containers restart by themselves (`restart: unless-stopped`). A UPS covers short cuts.
 
+### Database backups
+
+The `backup` container runs a compressed `pg_dump` every night at 01:30 IST into `./backups`. If the PC was off
+at 01:30, it backs up as soon as it starts again. Each dump is checked by reading it back. It keeps the 14
+newest dumps plus one per month for 6 months. The System page shows the last good backup; one older than 26 h,
+or a failed one, marks health as degraded.
+
+**Keep a copy off this disk.** A backup on the same drive is lost with it. In `.env`, set `TP_BACKUP_DIR` to
+another physical disk or a folder that OneDrive / Google Drive syncs, e.g. `TP_BACKUP_DIR=E:/TradePilotBackups`,
+then run `docker compose up -d backup api`.
+
+```bash
+docker compose run --rm backup now                                  # back up now
+docker compose run --rm backup restore tradepilot_YYYYMMDD_HHMM.dump  # into a scratch DB, tradepilot_restore
+# Replace the live database (stops recording while it runs):
+docker compose stop ingestor api
+docker compose run --rm backup restore tradepilot_YYYYMMDD_HHMM.dump --into tradepilot --replace
+docker compose start ingestor api
+```
+
+After a restore, the sources catch up whatever was recorded after the backup was taken (see above).
+
 Development without the ingestor container:
 
 ```bash
@@ -153,6 +175,7 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/ingest/candles.py`, `market_data.py` | Tick → candle building, resampling, live service, supervisor, EOD jobs |
 | `app/ingest/login.py`, `backfill.py` | Daily login and history backfill commands |
 | `app/ingest/jobs.py`, `datasets.py` | Dataset scheduler (interval or daily slots, retries, catch-up) and registry |
+| `scripts/pg_backup.py` | Nightly database backup, rotation and restore (runs in the `backup` container) |
 | `app/ingest/catchup.py`, `option_repair.py`, `run_log.py` | Outage recovery: RSS catch-up from sitemaps / Google News, option-chain rebuild from Kite, ingestor heartbeat |
 | `app/ingest/exchange_data.py`, `option_chain.py`, `macro.py`, `extra_sources.py` | Milestone 3 parsers and datasets |
 | `app/api/` | FastAPI app: auth, routers (system, news, market), schemas; reads only via module services |

@@ -7,6 +7,7 @@ dashboard views here show everything stored.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -164,6 +165,28 @@ async def dataset_tables(session: AsyncSession) -> list[dict[str, Any]]:
     """Rows and latest date per milestone-3 table, for the dashboard."""
     counts = await datasets_repo.dataset_counts(session)
     return [{"table": t, "rows": n, "latest": latest} for t, (n, latest) in counts.items()]
+
+
+BACKUP_STALE_AFTER = timedelta(hours=26)  # nightly backup plus slack
+
+
+def backup_status(settings: Settings, now: datetime) -> dict[str, Any]:
+    """The backup container's last result (status.json). ``stale``: no good backup for over 26 h."""
+    try:
+        data = json.loads(settings.backup_status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"status": "unknown", "last_ok_at": None, "file": None, "size_bytes": None, "error": None}
+    last_ok = datetime.fromisoformat(data["last_ok_at"]) if data.get("last_ok_at") else None
+    status = data.get("status", "unknown")
+    if status == "ok" and (last_ok is None or now - last_ok > BACKUP_STALE_AFTER):
+        status = "stale"
+    return {
+        "status": status,
+        "last_ok_at": last_ok,
+        "file": data.get("file"),
+        "size_bytes": data.get("size_bytes"),
+        "error": data.get("error"),
+    }
 
 
 async def downtime(session: AsyncSession) -> dict[str, Any]:

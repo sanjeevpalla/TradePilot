@@ -51,6 +51,14 @@ class BrokerLoginStart(BaseModel):
     url: str  # the broker's own login page; the browser goes there and comes back to the callback
 
 
+class BackupStatus(BaseModel):
+    status: Literal["ok", "stale", "failed", "unknown"]  # unknown: no backup container / no status yet
+    last_ok_at: datetime | None
+    file: str | None
+    size_bytes: int | None
+    error: str | None
+
+
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     now: datetime
@@ -60,6 +68,7 @@ class Health(BaseModel):
     feed: FeedStatus
     brokers: list[BrokerSessionStatus]
     sources: list[SourceHealth]
+    backup: BackupStatus
 
 
 class NewsOut(BaseModel):

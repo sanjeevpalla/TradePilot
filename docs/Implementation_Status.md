@@ -32,7 +32,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | Non-functional: latency, observability, edge validation, learning (§10) | ⬜ | JSON logs only |
 | Failure handling (§11) | 🟡 | Ingestion rules done; card-pausing rules wait for the pipeline |
 | Security (§12) | 🟡 | Secrets, read-only Kite, encrypted tokens, auth done; HTTPS and prompt-injection rules later |
-| Deployment (§13) | 🟡 | Compose stack running locally; backups, cloud recorder, CI not built |
+| Deployment (§13) | 🟡 | Compose stack running locally; nightly local backups ✅; off-site copy, cloud recorder, CI not built |
 
 ---
 
@@ -366,7 +366,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | GPU passthrough for nlp-service | ⬜ |
 | Git repository | ✅ github.com/sanjeevpalla/TradePilot, `main` |
 | CI (tests, lint, image build), container registry | ⬜ |
-| Nightly Postgres backup to object storage | ⬜ **Gap: recorded history is not backed up yet** |
+| Nightly Postgres backup to object storage | 🟡 Nightly `pg_dump` at 01:30 IST by the `backup` container (checked, 14 nightly + 6 monthly kept, catch-up at start, status on the System page; restore tested). Stored on this PC (`TP_BACKUP_DIR`); off-site copy ⬜ |
 | Cloud news recorder (Oracle free tier) and nightly sync | ⬜ |
 | Shared GPU schedule (heavy jobs 02:00–06:00) | n/a until heavy jobs exist |
 
@@ -410,7 +410,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 ## 15. Suggested next steps
 
-1. **Backups**: nightly `pg_dump` of the recorded history (the only data that cannot be re-fetched).
+1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
 4. **Gatekeeper (§5.2)** with `aliases.yaml` and `filing_categories.yaml`, then nlp-service (FinBERT, embeddings).
