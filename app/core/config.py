@@ -11,10 +11,10 @@ import hashlib
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Tier = Literal["session", "off_hours", "holiday"]
@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     fyers_secret_key: SecretStr = SecretStr("")
     fyers_redirect_uri: str = "http://127.0.0.1:8080/api/v1/broker/fyers/callback"
     token_key: SecretStr = SecretStr("")  # Fernet key for access tokens at rest
+
+    # Free data API keys (HLD §5.1.2). A dataset or source that needs one stays off until it is set.
+    finnhub_api_key: SecretStr = SecretStr("")
+    eia_api_key: SecretStr = SecretStr("")
 
     # Dashboard / API (HLD §9.1, §12): single user, signed session cookie.
     dashboard_password: SecretStr = SecretStr("")
@@ -97,7 +101,7 @@ class ExchangeJsonConfig(_Strict):
 
 
 class SourceConfig(_Strict):
-    kind: Literal["rss", "nse_announcements"]
+    kind: Literal["rss", "nse_announcements", "nse_large_deals", "finnhub_news", "mospi_release_calendar"]
     source_type: SourceType
     url: str
     interval_s: int | dict[Tier, int]
@@ -107,8 +111,71 @@ class SourceConfig(_Strict):
     tz_default: str | None = None
     referer: str | None = None
     fallback: str | None = None
+    requires_key: str | None = None  # Settings field that must be set, e.g. finnhub_api_key
 
     def interval_for(self, tier: Tier) -> int:
+        if isinstance(self.interval_s, int):
+            return self.interval_s
+        return self.interval_s[tier]
+
+
+DatasetKind = Literal[
+    "nse_fo_ban",
+    "nse_mwpl",
+    "nse_surveillance",
+    "nse_event_calendar",
+    "nse_corp_actions",
+    "nse_participant_oi",
+    "nse_bhavcopy",
+    "nse_fo_bhavcopy",
+    "nse_index_constituents",
+    "nse_fii_dii",
+    "nse_gift_nifty",
+    "nse_option_chain",
+    "nsdl_fpi",
+    "yahoo_quotes",
+    "fred",
+    "eia",
+    "gdelt",
+]
+
+
+class DatasetConfig(_Strict):
+    """A non-news collector writing its own table (HLD §5.1: exchange data, derivatives, macro).
+
+    Scheduled either every ``interval_s`` (per tier) or once a day after each time in ``daily_at`` (IST),
+    retrying every ``retry_s`` until it succeeds.
+    """
+
+    kind: DatasetKind
+    group: Literal["exchange", "derivatives", "macro"]
+    url: str
+    enabled: bool = True
+    interval_s: int | dict[Tier, int] | None = None
+    daily_at: list[time] = Field(default_factory=list)
+    trading_days_only: bool = False
+    in_session_only: bool = False  # only between market open and close on trading days
+    retry_s: int = 900
+    daily_budget: int = 500
+    referer: str | None = None
+    requires_key: str | None = None  # Settings field that must be set, e.g. eia_api_key
+    catchup_days: int = 0  # dated archives: fetch missed days up to this far back
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("daily_at", mode="before")
+    @classmethod
+    def _times(cls, v: list[str]) -> list[time]:
+        return [_parse_hhmm(x) for x in v]
+
+    @model_validator(mode="after")
+    def _one_schedule(self) -> DatasetConfig:
+        if (self.interval_s is None) == (not self.daily_at):
+            raise ValueError("set exactly one of interval_s or daily_at")
+        return self
+
+    def interval_for(self, tier: Tier) -> int:
+        if self.interval_s is None:
+            raise ValueError("daily dataset has no interval")
         if isinstance(self.interval_s, int):
             return self.interval_s
         return self.interval_s[tier]
@@ -174,6 +241,7 @@ class AppConfig(_Strict):
     ingest: IngestConfig
     exchange_json: ExchangeJsonConfig
     sources: dict[str, SourceConfig]
+    datasets: dict[str, DatasetConfig] = Field(default_factory=dict)
     calendar: CalendarConfig
     market_data: MarketDataConfig
     kite: KiteConfig
@@ -181,6 +249,9 @@ class AppConfig(_Strict):
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}
+
+    def enabled_datasets(self) -> dict[str, DatasetConfig]:
+        return {k: v for k, v in self.datasets.items() if v.enabled}
 
 
 @dataclass(frozen=True)

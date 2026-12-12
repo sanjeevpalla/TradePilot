@@ -2,7 +2,7 @@ import { Chip, type ChipProps } from "@mui/material";
 
 const COLORS: Record<string, ChipProps["color"]> = {
   ok: "success", up: "success", valid: "success",
-  failing: "warning", degraded: "warning", unknown: "default", disabled: "default",
+  failing: "warning", degraded: "warning", "needs key": "info", unknown: "default", disabled: "default",
   stale: "error", down: "error", expired: "error", missing: "error",
 };
 

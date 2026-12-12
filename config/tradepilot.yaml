@@ -154,6 +154,205 @@ sources:
     daily_budget: 500
     tz_default: Asia/Kolkata
 
+  # NSE bulk, block and short-selling deals of the day (HLD §5.1 "EOD archives": deals go to news_item)
+  nse_deals:
+    kind: nse_large_deals
+    source_type: filing
+    publisher: NSE
+    url: https://www.nseindia.com/api/snapshot-capital-market-largedeal
+    referer: https://www.nseindia.com/market-data/large-deals
+    interval_s: {session: 900, off_hours: 1800, holiday: 21600}
+    daily_budget: 200
+
+  # Finnhub general market news (HLD §5.1.2 #36). Free API key: TP_FINNHUB_API_KEY.
+  finnhub_news:
+    kind: finnhub_news
+    source_type: news
+    publisher: Finnhub
+    url: https://finnhub.io/api/v1/news
+    interval_s: {session: 120, off_hours: 600, holiday: 1800}
+    daily_budget: 2000
+    requires_key: finnhub_api_key
+
+  # MoSPI advance release calendar document (HLD §5.1.2 #30). The releases themselves (CPI, IIP, GDP)
+  # arrive through the PIB feed; MoSPI's calendar API refuses automated clients.
+  mospi_calendar:
+    kind: mospi_release_calendar
+    source_type: policy
+    publisher: MoSPI
+    url: https://www.mospi.gov.in/api/documents/get-latest-release-calender
+    interval_s: 21600
+    daily_budget: 20
+
+# Non-news datasets (HLD §5.1, §5.1.2). Each writes its own table; health shows next to the sources.
+# Either interval_s (per tier) or daily_at (IST, once a day after each time, retried every retry_s).
+# catchup_days: dated NSE archives fetch missed trading days up to this far back (backfill CLI for more).
+datasets:
+  # -- exchange data (vetoes V5, V7; reference) --------------------------------------------------
+  nse_fo_ban:
+    kind: nse_fo_ban
+    group: exchange
+    url: https://nsearchives.nseindia.com/content/fo/fo_secban.csv
+    daily_at: ["07:30", "19:00"]       # published in the evening for the next trade date
+    retry_s: 1800
+
+  nse_mwpl:
+    kind: nse_mwpl
+    group: exchange
+    url: https://nsearchives.nseindia.com/archives/nsccl/mwpl/combineoi_{ddmmyyyy}.zip
+    daily_at: ["18:30"]
+    trading_days_only: true
+    catchup_days: 10
+
+  nse_surveillance:
+    kind: nse_surveillance
+    group: exchange
+    url: https://www.nseindia.com/api/reportASM
+    referer: https://www.nseindia.com/reports/asm
+    options: {gsm_url: "https://www.nseindia.com/api/reportGSM"}
+    daily_at: ["08:15", "19:00"]
+
+  nse_event_calendar:
+    kind: nse_event_calendar
+    group: exchange
+    url: https://www.nseindia.com/api/event-calendar?index=equities
+    referer: https://www.nseindia.com/companies-listing/corporate-filings-event-calendar
+    daily_at: ["06:10", "18:00"]
+
+  nse_corp_actions:
+    kind: nse_corp_actions
+    group: exchange
+    url: https://www.nseindia.com/api/corporates-corporateActions
+    referer: https://www.nseindia.com/companies-listing/corporate-filings-actions
+    daily_at: ["06:15", "18:00"]
+    options: {days_back: 7, days_ahead: 60}
+
+  nse_index_constituents:
+    kind: nse_index_constituents
+    group: exchange
+    url: https://nsearchives.nseindia.com/content/indices/ind_{file}list.csv
+    daily_at: ["06:20"]
+    options:
+      # Industry comes from NIFTY 500; sector_index is the first sector index (in this order) holding the stock
+      broad: {NIFTY500: nifty500, NIFTY: nifty50}
+      sector: {NIFTYPSUBANK: niftypsubank, BANKNIFTY: niftybank, NIFTYIT: niftyit, NIFTYAUTO: niftyauto,
+               NIFTYPHARMA: niftypharma, NIFTYFMCG: niftyfmcg, NIFTYMETAL: niftymetal,
+               NIFTYENERGY: niftyenergy, NIFTYREALTY: niftyrealty, FINNIFTY: niftyfinance}
+
+  nse_bhavcopy:
+    kind: nse_bhavcopy
+    group: exchange
+    url: https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ddmmyyyy}.csv
+    daily_at: ["18:45"]                # daily prices with delivery %
+    trading_days_only: true
+    catchup_days: 10
+
+  nse_fo_bhavcopy:
+    kind: nse_fo_bhavcopy
+    group: derivatives
+    url: https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{yyyymmdd}_F_0000.csv.zip
+    daily_at: ["18:45"]                # futures rows, and option OI summed per underlying and expiry
+    trading_days_only: true
+    catchup_days: 10
+
+  nse_participant_oi:
+    kind: nse_participant_oi
+    group: derivatives
+    url: https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_{ddmmyyyy}.csv
+    daily_at: ["19:00"]
+    trading_days_only: true
+    catchup_days: 10
+
+  # -- derivatives (veto V9) ---------------------------------------------------------------------
+  nse_option_chain:
+    kind: nse_option_chain
+    group: derivatives
+    url: https://www.nseindia.com/api/option-chain-v3
+    referer: https://www.nseindia.com/option-chain
+    interval_s: 180
+    in_session_only: true
+    daily_budget: 9000
+    options:
+      contract_info_url: https://www.nseindia.com/api/option-chain-contract-info
+      indices: [NIFTY, BANKNIFTY, FINNIFTY]
+      index_expiries: 2                # nearest N expiries per index, every run
+      stocks: universe                 # the day's F&O universe, nearest expiry ...
+      stock_batches: 5                 # ... split over 5 runs, so each stock every 15 min
+      request_gap_s: 1.0
+
+  # -- macro (Daily Market Bias, veto V3) --------------------------------------------------------
+  nse_fii_dii:
+    kind: nse_fii_dii
+    group: macro
+    url: https://www.nseindia.com/api/fiidiiTradeReact
+    referer: https://www.nseindia.com/reports/fii-dii
+    daily_at: ["18:30", "20:30"]
+    trading_days_only: true
+
+  nse_gift_nifty:
+    kind: nse_gift_nifty
+    group: macro
+    url: https://www.nseindia.com/api/marketStatus
+    referer: https://www.nseindia.com/
+    interval_s: {session: 300, off_hours: 300, holiday: 1800}
+
+  nsdl_fpi:
+    kind: nsdl_fpi
+    group: macro
+    url: https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx
+    daily_at: ["09:00", "21:00"]
+
+  yahoo_quotes:
+    kind: yahoo_quotes
+    group: macro
+    url: https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=5m
+    interval_s: {session: 300, off_hours: 300, holiday: 1800}
+    daily_budget: 5000
+    options:
+      request_gap_s: 0.5
+      symbols:                         # macro_snapshot instrument -> Yahoo symbol (unofficial; HLD #37)
+        SP500_FUT: ES=F
+        NASDAQ_FUT: NQ=F
+        BRENT: BZ=F
+        GOLD: GC=F
+        DXY: DX-Y.NYB
+        USDINR: INR=X
+        US10Y_YAHOO: ^TNX
+        ADR_INFY: INFY
+        ADR_WIT: WIT
+        ADR_HDB: HDB
+        ADR_IBN: IBN
+        ADR_RDY: RDY
+
+  fred:
+    kind: fred
+    group: macro
+    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}
+    daily_at: ["06:30", "20:00"]
+    options:
+      backfill_start: "2015-01-01"     # first run only; later runs fetch the last 30 days
+      series: {US10Y: DGS10, USD_BROAD: DTWEXBGS, FED_FUNDS: DFF}
+
+  eia:
+    kind: eia
+    group: macro
+    url: https://api.eia.gov/v2/petroleum/stoc/wstk/data/
+    daily_at: ["06:40", "22:30"]       # weekly report, Wednesdays 10:30 ET
+    requires_key: eia_api_key
+    options: {series: {EIA_US_CRUDE_STOCKS: WCESTUS1}}
+
+  gdelt:
+    kind: gdelt
+    group: macro
+    url: http://data.gdeltproject.org/gdeltv2/lastupdate.txt
+    interval_s: 900
+    daily_budget: 400
+    options:
+      file_url: http://data.gdeltproject.org/gdeltv2/{stamp}.export.CSV.zip
+      max_catchup_files: 8             # missed 15-minute files fetched on the next run
+      severe_goldstein: -9.0
+      top_events: 10
+
 # Trading calendar (HLD §5.1.4)
 calendar:
   url: https://www.nseindia.com/api/holiday-master?type=trading

@@ -14,9 +14,12 @@ from app.core.config import AppConfig, Settings, load_config
 from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
+from app.ingest import datasets
 from app.ingest.calendar import TradingCalendar, fetch_holidays
+from app.ingest.extra_sources import FinnhubNewsCollector, MospiCalendarCollector, NseLargeDealsCollector
 from app.ingest.health import HealthTracker
 from app.ingest.http_policy import FetchError, PoliteClient
+from app.ingest.jobs import DatasetLoop, JobContext
 from app.ingest.market_data import run_daily_jobs, run_market_data
 from app.ingest.nse_filings import NseAnnouncementsCollector
 from app.ingest.rss import RssCollector
@@ -78,6 +81,9 @@ async def main() -> None:
 
     collectors = []
     for name, src in cfg.enabled_sources().items():
+        if datasets.missing_key(settings, src.requires_key):
+            log.warning(f"{name} off: set TP_{src.requires_key.upper()} in .env", extra={"source": name})
+            continue
         if src.kind == "rss":
             collectors.append(RssCollector(name, src, http, cfg.ingest.future_tolerance_s))
         elif src.kind == "nse_announcements":
@@ -91,8 +97,28 @@ async def main() -> None:
                     last_ok_at=await store.last_fetched_at(name),
                 )
             )
+        elif src.kind == "nse_large_deals":
+            collectors.append(NseLargeDealsCollector(name, src, http))
+        elif src.kind == "finnhub_news":
+            key = settings.finnhub_api_key.get_secret_value()
+            collectors.append(FinnhubNewsCollector(name, src, http, key, cfg.ingest.future_tolerance_s))
+        elif src.kind == "mospi_release_calendar":
+            collectors.append(MospiCalendarCollector(name, src, http))
+
+    dataset_loops = []
+    for name, ds_cfg in cfg.enabled_datasets().items():
+        if datasets.missing_key(settings, ds_cfg.requires_key):
+            log.warning(f"{name} off: set TP_{ds_cfg.requires_key.upper()} in .env", extra={"source": name})
+            continue
+        ctx = JobContext(name, ds_cfg, cfg, settings, http, sessions, redis, calendar)
+        dataset_loops.append(DatasetLoop(datasets.build(ctx), ctx, health, clock, stop))
     log.info(
-        "ingestor starting", extra={"config_version": loaded.version, "sources": [c.name for c in collectors]}
+        "ingestor starting",
+        extra={
+            "config_version": loaded.version,
+            "sources": [c.name for c in collectors],
+            "datasets": [d.name for d in dataset_loops],
+        },
     )
 
     # Fetch the calendar before the loops start, so the first tier decision is correct.
@@ -105,6 +131,7 @@ async def main() -> None:
         asyncio.create_task(SourceLoop(c, store, health, calendar, cfg, clock, stop).run(), name=c.name)
         for c in collectors
     ]
+    tasks += [asyncio.create_task(d.run(), name=d.name) for d in dataset_loops]
 
     # Market data (milestone 2): needs the Kite API key and the token encryption key.
     token_key = settings.token_key.get_secret_value()

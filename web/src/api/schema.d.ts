@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Datasets */
+        get: operations["datasets_api_v1_data_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/broker/{broker}/login": {
         parameters: {
             query?: never;
@@ -229,6 +246,25 @@ export interface components {
             first_1d: string | null;
             /** Last 1D */
             last_1d: string | null;
+        };
+        /** DatasetTable */
+        DatasetTable: {
+            /** Table */
+            table: string;
+            /** Rows */
+            rows: number;
+            /** Latest */
+            latest: string | null;
+        };
+        /** Datasets */
+        Datasets: {
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /** Tables */
+            tables: components["schemas"]["DatasetTable"][];
         };
         /** FeedStatus */
         FeedStatus: {
@@ -503,6 +539,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Coverage"];
+                };
+            };
+        };
+    };
+    datasets_api_v1_data_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Datasets"];
                 };
             };
         };

@@ -139,3 +139,26 @@ class PoliteClient:
             if v:
                 self._validators[key] = v
         return FetchResult(status=resp.status_code, content=resp.content, headers=dict(resp.headers))
+
+
+NSE_HOME = "https://www.nseindia.com/"
+
+
+async def nse_get(
+    http: PoliteClient,
+    source: str,
+    url: str,
+    *,
+    budget: int,
+    params: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+) -> FetchResult:
+    """GET with NSE's website session rule (HLD §5.1.4): the website APIs need a session cookie. On
+    401/403 the home page is fetched once (the client keeps the cookie) and the request is retried."""
+    try:
+        return await http.get(source, url, budget=budget, params=params, headers=headers)
+    except FetchError as e:
+        if e.status not in (401, 403) or "www.nseindia.com" not in url:
+            raise
+    await http.get(source, NSE_HOME, budget=budget)
+    return await http.get(source, url, budget=budget, params=params, headers=headers)

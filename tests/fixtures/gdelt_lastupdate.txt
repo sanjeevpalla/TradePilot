@@ -1,0 +1,3 @@
+55174 94f71ebfa2d90d44039a6d44e218681b http://data.gdeltproject.org/gdeltv2/20261212160000.export.CSV.zip
+80396 59233057e49053b1e016b24bcad77701 http://data.gdeltproject.org/gdeltv2/20261212160000.mentions.CSV.zip
+3269050 cad33762ebe431eb2236aba7a86a0a4a http://data.gdeltproject.org/gdeltv2/20261212160000.gkg.csv.zip

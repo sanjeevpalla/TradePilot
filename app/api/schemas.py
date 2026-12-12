@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -19,10 +19,10 @@ class Me(BaseModel):
 class SourceHealth(BaseModel):
     name: str
     kind: str
-    source_type: str
+    source_type: str  # news sources: filing / news / policy; datasets: exchange / derivatives / macro
     publisher: str | None
     enabled: bool
-    status: str  # ok / failing / stale / unknown / disabled
+    status: str  # ok / failing / stale / unknown / disabled / needs key
     failures: int
     last_ok: datetime | None
     last_error: str | None
@@ -120,3 +120,14 @@ class CoverageRow(BaseModel):
 class Coverage(BaseModel):
     computed_at: datetime
     symbols: list[CoverageRow]
+
+
+class DatasetTable(BaseModel):
+    table: str
+    rows: int
+    latest: date | datetime | None  # latest date described, or latest fetch time
+
+
+class Datasets(BaseModel):
+    computed_at: datetime
+    tables: list[DatasetTable]

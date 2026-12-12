@@ -75,6 +75,99 @@ function BrokerTile({ b }: { b: Schemas["BrokerSessionStatus"] }) {
   );
 }
 
+const DATASET_GROUPS = new Set(["exchange", "derivatives", "macro"]);
+
+function DatasetTables() {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["datasets"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/data/datasets")),
+    enabled: open,
+    refetchInterval: open ? 60_000 : false,
+  });
+  return (
+    <Accordion expanded={open} onChange={(_, v) => setOpen(v)} variant="outlined" disableGutters>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Typography sx={{ fontWeight: 600 }}>Recorded datasets (exchange, derivatives, macro)</Typography>
+      </AccordionSummary>
+      <AccordionDetails>
+        {q.isLoading && <Typography>Counting rows…</Typography>}
+        {q.data && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Table</TableCell>
+                <TableCell align="right">Rows</TableCell>
+                <TableCell>Latest</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {q.data.tables.map((t) => (
+                <TableRow key={t.table} hover>
+                  <TableCell>{t.table}</TableCell>
+                  <TableCell align="right">{fmtInt(t.rows)}</TableCell>
+                  <TableCell>{t.latest ? (t.latest.length === 10 ? t.latest : fmtIst(t.latest)) : "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </AccordionDetails>
+    </Accordion>
+  );
+}
+
+function DatasetHealth({ rows }: { rows: Schemas["SourceHealth"][] }) {
+  return (
+    <Paper variant="outlined">
+      <Typography sx={{ fontWeight: 600, px: 2, pt: 1.5 }}>Datasets</Typography>
+      <TableContainer>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Dataset</TableCell>
+              <TableCell>Group</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Last OK</TableCell>
+              <TableCell align="right">Rows last run</TableCell>
+              <TableCell>Last error</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((s) => (
+              <TableRow key={s.name} hover sx={{ opacity: s.enabled ? 1 : 0.5 }}>
+                <TableCell>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    {s.name}
+                  </Typography>
+                </TableCell>
+                <TableCell>{s.source_type}</TableCell>
+                <TableCell>
+                  <StatusChip status={s.status} />
+                  {s.failures > 0 && (
+                    <Typography variant="caption" sx={{ ml: 1 }}>
+                      {s.failures} failures
+                    </Typography>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <Tooltip title={s.last_ok ?? ""}>
+                    <span>{fmtAgo(s.last_ok)}</span>
+                  </Tooltip>
+                </TableCell>
+                <TableCell align="right">{s.last_new == null ? "—" : fmtInt(s.last_new)}</TableCell>
+                <TableCell sx={{ maxWidth: 320, color: s.status === "needs key" ? "info.main" : "error.main" }}>
+                  {s.last_error}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Paper>
+  );
+}
+
 /** Result of the broker redirect: /system?broker=kite&login=ok|error&detail=... */
 function LoginResult() {
   const [params, setParams] = useSearchParams();
@@ -156,7 +249,9 @@ export function SystemPage() {
   const { data: h, error } = useHealth();
   if (error) return <Alert severity="error">{error.message}</Alert>;
   if (!h) return null;
-  const today = h.sources.reduce((n, s) => n + s.items_today, 0);
+  const news = h.sources.filter((s) => !DATASET_GROUPS.has(s.source_type));
+  const sets = h.sources.filter((s) => DATASET_GROUPS.has(s.source_type));
+  const today = news.reduce((n, s) => n + s.items_today, 0);
   const stale = h.sources.filter((s) => s.status === "stale").length;
   const kite = h.brokers.find((b) => b.broker === "kite");
 
@@ -187,7 +282,7 @@ export function SystemPage() {
         <Tile title="Recorded today">
           <Typography variant="h6">{fmtInt(today)} items</Typography>
           <Typography variant="body2" sx={{ opacity: 0.8 }}>
-            {stale ? `${stale} source(s) stale` : "all sources healthy"}
+            {stale ? `${stale} source(s) stale` : "all sources and datasets healthy"}
           </Typography>
         </Tile>
       </Stack>
@@ -207,7 +302,7 @@ export function SystemPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {h.sources.map((s) => (
+              {news.map((s) => (
                 <TableRow key={s.name} hover sx={{ opacity: s.enabled ? 1 : 0.5 }}>
                   <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -240,6 +335,10 @@ export function SystemPage() {
           </Table>
         </TableContainer>
       </Paper>
+
+      <DatasetHealth rows={sets} />
+
+      <DatasetTables />
 
       <Coverage />
     </Stack>

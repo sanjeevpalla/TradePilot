@@ -7,13 +7,22 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppState, db, require_user, state
-from app.api.schemas import BrokerSessionStatus, Coverage, FeedStatus, Health, SourceHealth
+from app.api.schemas import (
+    BrokerSessionStatus,
+    Coverage,
+    Datasets,
+    DatasetTable,
+    FeedStatus,
+    Health,
+    SourceHealth,
+)
 from app.ingest import service as ingest
 
 router = APIRouter(tags=["system"], dependencies=[Depends(require_user)])
 
 _COVERAGE_TTL_S = 600  # counting candles is a full scan; cache it
 _coverage_cache: tuple[float, Coverage] | None = None
+_datasets_cache: tuple[float, Datasets] | None = None
 
 
 @router.get("/health", response_model=Health)
@@ -22,7 +31,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
     trading = st.calendar.is_trading_now(now)
     stats = {r[0]: r for r in await ingest.recording_stats(session, now)}
     sources = []
-    for h in await ingest.source_health(st.redis, st.cfg):
+    for h in await ingest.source_health(st.redis, st.cfg, st.settings):
         r = stats.get(h["name"])
         sources.append(
             SourceHealth(
@@ -60,4 +69,15 @@ async def coverage(st: AppState = Depends(state), session: AsyncSession = Depend
         return _coverage_cache[1]
     result = Coverage(computed_at=st.clock.now(), **await ingest.coverage(session))
     _coverage_cache = (time.monotonic(), result)
+    return result
+
+
+@router.get("/data/datasets", response_model=Datasets)
+async def datasets(st: AppState = Depends(state), session: AsyncSession = Depends(db)) -> Datasets:
+    global _datasets_cache
+    if _datasets_cache and time.monotonic() - _datasets_cache[0] < 60:
+        return _datasets_cache[1]
+    tables = [DatasetTable(**t) for t in await ingest.dataset_tables(session)]
+    result = Datasets(computed_at=st.clock.now(), tables=tables)
+    _datasets_cache = (time.monotonic(), result)
     return result

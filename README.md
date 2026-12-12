@@ -15,6 +15,21 @@ and 12 indices; Kite WebSocket stream (own asyncio client) building 1 / 5 / 15-m
 reconcile that replaces live-built candles with Kite's and stores daily candles. Fyers is the bulk history
 source for backfill.
 
+**Milestone 3 — exchange data, derivatives and macro (HLD §5.1, §5.1.2).** All free sources that can be
+collected automatically. News-like (to `news_item`): NSE bulk / block / short deals, Finnhub news (key),
+MoSPI release calendar. Datasets (own tables, scheduled in `datasets:` of the config):
+
+| Group | Datasets | Tables |
+|---|---|---|
+| Exchange | F&O ban list, MWPL usage, ASM / GSM surveillance, event calendar, corporate actions (split / bonus factors), index constituents (sets sector and sector index), bhavcopy with delivery % | `fo_ban`, `mwpl`, `surveillance`, `corporate_event`, `corporate_action`, `index_constituent`, `eq_bhavcopy` |
+| Derivatives | Option chain snapshots (3 indices every 3 min, universe stocks every 15 min), F&O bhavcopy (futures, option OI per expiry), participant-wise OI | `oi_snapshot`, `fo_bhavcopy`, `participant_oi` |
+| Macro | GIFT Nifty, FII / DII cash, NSDL FPI flows, Yahoo (US futures, Brent, gold, DXY, USD/INR, US 10Y, ADRs), FRED (US 10Y, dollar, Fed funds), EIA crude stocks (key), GDELT conflict / tone every 15 min | `macro_snapshot` |
+
+The day's ban list, MWPL % and ASM / GSM stage are copied onto the `universe` row. Not collected: BSE (blocks
+automated clients), Moneycontrol (feed frozen), MoSPI's calendar API (refuses automated clients; the
+releases arrive through PIB), and the paid or no-access sources of HLD §5.1.1. Candle back-adjustment from
+corporate actions is stored (factors) but applied in the pipeline milestone.
+
 **Dashboard foundation (HLD §4, §10).** FastAPI (`/api/v1`, problem+json errors, single-user password login
 with a signed HttpOnly cookie) and a React + MUI dashboard behind Nginx: System (session tier, feed, broker
 logins, per-source health, data coverage), News (live filtered feed with timestamp quality) and Market
@@ -50,11 +65,24 @@ TOTP go to Zerodha only); you land back on the dashboard and the market feed sta
 Without a Kite session the stream stays off, the System page shows a warning, and an alert is logged
 (HLD §11). Fallback without the dashboard: `uv run python -m app.ingest.login kite|fyers`.
 
+### Free API keys (optional)
+
+`TP_FINNHUB_API_KEY` (finnhub.io) and `TP_EIA_API_KEY` (eia.gov/opendata) in `.env`, then
+`docker compose up -d --force-recreate ingestor api`. Until set, the dashboard shows them as "needs key".
+
 ### History backfill
 
 ```bash
 uv run python -m app.ingest.backfill --days 1095          # 3 years, Fyers, universe + indices; resumable
 uv run python -m app.ingest.backfill --source kite --days 60 --futures   # futures with OI, from Kite
+```
+
+Dated NSE archives (bhavcopy with delivery, F&O bhavcopy, participant OI, MWPL) for past days; stored days are
+skipped, one request a second, and each day counts as available from its publication time (HLD §5.1.6):
+
+```bash
+uv run python -m app.ingest.datasets_cli backfill nse_bhavcopy nse_fo_bhavcopy nse_participant_oi --days 1095
+uv run python -m app.ingest.datasets_cli run all       # run every dataset once now, ignoring the schedule
 ```
 
 Development without the ingestor container:
@@ -82,6 +110,8 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/ingest/kite*.py`, `fyers.py` | Read-only broker clients (no order methods; a test enforces it) and the tick parser |
 | `app/ingest/candles.py`, `market_data.py` | Tick → candle building, resampling, live service, supervisor, EOD jobs |
 | `app/ingest/login.py`, `backfill.py` | Daily login and history backfill commands |
+| `app/ingest/jobs.py`, `datasets.py` | Dataset scheduler (interval or daily slots, retries, catch-up) and registry |
+| `app/ingest/exchange_data.py`, `option_chain.py`, `macro.py`, `extra_sources.py` | Milestone 3 parsers and datasets |
 | `app/api/` | FastAPI app: auth, routers (system, news, market), schemas; reads only via module services |
 | `web/` | React dashboard (Vite, MUI, TanStack Query, lightweight-charts), Nginx config |
 | `app/db/` | SQLAlchemy models, repositories, Alembic migrations (TimescaleDB + pgvector) |

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import IST, polling_tier
 from app.core.config import AppConfig, Settings
 from app.db.models import Candle, NewsItem
+from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
 from app.db.repos import news as news_repo
 from app.ingest import broker_login
@@ -35,23 +36,40 @@ class BrokerStatus:
     expires_at: datetime | None
 
 
-async def source_health(redis: Redis, cfg: AppConfig) -> list[dict[str, Any]]:
-    names = list(cfg.sources)
+def _needs_key(settings: Settings | None, field: str | None) -> bool:
+    if not field or settings is None:
+        return False
+    value = getattr(settings, field, "")
+    return not (value.get_secret_value() if hasattr(value, "get_secret_value") else value)
+
+
+async def source_health(
+    redis: Redis, cfg: AppConfig, settings: Settings | None = None
+) -> list[dict[str, Any]]:
+    """Health of news sources and datasets. Datasets report ``source_type`` = their group
+    (exchange / derivatives / macro); ``last_new`` is the rows stored by their last run."""
+    entries: list[tuple[str, Any, str, str | None]] = [
+        (name, src, src.source_type, src.publisher) for name, src in cfg.sources.items()
+    ]
+    entries += [(name, ds, ds.group, None) for name, ds in cfg.datasets.items()]
     out = []
-    for name in names:
+    for name, c, source_type, publisher in entries:
         h = await redis.hgetall(f"health:{name}")
-        src = cfg.sources[name]
+        needs_key = _needs_key(settings, c.requires_key)
+        status = "disabled" if not c.enabled else "needs key" if needs_key else h.get("status", "unknown")
         out.append(
             {
                 "name": name,
-                "kind": src.kind,
-                "source_type": src.source_type,
-                "publisher": src.publisher,
-                "enabled": src.enabled,
-                "status": h.get("status", "unknown") if src.enabled else "disabled",
+                "kind": c.kind,
+                "source_type": source_type,
+                "publisher": publisher,
+                "enabled": c.enabled and not needs_key,
+                "status": status,
                 "failures": int(h.get("failures") or 0),
                 "last_ok": h.get("last_ok") or None,
-                "last_error": h.get("last_error") or None,
+                "last_error": (f"set TP_{(c.requires_key or '').upper()} in .env" if needs_key else None)
+                or h.get("last_error")
+                or None,
                 "last_new": int(h["last_new"]) if h.get("last_new") else None,
             }
         )
@@ -139,6 +157,12 @@ async def candles(
 ) -> list[Candle]:
     start = now - timedelta(days=days)
     return await market_repo.candles_range(session, symbol, interval, start, None, limit)
+
+
+async def dataset_tables(session: AsyncSession) -> list[dict[str, Any]]:
+    """Rows and latest date per milestone-3 table, for the dashboard."""
+    counts = await datasets_repo.dataset_counts(session)
+    return [{"table": t, "rows": n, "latest": latest} for t, (n, latest) in counts.items()]
 
 
 async def coverage(session: AsyncSession) -> dict[str, Any]:

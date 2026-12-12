@@ -168,3 +168,193 @@ class Candle(Base):
     volume: Mapped[int] = mapped_column(BigInteger)
     oi: Mapped[int | None] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String(16))  # kite / fyers / nse_bhavcopy
+
+
+# -- Milestone 3: exchange data, derivatives and macro (HLD §5.1, §5.1.2, §8.2) -------------------------
+# Every row carries fetched_at: daily data is usable from when TradePilot saw it, not from the date it
+# describes (HLD §5.1.6).
+
+
+class FoBan(Base):
+    """Stocks in the F&O ban period for a trade date (veto V7)."""
+
+    __tablename__ = "fo_ban"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)  # trade date the ban applies to
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Mwpl(Base):
+    """Market-wide position limit usage per stock at the close of ``date`` (veto V7)."""
+
+    __tablename__ = "mwpl"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    mwpl: Mapped[int] = mapped_column(BigInteger)
+    open_interest: Mapped[int] = mapped_column(BigInteger)
+    fut_eq_oi: Mapped[float] = mapped_column(Float)
+    mwpl_pct: Mapped[float] = mapped_column(Float)  # future-equivalent OI as % of MWPL
+    limit_next_day: Mapped[str | None] = mapped_column(Text)  # e.g. "No Fresh Positions"
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Surveillance(Base):
+    """ASM / GSM surveillance lists as published on ``date`` (veto V7)."""
+
+    __tablename__ = "surveillance"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    list: Mapped[str] = mapped_column(String(16), primary_key=True)  # ASM-LT / ASM-ST / GSM ...
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    stage: Mapped[str | None] = mapped_column(String(32))
+    description: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CorporateEvent(Base):
+    """Upcoming results dates and board meetings (veto V5)."""
+
+    __tablename__ = "corporate_event"
+    __table_args__ = (UniqueConstraint("symbol", "event_date", "purpose", name="uq_corporate_event"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    event_type: Mapped[str] = mapped_column(String(32))  # results / board_meeting / dividend / fund_raising
+    event_date: Mapped[date] = mapped_column(Date, index=True)
+    purpose: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(32))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # point-in-time availability
+
+
+class CorporateAction(Base):
+    """Splits, bonuses, dividends, rights (HLD §5.1.4 corporate action adjustment)."""
+
+    __tablename__ = "corporate_action"
+    __table_args__ = (UniqueConstraint("symbol", "ex_date", "subject", name="uq_corporate_action"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    ex_date: Mapped[date | None] = mapped_column(Date, index=True)
+    record_date: Mapped[date | None] = mapped_column(Date)
+    action_type: Mapped[str] = mapped_column(
+        String(16)
+    )  # split / bonus / dividend / rights / buyback / other
+    subject: Mapped[str] = mapped_column(Text)
+    ratio: Mapped[str | None] = mapped_column(String(32))  # as stated, e.g. "1:1" or "10:2"
+    amount: Mapped[float | None] = mapped_column(Float)  # dividend per share, rupees
+    adjustment_factor: Mapped[float | None] = mapped_column(Float)  # prices before ex-date ÷ this
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    raw: Mapped[dict] = mapped_column(JSONB)
+
+
+class IndexConstituent(Base):
+    """NSE index membership by date; sets each stock's sector and sector index (HLD §5.1 Reference)."""
+
+    __tablename__ = "index_constituent"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    index_symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    industry: Mapped[str | None] = mapped_column(String(64))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EqBhavcopy(Base):
+    """NSE daily prices with delivery (sec_bhavdata_full)."""
+
+    __tablename__ = "eq_bhavcopy"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    series: Mapped[str] = mapped_column(String(4), primary_key=True)
+    prev_close: Mapped[float | None] = mapped_column(Float)
+    open: Mapped[float | None] = mapped_column(Float)
+    high: Mapped[float | None] = mapped_column(Float)
+    low: Mapped[float | None] = mapped_column(Float)
+    last: Mapped[float | None] = mapped_column(Float)
+    close: Mapped[float | None] = mapped_column(Float)
+    avg_price: Mapped[float | None] = mapped_column(Float)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    turnover_lacs: Mapped[float | None] = mapped_column(Float)
+    trades: Mapped[int | None] = mapped_column(BigInteger)
+    deliv_qty: Mapped[int | None] = mapped_column(BigInteger)
+    deliv_pct: Mapped[float | None] = mapped_column(Float)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FoBhavcopy(Base):
+    """NSE F&O daily: futures rows, and options summed per underlying and expiry (instrument OPT)."""
+
+    __tablename__ = "fo_bhavcopy"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)  # underlying
+    instrument: Mapped[str] = mapped_column(String(8), primary_key=True)  # FUTSTK / FUTIDX / OPTSTK / OPTIDX
+    expiry: Mapped[date] = mapped_column(Date, primary_key=True)
+    close: Mapped[float | None] = mapped_column(Float)
+    settle: Mapped[float | None] = mapped_column(Float)
+    underlying_close: Mapped[float | None] = mapped_column(Float)
+    oi: Mapped[int | None] = mapped_column(BigInteger)
+    chg_oi: Mapped[int | None] = mapped_column(BigInteger)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    ce_oi: Mapped[int | None] = mapped_column(BigInteger)
+    pe_oi: Mapped[int | None] = mapped_column(BigInteger)
+    ce_chg_oi: Mapped[int | None] = mapped_column(BigInteger)
+    pe_chg_oi: Mapped[int | None] = mapped_column(BigInteger)
+    ce_volume: Mapped[int | None] = mapped_column(BigInteger)
+    pe_volume: Mapped[int | None] = mapped_column(BigInteger)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ParticipantOi(Base):
+    """Participant-wise OI (FII, DII, Pro, Client) at the close (veto V9; free Sensibull replacement)."""
+
+    __tablename__ = "participant_oi"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    participant: Mapped[str] = mapped_column(String(16), primary_key=True)
+    segment: Mapped[str] = mapped_column(String(32), primary_key=True)  # future_index, option_index_call ...
+    long_contracts: Mapped[int] = mapped_column(BigInteger)
+    short_contracts: Mapped[int] = mapped_column(BigInteger)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OiSnapshot(Base):
+    """Intraday option chain per strike (TimescaleDB hypertable). NSE keeps no history of it."""
+
+    __tablename__ = "oi_snapshot"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expiry: Mapped[date] = mapped_column(Date, primary_key=True)
+    strike: Mapped[float] = mapped_column(Float, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)  # NSE snapshot time
+    underlying_value: Mapped[float | None] = mapped_column(Float)
+    ce_oi: Mapped[int | None] = mapped_column(BigInteger)
+    ce_chg_oi: Mapped[int | None] = mapped_column(BigInteger)
+    ce_volume: Mapped[int | None] = mapped_column(BigInteger)
+    ce_iv: Mapped[float | None] = mapped_column(Float)
+    ce_ltp: Mapped[float | None] = mapped_column(Float)
+    pe_oi: Mapped[int | None] = mapped_column(BigInteger)
+    pe_chg_oi: Mapped[int | None] = mapped_column(BigInteger)
+    pe_volume: Mapped[int | None] = mapped_column(BigInteger)
+    pe_iv: Mapped[float | None] = mapped_column(Float)
+    pe_ltp: Mapped[float | None] = mapped_column(Float)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MacroSnapshot(Base):
+    """Macro and flow values (TimescaleDB hypertable): global futures, FX, yields, flows, GDELT tone."""
+
+    __tablename__ = "macro_snapshot"
+
+    instrument: Mapped[str] = mapped_column(String(32), primary_key=True)  # e.g. SP500_FUT, FII_NET_CR
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)  # observation time
+    value: Mapped[float] = mapped_column(Float)
+    change_pct: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(32))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    meta: Mapped[dict | None] = mapped_column(JSONB)

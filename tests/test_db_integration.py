@@ -119,3 +119,82 @@ async def test_candles_universe_and_sessions(sessions):
             await s.execute(delete(Candle).where(Candle.symbol == sym))
             await s.execute(delete(Universe).where(Universe.symbol == sym))
             await s.execute(delete(BrokerSession).where(BrokerSession.broker == broker))
+
+
+async def test_dataset_upserts_and_universe_flags(sessions):
+    from datetime import date
+
+    from app.db import models as m
+    from app.db.repos import datasets as ds_repo
+    from app.db.repos import market as market_repo
+
+    day, prev = date(2000, 1, 4), date(2000, 1, 3)  # past dates: never real data
+    sym, inst = f"TST{uuid.uuid4().hex[:6].upper()}", f"TEST_{uuid.uuid4().hex[:6].upper()}"
+    try:
+        async with sessions.begin() as s:
+            row = {
+                "instrument": inst,
+                "ts": FETCHED_AT,
+                "value": 1.0,
+                "change_pct": None,
+                "source": "t",
+                "fetched_at": FETCHED_AT,
+                "meta": None,
+            }
+            await ds_repo.upsert(s, m.MacroSnapshot, [row], ["instrument", "ts"], overwrite=False)
+            # A revised value must not replace the one first seen (no back-dated revisions).
+            later = {**row, "value": 2.0, "fetched_at": FETCHED_AT + timedelta(days=1)}
+            await ds_repo.upsert(s, m.MacroSnapshot, [later], ["instrument", "ts"], overwrite=False)
+            assert await ds_repo.macro_last_ts(s, inst) == FETCHED_AT
+
+            await market_repo.replace_universe(s, day, [{"date": day, "symbol": sym}])
+            await ds_repo.upsert(
+                s, m.FoBan, [{"date": day, "symbol": sym, "fetched_at": FETCHED_AT}], ["date", "symbol"]
+            )
+            await ds_repo.upsert(
+                s,
+                m.Mwpl,
+                [
+                    {
+                        "date": prev,
+                        "symbol": sym,
+                        "mwpl": 100,
+                        "open_interest": 90,
+                        "fut_eq_oi": 96.0,
+                        "mwpl_pct": 96.0,
+                        "limit_next_day": "No Fresh Positions",
+                        "fetched_at": FETCHED_AT,
+                    }
+                ],
+                ["date", "symbol"],
+            )
+            await ds_repo.upsert(
+                s,
+                m.Surveillance,
+                [
+                    {
+                        "date": prev,
+                        "symbol": sym,
+                        "list": "ASM-ST",
+                        "code": "STASM - I (11)",
+                        "stage": "ASM-ST Stage I",
+                        "description": None,
+                        "fetched_at": FETCHED_AT,
+                    }
+                ],
+                ["date", "symbol", "list", "code"],
+            )
+            assert await ds_repo.apply_universe_flags(s, day) >= 1
+        async with sessions() as s:
+            (u,) = [u for u in await market_repo.universe_as_of(s, day) if u.symbol == sym]
+            assert (u.in_ban, u.mwpl_pct, u.asm_stage, u.gsm_stage) == (True, 96.0, "ASM-ST Stage I", None)
+            stored = await s.get(m.MacroSnapshot, (inst, FETCHED_AT))
+            assert stored is not None and stored.value == 1.0
+    finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(m.MacroSnapshot).where(m.MacroSnapshot.instrument == inst))
+            for model in (m.FoBan, m.Mwpl, m.Surveillance):
+                await s.execute(delete(model).where(model.symbol == sym))
+            from app.db.models import Universe
+
+            await s.execute(delete(Universe).where(Universe.symbol == sym))
