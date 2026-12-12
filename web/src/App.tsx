@@ -1,0 +1,37 @@
+import { useEffect } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { Box, CircularProgress } from "@mui/material";
+import { api } from "./api/client";
+import { useAuth } from "./store/auth";
+import { Layout } from "./components/Layout";
+import { LoginPage } from "./pages/LoginPage";
+import { SystemPage } from "./pages/SystemPage";
+import { NewsPage } from "./pages/NewsPage";
+import { MarketPage } from "./pages/MarketPage";
+
+export function App() {
+  const { authed, setAuthed } = useAuth();
+
+  useEffect(() => {
+    api.GET("/api/v1/auth/me").then((r) => setAuthed(r.data?.authenticated ?? false), () => setAuthed(false));
+  }, [setAuthed]);
+
+  if (authed === null)
+    return (
+      <Box sx={{ display: "grid", placeItems: "center", height: "100vh" }}>
+        <CircularProgress />
+      </Box>
+    );
+  if (!authed) return <LoginPage />;
+
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/system" element={<SystemPage />} />
+        <Route path="/news" element={<NewsPage />} />
+        <Route path="/market" element={<MarketPage />} />
+        <Route path="*" element={<Navigate to="/system" replace />} />
+      </Route>
+    </Routes>
+  );
+}

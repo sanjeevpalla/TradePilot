@@ -1,0 +1,54 @@
+"""API process role: ``uvicorn app.api.main:app`` (HLD §3.3, §9.1).
+
+Routers are thin and call module services only; the API never runs the pipeline in a request.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+from redis.asyncio import Redis
+
+from app.api import errors
+from app.api.auth import LoginThrottle
+from app.api.deps import AppState
+from app.api.routers import auth, market, news, system
+from app.core.clock import SystemClock
+from app.core.config import Settings, load_config
+from app.core.logging import setup_logging
+from app.db.repos import reference as ref_repo
+from app.db.session import make_engine, make_sessionmaker
+from app.ingest.calendar import TradingCalendar
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = Settings()
+    setup_logging(settings.log_level)
+    loaded = load_config(settings.config_path)
+    engine = make_engine(settings.database_url)
+    sessions = make_sessionmaker(engine)
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    calendar = TradingCalendar()
+    async with sessions() as s:
+        calendar.load(await ref_repo.holidays(s, loaded.config.calendar.segment))
+    app.state.tp = AppState(settings, loaded, sessions, redis, SystemClock(), calendar, LoginThrottle())
+    yield
+    await redis.aclose()
+    await engine.dispose()
+
+
+app = FastAPI(title="TradePilot API", version="0.1.0", lifespan=lifespan)
+errors.install(app)
+
+v1 = APIRouter(prefix="/api/v1")
+for r in (auth.router, system.router, news.router, market.router):
+    v1.include_router(r)
+app.include_router(v1)
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz() -> dict[str, str]:
+    """Container liveness only; the authenticated /api/v1/health has the details."""
+    return {"status": "ok"}

@@ -1,0 +1,121 @@
+"""Runs against the local Postgres from docker compose; skipped when it is not reachable."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import delete, update
+
+from app.core.config import Settings
+from app.db.models import NewsItem
+from app.db.repos import news as news_repo
+from app.db.session import make_engine, make_sessionmaker
+from app.ingest.types import RawItem
+from tests.conftest import FETCHED_AT
+
+
+@pytest.fixture
+async def sessions():
+    engine = make_engine(Settings().database_url)
+    try:
+        async with engine.connect():
+            pass
+    except Exception:
+        await engine.dispose()
+        pytest.skip("Postgres not reachable")
+    yield make_sessionmaker(engine)
+    await engine.dispose()
+
+
+def item(source: str, uid: str, minutes: int) -> RawItem:
+    t = FETCHED_AT + timedelta(minutes=minutes)
+    return RawItem(
+        source=source, source_type="filing", source_uid=uid, headline=f"Item {uid}",
+        published_at=t, fetched_at=t, ts_quality="exchange_exact", symbol="TESTSYM", raw={"uid": uid},
+    )  # fmt: skip
+
+
+async def test_insert_is_idempotent_and_reads_are_point_in_time(sessions):
+    source = f"test_{uuid.uuid4().hex[:8]}"
+    past, future = item(source, "a", 0), item(source, "b", 60)
+    try:
+        async with sessions.begin() as s:
+            assert len(await news_repo.insert_new(s, [past, future])) == 2
+        async with sessions.begin() as s:
+            assert await news_repo.insert_new(s, [past, future]) == []  # already recorded
+
+        # Unprocessed items (available_at NULL) are never visible to a decision.
+        async with sessions() as s:
+            assert [n for n in await news_repo.available_news(s, FETCHED_AT + timedelta(days=1))
+                    if n.source == source] == []  # fmt: skip
+
+        # Mark both processed: available 30 s after fetch.
+        async with sessions.begin() as s:
+            await s.execute(
+                update(NewsItem)
+                .where(NewsItem.source == source)
+                .values(processed_at=NewsItem.fetched_at + timedelta(seconds=30),
+                        available_at=NewsItem.fetched_at + timedelta(seconds=30))
+            )  # fmt: skip
+
+        # A decision at +10 min sees the past item only; the planted future item must not leak.
+        async with sessions() as s:
+            visible = await news_repo.available_news(s, FETCHED_AT + timedelta(minutes=10))
+            seen = [n.source_uid for n in visible if n.source == source]
+        assert seen == ["a"]
+    finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(NewsItem).where(NewsItem.source == source))
+
+
+async def test_candles_universe_and_sessions(sessions):
+    from datetime import UTC, date, datetime
+
+    from cryptography.fernet import Fernet
+
+    from app.db.models import BrokerSession, Candle, Universe
+    from app.db.repos import market as market_repo
+    from app.ingest.candles import Bar
+    from app.ingest.sessions import SessionStore, TokenCipher
+
+    sym = f"T{uuid.uuid4().hex[:8].upper()}"
+    t0 = datetime(2026, 12, 14, 3, 45, tzinfo=UTC)  # 09:15 IST
+    bars = [Bar(sym, "1m", t0 + timedelta(minutes=i), 100 + i, 101 + i, 99 + i, 100 + i, 10, None, "kite")
+            for i in range(3)]  # fmt: skip
+    broker = f"test_{uuid.uuid4().hex[:6]}"
+    try:
+        async with sessions.begin() as s:
+            assert await market_repo.upsert_candles(s, bars, overwrite=False) == 3
+            fixed = Bar(sym, "1m", t0, 1, 1, 1, 1, 1, None, "kite")
+            assert await market_repo.upsert_candles(s, [fixed], overwrite=False) == 0  # gap-fill keeps
+        async with sessions.begin() as s:
+            await market_repo.upsert_candles(s, [fixed], overwrite=True)  # EOD reconcile replaces
+
+        async with sessions() as s:
+            # 09:17:01 + 2 s delay: the 09:15 and 09:16 bars have closed, the 09:17 bar has not.
+            got = await market_repo.candles_as_of(s, sym, "1m", t0 + timedelta(minutes=2, seconds=2), 10, 2)
+            assert [c.ts for c in got] == [t0, t0 + timedelta(minutes=1)]
+            assert got[0].c == 1  # overwritten
+
+            await s.execute(delete(Universe).where(Universe.symbol == sym))
+            await market_repo.replace_universe(
+                s,
+                date(2000, 1, 3),
+                [{"date": date(2000, 1, 3), "symbol": sym}],  # past date: never real data
+            )
+            await s.commit()
+            assert sym in [u.symbol for u in await market_repo.universe_as_of(s, date(2000, 1, 5))]
+
+        store = SessionStore(sessions, TokenCipher(Fernet.generate_key().decode()))
+        now = datetime(2026, 12, 14, 3, 0, tzinfo=UTC)
+        await store.save(broker, "tok-123", "AB1234", now)
+        loaded = await store.load(broker, now + timedelta(hours=10))
+        assert loaded.access_token == "tok-123" and loaded.user_id == "AB1234"
+        assert await store.load(broker, now + timedelta(days=2)) is None  # expired at 06:00 IST
+    finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(Candle).where(Candle.symbol == sym))
+            await s.execute(delete(Universe).where(Universe.symbol == sym))
+            await s.execute(delete(BrokerSession).where(BrokerSession.broker == broker))

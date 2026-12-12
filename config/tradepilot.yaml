@@ -1,0 +1,202 @@
+# TradePilot master config. Every weight, threshold and time lives here (HLD §3.2 principle 7).
+# A hash of this file is stored in config_version at startup; runs record the version they used.
+
+timezone: Asia/Kolkata
+
+session:
+  market_open: "09:15"
+  market_close: "15:30"
+
+# Polling tiers (HLD §5.1.4). The tier is set from the IST clock and trading_calendar.
+polling_tiers:
+  session_window: ["08:00", "16:00"]   # "session" tier on trading days; "off_hours" outside it
+
+http:
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) TradePilot/0.1 (personal research; polite polling)"
+  timeout_s: 20
+  backoff_base_s: 5
+  backoff_max_s: 900
+  max_concurrent_per_host: 1
+
+health:
+  stale_after_failures: 3
+
+ingest:
+  stream_maxlen: 10000            # Redis stream news.raw trim length (HLD §8.3)
+  future_tolerance_s: 120         # published_at more than this ahead of fetched_at is treated as unusable (HLD §11)
+
+# Exchange website JSON rules (HLD §5.1.4, decision 11)
+exchange_json:
+  fail_threshold: 3
+  cooloff_s: 900
+  block_statuses: [401, 403, 429]
+
+# interval_s: seconds per tier {session, off_hours, holiday}. A single number means fixed in all tiers.
+# source_type: filing | news | policy | research | social
+# tz_default: time zone assumed when a feed timestamp carries none (then ts_quality = inferred).
+sources:
+  nse_filings_json:
+    kind: nse_announcements
+    source_type: filing
+    url: https://www.nseindia.com/api/corporate-announcements
+    referer: https://www.nseindia.com/companies-listing/corporate-filings-announcements
+    interval_s: {session: 15, off_hours: 300, holiday: 300}
+    daily_budget: 6000
+    fallback: nse_filings_rss
+
+  nse_filings_rss:
+    kind: rss
+    source_type: filing
+    publisher: NSE
+    url: https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml
+    interval_s: {session: 60, off_hours: 300, holiday: 300}
+    daily_budget: 2000
+    tz_default: Asia/Kolkata
+
+  et_markets:
+    kind: rss
+    source_type: news
+    publisher: ET Markets
+    url: https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  et_stocks:
+    kind: rss
+    source_type: news
+    publisher: ET Markets
+    url: https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  mint_markets:
+    kind: rss
+    source_type: news
+    publisher: Mint
+    url: https://www.livemint.com/rss/markets
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  mint_companies:
+    kind: rss
+    source_type: news
+    publisher: Mint
+    url: https://www.livemint.com/rss/companies
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  bs_markets:
+    kind: rss
+    source_type: news
+    publisher: Business Standard
+    url: https://www.business-standard.com/rss/markets-106.rss
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  bs_companies:
+    kind: rss
+    source_type: news
+    publisher: Business Standard
+    url: https://www.business-standard.com/rss/companies-101.rss
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  ndtv_profit:
+    kind: rss
+    source_type: news
+    publisher: NDTV Profit
+    url: https://feeds.feedburner.com/ndtvprofit-latest
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+
+  moneycontrol_latest:
+    kind: rss
+    source_type: news
+    publisher: Moneycontrol
+    url: https://www.moneycontrol.com/rss/latestnews.xml
+    interval_s: {session: 60, off_hours: 300, holiday: 900}
+    daily_budget: 2000
+    enabled: false   # feed frozen since 2024-04 (checked 2026-12-12)
+
+  rbi_press:
+    kind: rss
+    source_type: policy
+    publisher: RBI
+    url: https://www.rbi.org.in/pressreleases_rss.xml
+    interval_s: 300
+    daily_budget: 500
+    tz_default: Asia/Kolkata
+
+  rbi_notifications:
+    kind: rss
+    source_type: policy
+    publisher: RBI
+    url: https://www.rbi.org.in/notifications_rss.xml
+    interval_s: 300
+    daily_budget: 500
+    tz_default: Asia/Kolkata
+
+  sebi:
+    kind: rss
+    source_type: policy
+    publisher: SEBI
+    url: https://www.sebi.gov.in/sebirss.xml
+    interval_s: 300
+    daily_budget: 500
+    tz_default: Asia/Kolkata
+
+  pib:
+    kind: rss
+    source_type: policy
+    publisher: PIB
+    url: https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3
+    interval_s: 300
+    daily_budget: 500
+    tz_default: Asia/Kolkata
+
+# Trading calendar (HLD §5.1.4)
+calendar:
+  url: https://www.nseindia.com/api/holiday-master?type=trading
+  segment: CM
+  refresh_interval_s: 86400
+
+# Market data (HLD §5.1 "Market data", §5.1.3, §11). Kite is the main feed; Fyers is backfill now,
+# backup live feed later (build order in §5.1.3).
+market_data:
+  stream_window: ["09:00", "15:35"]   # IST; WebSocket connected only inside this window on trading days
+  candle_close_grace_s: 2             # a 1-min bar closes this long after its minute ends
+  candle_available_delay_s: 2         # point-in-time: candle usable at close + this (HLD §5.1.6)
+  no_tick_alert_s: 30                 # HLD §11: no ticks for 30 s in session -> alert
+  ltp_flush_ms: 500
+  eod_reconcile_at: "15:45"           # replace live-built candles with Kite historical; store daily candles
+  reference_refresh_at: "06:00"
+  # Index futures are excluded: the universe is F&O stocks (decision 5)
+  index_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
+  indices:
+    - {symbol: NIFTY, kite: "NIFTY 50", fyers: "NSE:NIFTY50-INDEX"}
+    - {symbol: BANKNIFTY, kite: "NIFTY BANK", fyers: "NSE:NIFTYBANK-INDEX"}
+    - {symbol: NIFTYIT, kite: "NIFTY IT", fyers: "NSE:NIFTYIT-INDEX"}
+    - {symbol: NIFTYAUTO, kite: "NIFTY AUTO", fyers: "NSE:NIFTYAUTO-INDEX"}
+    - {symbol: NIFTYPHARMA, kite: "NIFTY PHARMA", fyers: "NSE:NIFTYPHARMA-INDEX"}
+    - {symbol: NIFTYFMCG, kite: "NIFTY FMCG", fyers: "NSE:NIFTYFMCG-INDEX"}
+    - {symbol: NIFTYMETAL, kite: "NIFTY METAL", fyers: "NSE:NIFTYMETAL-INDEX"}
+    - {symbol: NIFTYENERGY, kite: "NIFTY ENERGY", fyers: "NSE:NIFTYENERGY-INDEX"}
+    - {symbol: NIFTYREALTY, kite: "NIFTY REALTY", fyers: "NSE:NIFTYREALTY-INDEX"}
+    - {symbol: NIFTYPSUBANK, kite: "NIFTY PSU BANK", fyers: "NSE:NIFTYPSUBANK-INDEX"}
+    - {symbol: FINNIFTY, kite: "NIFTY FIN SERVICE", fyers: "NSE:FINNIFTY-INDEX"}
+    - {symbol: INDIAVIX, kite: "INDIA VIX", fyers: "NSE:INDIAVIX-INDEX"}
+
+kite:
+  api: https://api.kite.trade
+  ws: wss://ws.kite.trade
+  login_url: https://kite.zerodha.com/connect/login
+  historical_rps: 3
+  # Max days per historical request, per interval (Kite limits)
+  historical_chunk_days: {1m: 60, 5m: 100, 15m: 200, 1d: 2000}
+
+fyers:
+  api: https://api-t1.fyers.in/api/v3
+  data: https://api-t1.fyers.in/data
+  symbol_master: https://public.fyers.in/sym_details/NSE_CM.csv
+  history_rps: 2
+  history_chunk_days: {1m: 100, 5m: 100, 15m: 100, 1d: 366}

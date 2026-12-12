@@ -1,0 +1,84 @@
+# TradePilot stack (HLD §4, §13). Same file for phase 1 (workstation) and phase 2 (VPS).
+# Postgres and Redis bind to localhost only (HLD §12).
+
+name: tradepilot
+
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg16   # PostgreSQL 16 + TimescaleDB + pgvector
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tradepilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tradepilot}
+      POSTGRES_DB: ${POSTGRES_DB:-tradepilot}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/home/postgres/pgdata]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tradepilot} -d ${POSTGRES_DB:-tradepilot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: &app_env
+      TP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tradepilot}:${POSTGRES_PASSWORD:-tradepilot}@postgres:5432/${POSTGRES_DB:-tradepilot}
+      TP_REDIS_URL: redis://redis:6379/0
+      TP_CONFIG_PATH: /app/config/tradepilot.yaml
+      TP_LOG_LEVEL: ${TP_LOG_LEVEL:-INFO}
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  ingestor:
+    build: .
+    command: ["python", "-m", "app.ingest"]
+    env_file: [.env]          # broker keys and TP_TOKEN_KEY; the values below take precedence
+    environment: *app_env
+    volumes: ["./config:/app/config:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  api:
+    build: .
+    command: ["uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    env_file: [.env]          # dashboard password and API secret; the values below take precedence
+    environment: *app_env
+    volumes: ["./config:/app/config:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports: ["127.0.0.1:8080:80"]   # dashboard: http://127.0.0.1:8080 (localhost only, HLD §12)
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

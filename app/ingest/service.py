@@ -1,0 +1,135 @@
+"""Public read interface of the ingest module (HLD §3.3 rule 3).
+
+The API and, later, other modules read recorded news, market data and source health only through these
+functions. Pipeline reads that feed decisions must use the point-in-time functions (``as_of``); the
+dashboard views here show everything stored.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.clock import IST, polling_tier
+from app.core.config import AppConfig
+from app.db.models import Candle, NewsItem
+from app.db.repos import market as market_repo
+from app.db.repos import news as news_repo
+from app.ingest.candles import ist_midnight
+
+
+@dataclass(frozen=True)
+class BrokerStatus:
+    broker: str
+    valid: bool
+    user_id: str | None
+    obtained_at: datetime | None
+    expires_at: datetime | None
+
+
+async def source_health(redis: Redis, cfg: AppConfig) -> list[dict[str, Any]]:
+    names = list(cfg.sources)
+    out = []
+    for name in names:
+        h = await redis.hgetall(f"health:{name}")
+        src = cfg.sources[name]
+        out.append(
+            {
+                "name": name,
+                "kind": src.kind,
+                "source_type": src.source_type,
+                "publisher": src.publisher,
+                "enabled": src.enabled,
+                "status": h.get("status", "unknown") if src.enabled else "disabled",
+                "failures": int(h.get("failures") or 0),
+                "last_ok": h.get("last_ok") or None,
+                "last_error": h.get("last_error") or None,
+                "last_new": int(h["last_new"]) if h.get("last_new") else None,
+            }
+        )
+    return out
+
+
+async def feed_status(redis: Redis) -> dict[str, str | None]:
+    h = await redis.hgetall("feed:kite")
+    return {
+        "status": h.get("status", "unknown"),
+        "detail": h.get("detail") or None,
+        "at": h.get("at") or None,
+    }
+
+
+async def broker_status(session: AsyncSession, broker: str, now: datetime) -> BrokerStatus:
+    row = await market_repo.broker_session_status(session, broker)
+    if row is None:
+        return BrokerStatus(broker, False, None, None, None)
+    return BrokerStatus(broker, row.expires_at > now, row.user_id, row.obtained_at, row.expires_at)
+
+
+async def recording_stats(session: AsyncSession, now: datetime) -> list[tuple[str, str, int, int, datetime]]:
+    since = ist_midnight(now.astimezone(IST).date())
+    return await news_repo.source_stats(session, since)
+
+
+def session_tier(now: datetime, is_trading_day: bool, cfg: AppConfig) -> str:
+    return polling_tier(now, is_trading_day, cfg.polling_tiers.session_window)
+
+
+async def list_news(session: AsyncSession, **filters: Any) -> list[NewsItem]:
+    return await news_repo.list_news(session, **filters)
+
+
+async def universe(session: AsyncSession, redis: Redis, day: date) -> list[dict[str, Any]]:
+    rows = await market_repo.universe_rows(session, day)
+    indices = await market_repo.index_instruments(session)
+    symbols = [i.symbol for _, i in rows] + [i.symbol for i in indices]
+    prev = await market_repo.prev_daily_close(session, symbols, ist_midnight(day))
+    ltps = await redis.mget([f"ltp:{s}" for s in symbols]) if symbols else []
+    ltp = {s: float(v) for s, v in zip(symbols, ltps, strict=True) if v is not None}
+
+    def row(inst, future_symbol: str | None) -> dict[str, Any]:
+        last, pc = ltp.get(inst.symbol), prev.get(inst.symbol)
+        return {
+            "symbol": inst.symbol,
+            "name": inst.name,
+            "kind": inst.instrument_type,
+            "future_symbol": future_symbol,
+            "lot_size": inst.lot_size,
+            "fyers_symbol": inst.fyers_symbol,
+            "ltp": last,
+            "prev_close": pc,
+            "change_pct": (last / pc - 1) * 100 if last is not None and pc else None,
+        }
+
+    return [row(i, None) for i in indices] + [row(i, u.future_symbol) for u, i in rows]
+
+
+async def candles(
+    session: AsyncSession, symbol: str, interval: str, days: int, now: datetime, limit: int
+) -> list[Candle]:
+    start = now - timedelta(days=days)
+    return await market_repo.candles_range(session, symbol, interval, start, None, limit)
+
+
+async def coverage(session: AsyncSession) -> dict[str, Any]:
+    m1 = await market_repo.candle_counts(session, "1m")
+    d1 = await market_repo.candle_counts(session, "1d")
+    symbols = sorted(set(m1) | set(d1))
+    return {
+        "symbols": [
+            {
+                "symbol": s,
+                "bars_1m": m1.get(s, (0, None, None))[0],
+                "first_1m": m1.get(s, (0, None, None))[1],
+                "last_1m": m1.get(s, (0, None, None))[2],
+                "bars_1d": d1.get(s, (0, None, None))[0],
+                "first_1d": d1.get(s, (0, None, None))[1],
+                "last_1d": d1.get(s, (0, None, None))[2],
+            }
+            for s in symbols
+        ]
+    }
