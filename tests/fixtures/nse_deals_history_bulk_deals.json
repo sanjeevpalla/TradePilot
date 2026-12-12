@@ -1,0 +1,48 @@
+{
+ "data": [
+  {
+   "BD_DT_DATE": "11-DEC-2026",
+   "BD_DT_ORDER": "2026-12-10T18:30:00.000Z",
+   "BD_SYMBOL": "AFIL",
+   "BD_SCRIP_NAME": "Akme Fintrade (India) Ltd",
+   "BD_CLIENT_NAME": "ARIHANT CAPITAL MARKETS LIMITED",
+   "BD_BUY_SELL": "SELL",
+   "BD_QTY_TRD": 2991775,
+   "BD_TP_WATP": 9.59,
+   "BD_REMARKS": "-"
+  },
+  {
+   "BD_DT_DATE": "11-DEC-2026",
+   "BD_DT_ORDER": "2026-12-10T18:30:00.000Z",
+   "BD_SYMBOL": "AFIL",
+   "BD_SCRIP_NAME": "Akme Fintrade (India) Ltd",
+   "BD_CLIENT_NAME": "ARIHANT CAPITAL MARKETS LIMITED",
+   "BD_BUY_SELL": "BUY",
+   "BD_QTY_TRD": 6928762,
+   "BD_TP_WATP": 9.63,
+   "BD_REMARKS": "-"
+  },
+  {
+   "BD_DT_DATE": "11-DEC-2026",
+   "BD_DT_ORDER": "2026-12-10T18:30:00.000Z",
+   "BD_SYMBOL": "AFIL",
+   "BD_SCRIP_NAME": "Akme Fintrade (India) Ltd",
+   "BD_CLIENT_NAME": "SUBHASH PHOOTARMAL RATHOD",
+   "BD_BUY_SELL": "SELL",
+   "BD_QTY_TRD": 1263292,
+   "BD_TP_WATP": 9.68,
+   "BD_REMARKS": "-"
+  },
+  {
+   "BD_DT_DATE": "11-DEC-2026",
+   "BD_DT_ORDER": "2026-12-10T18:30:00.000Z",
+   "BD_SYMBOL": "AFIL",
+   "BD_SCRIP_NAME": "Akme Fintrade (India) Ltd",
+   "BD_CLIENT_NAME": "SUBHASH PHOOTARMAL RATHOD",
+   "BD_BUY_SELL": "BUY",
+   "BD_QTY_TRD": 2765971,
+   "BD_TP_WATP": 9.7,
+   "BD_REMARKS": "-"
+  }
+ ]
+}

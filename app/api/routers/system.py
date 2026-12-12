@@ -12,6 +12,7 @@ from app.api.schemas import (
     Coverage,
     Datasets,
     DatasetTable,
+    Downtime,
     FeedStatus,
     Health,
     SourceHealth,
@@ -81,3 +82,8 @@ async def datasets(st: AppState = Depends(state), session: AsyncSession = Depend
     result = Datasets(computed_at=st.clock.now(), tables=tables)
     _datasets_cache = (time.monotonic(), result)
     return result
+
+
+@router.get("/data/downtime", response_model=Downtime)
+async def downtime(session: AsyncSession = Depends(db)) -> Downtime:
+    return Downtime(**await ingest.downtime(session))

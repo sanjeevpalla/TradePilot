@@ -12,7 +12,7 @@ import io
 import logging
 import re
 import zipfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import delete
@@ -492,18 +492,49 @@ class _Base:
 
 
 class FoBanDataset(_Base):
-    async def run(self, now: datetime) -> int:
-        day, symbols = parse_fo_ban((await self.ctx.get(self.ctx.cfg.url)).decode("utf-8", "replace"))
-        rows = [{"date": day, "symbol": s} for s in symbols]
+    """Today's ban list from the live file; missed trade dates from NSE's dated archive
+    (``options.archive_url``), so a day the PC was off still has its list."""
+
+    async def _replace(self, day: date, symbols: list[str], available: datetime) -> int:
+        rows = [{"date": day, "symbol": s, "fetched_at": available} for s in symbols]
         async with self.ctx.sessions.begin() as s:
             # The published list is complete for its date: replace, so a stock leaving the ban is seen.
             await s.execute(delete(m.FoBan).where(m.FoBan.date == day))
-            await repo.upsert(s, m.FoBan, [{**r, "fetched_at": now} for r in rows], ["date", "symbol"])
+            await repo.upsert(s, m.FoBan, rows, ["date", "symbol"])
+        return len(rows)
+
+    async def _catch_up(self, live_day: date, now: datetime) -> int:
+        url = self.ctx.option("archive_url")
+        if not url or self.ctx.cfg.catchup_days <= 0:
+            return 0
+        async with self.ctx.sessions() as s:
+            have = set(await repo.distinct_dates(s, m.FoBan))
+        total = 0
+        for day in self.ctx.missing_days(now, None):
+            marker = f"dataset:{self.ctx.name}:archived:{day.isoformat()}"
+            if day >= live_day or day in have or await self.ctx.redis.exists(marker):
+                continue
+            data = await self.ctx.get_dated(url, day)
+            if data is None:
+                log.warning("ban archive missing", extra={"source": self.ctx.name, "day": day.isoformat()})
+                continue
+            got_day, symbols = parse_fo_ban(data.decode("utf-8", "replace"))
+            # The list for trade date D is out the evening before; 21:00 IST is a safe "known by" time.
+            available = min(now, datetime.combine(got_day - timedelta(days=1), time(21, 0), tzinfo=IST))
+            total += await self._replace(got_day, symbols, available)
+            await self.ctx.redis.set(marker, "1", ex=40 * 86400)  # zero-ban days leave no row
+        return total
+
+    async def run(self, now: datetime) -> int:
+        day, symbols = parse_fo_ban((await self.ctx.get(self.ctx.cfg.url)).decode("utf-8", "replace"))
+        n = await self._replace(day, symbols, now)
+        n += await self._catch_up(day, now)
         await self._apply_flags()
         log.info(
-            "fo ban list", extra={"source": self.ctx.name, "trade_date": day.isoformat(), "count": len(rows)}
+            "fo ban list",
+            extra={"source": self.ctx.name, "trade_date": day.isoformat(), "count": len(symbols)},
         )
-        return len(rows)
+        return n
 
 
 class MwplDataset(_Base):
@@ -622,7 +653,9 @@ class FiiDiiDataset(_Base):
     async def run(self, now: datetime) -> int:
         rows = parse_fii_dii(await self.ctx.get_json(self.ctx.cfg.url), self.ctx.name)
         n = await self._store(m.MacroSnapshot, rows, ["instrument", "ts"], now, overwrite=False)
-        expected = now.astimezone(IST).date()
+        local = now.astimezone(IST)
+        # The day's figures come out in the evening; before that the previous trading day's are due.
+        expected = local.date() if local.time() >= time(17, 30) else local.date() - timedelta(days=1)
         while not self.ctx.calendar.is_trading_day(expected):
             expected -= timedelta(days=1)
         if not any(r["ts"].astimezone(IST).date() == expected for r in rows):

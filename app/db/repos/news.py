@@ -57,6 +57,19 @@ async def last_fetched_at(session: AsyncSession, source: str) -> datetime | None
     return await session.scalar(select(func.max(NewsItem.fetched_at)).where(NewsItem.source == source))
 
 
+async def recent_keys(session: AsyncSession, source: str, since: datetime) -> tuple[set[str], set[str]]:
+    """URLs / uids and headline hashes of a source's items fetched since ``since`` (catch-up dedup)."""
+    rows = (
+        await session.execute(
+            select(NewsItem.source_uid, NewsItem.url, NewsItem.content_hash).where(
+                NewsItem.source == source, NewsItem.fetched_at >= since
+            )
+        )
+    ).all()
+    urls = {r.source_uid for r in rows} | {r.url for r in rows if r.url}
+    return urls, {r.content_hash for r in rows}
+
+
 async def available_news(session: AsyncSession, t: datetime, symbol: str | None = None) -> list[NewsItem]:
     """Point-in-time read: items usable by a decision at time t (HLD §5.1.6)."""
     stmt = select(NewsItem).order_by(NewsItem.available_at)

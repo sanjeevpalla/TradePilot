@@ -100,6 +100,22 @@ class ExchangeJsonConfig(_Strict):
     block_statuses: list[int] = Field(default_factory=lambda: [401, 403, 429])
 
 
+class CatchupConfig(_Strict):
+    """How a source recovers items it missed while TradePilot was down (network, power, restart).
+
+    - ``sitemap``: the publisher's Google News sitemaps (``urls``, newest first), filtered to URLs whose
+      path starts with one of ``path_prefixes``. They hold about the last 2 days.
+    - ``google_news``: Google News search RSS for ``query`` (e.g. ``site:ndtvprofit.com``), day by day.
+    - ``nse_deals_history``: NSE's historical bulk / block / short-selling deals API (``urls[0]``).
+    """
+
+    kind: Literal["sitemap", "google_news", "nse_deals_history"]
+    urls: list[str] = Field(default_factory=list)
+    path_prefixes: list[str] = Field(default_factory=list)
+    query: str | None = None
+    max_days: int = 7  # gaps longer than this are a backfill job
+
+
 class SourceConfig(_Strict):
     kind: Literal["rss", "nse_announcements", "nse_large_deals", "finnhub_news", "mospi_release_calendar"]
     source_type: SourceType
@@ -112,6 +128,7 @@ class SourceConfig(_Strict):
     referer: str | None = None
     fallback: str | None = None
     requires_key: str | None = None  # Settings field that must be set, e.g. finnhub_api_key
+    catchup: CatchupConfig | None = None
 
     def interval_for(self, tier: Tier) -> int:
         if isinstance(self.interval_s, int):
@@ -206,8 +223,13 @@ class MarketDataConfig(_Strict):
     reference_refresh_at: time
     index_underlyings: list[str]
     indices: list[IndexConfig]
+    repair_days: int = 10  # missed trading days re-fetched from Kite historical (power / network outage)
+    option_repair_at: time | None = None  # after the close: fill option-chain gaps from Kite (None: off)
+    option_repair_days: int = 5
 
-    _hhmm = field_validator("eod_reconcile_at", "reference_refresh_at", mode="before")(_parse_hhmm)
+    _hhmm = field_validator("eod_reconcile_at", "reference_refresh_at", "option_repair_at", mode="before")(
+        _parse_hhmm
+    )
 
     @field_validator("stream_window", mode="before")
     @classmethod

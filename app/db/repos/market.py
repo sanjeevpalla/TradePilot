@@ -88,6 +88,30 @@ async def candles_as_of(
     return list(reversed((await session.scalars(stmt)).all()))
 
 
+async def daily_candle_count(session: AsyncSession, ts: datetime, symbols: Sequence[str]) -> int:
+    """How many of ``symbols`` have a daily candle at ``ts`` (00:00 IST of the day)."""
+    return (
+        await session.scalar(
+            select(func.count()).where(
+                Candle.interval == "1d", Candle.ts == ts, Candle.symbol.in_(list(symbols))
+            )
+        )
+        or 0
+    )
+
+
+async def closes_between(
+    session: AsyncSession, symbol: str, start: datetime, end: datetime
+) -> list[tuple[datetime, float]]:
+    """1-minute (ts, close) of a symbol in [start, end), oldest first."""
+    stmt = (
+        select(Candle.ts, Candle.c)
+        .where(Candle.symbol == symbol, Candle.interval == "1m", Candle.ts >= start, Candle.ts < end)
+        .order_by(Candle.ts)
+    )
+    return [(r[0], r[1]) for r in (await session.execute(stmt)).all()]
+
+
 async def candle_counts(session: AsyncSession, interval: str) -> dict[str, tuple[int, datetime, datetime]]:
     rows = await session.execute(
         text("SELECT symbol, count(*), min(ts), max(ts) FROM candle WHERE interval = :iv GROUP BY symbol"),

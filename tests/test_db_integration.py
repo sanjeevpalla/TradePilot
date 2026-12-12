@@ -198,3 +198,51 @@ async def test_dataset_upserts_and_universe_flags(sessions):
             from app.db.models import Universe
 
             await s.execute(delete(Universe).where(Universe.symbol == sym))
+
+
+async def test_recovery_queries(sessions):
+    """Run log downtimes, catch-up dedup keys, snapshot times and daily-candle counts (rolled back)."""
+    from datetime import UTC, datetime
+
+    from app.db import models as m
+    from app.db.repos import datasets as ds_repo
+    from app.db.repos import market as market_repo
+    from app.db.repos import ops
+    from app.ingest.candles import Bar, ist_midnight
+
+    t0 = datetime(2100, 1, 1, tzinfo=UTC)  # newer than any real run, so it is the latest
+    async with sessions() as s:
+        a = await ops.start_run(s, t0)
+        await ops.beat(s, a, t0 + timedelta(hours=1))  # then power cut
+        b = await ops.start_run(s, t0 + timedelta(hours=3))
+        await ops.beat(s, b, t0 + timedelta(hours=4), clean=True)  # then restart
+        await ops.start_run(s, t0 + timedelta(hours=4, seconds=30))
+        gaps = await ops.downtimes(s)
+        assert [(g.start, g.end, g.clean_stop) for g in gaps[:1]] == [
+            (t0 + timedelta(hours=1), t0 + timedelta(hours=3), False)
+        ]  # the 30 s restart is not downtime
+        assert (await ops.current_run(s)).started_at == t0 + timedelta(hours=4, seconds=30)
+
+        src = f"test_{uuid.uuid4().hex[:8]}"
+        await news_repo.insert_new(s, [item(src, "https://x/a", 0)])
+        urls, hashes = await news_repo.recent_keys(s, src, FETCHED_AT - timedelta(hours=1))
+        assert "https://x/a" in urls and len(hashes) == 1
+
+        day = datetime(2000, 1, 4, 4, 0, tzinfo=UTC)
+        await ds_repo.upsert(
+            s,
+            m.OiSnapshot,
+            [{"symbol": "TESTSYM", "expiry": day.date(), "strike": 100.0, "ts": day, "fetched_at": day}],
+            ["symbol", "expiry", "strike", "ts"],
+        )
+        assert await ds_repo.oi_snapshot_times(
+            s, "TESTSYM", day - timedelta(hours=1), day + timedelta(hours=1)
+        ) == [day]
+        bars = [
+            Bar("TESTSYM", "1d", ist_midnight(day.date()), 1, 1, 1, 1, 10, None, "kite"),
+            Bar("TESTSYM", "1m", day, 1, 1, 1, 2.5, 10, None, "kite"),
+        ]
+        await market_repo.upsert_candles(s, bars, overwrite=False)
+        assert await market_repo.daily_candle_count(s, ist_midnight(day.date()), ["TESTSYM", "NOPE"]) == 1
+        assert await market_repo.closes_between(s, "TESTSYM", day, day + timedelta(minutes=1)) == [(day, 2.5)]
+        await s.rollback()

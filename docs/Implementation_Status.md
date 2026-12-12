@@ -1,0 +1,418 @@
+# TradePilot — Implementation Status
+
+Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), section by section.
+
+| | |
+|---|---|
+| **As of** | 2026-12-12 (commit `ffa93e3`) |
+| **Phase** | Build, weeks 1–8 (HLD §10.3 schedule): data recording |
+| **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
+| **Checks** | 99 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; import-linter contract kept; frontend type-check clean |
+
+**Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
+
+---
+
+## 1. Summary
+
+| HLD layer / area | Status | Notes |
+|---|---|---|
+| Ingestion: news, filings, policy (§5.1) | ✅ | 15 sources running, Finnhub 🔑 |
+| Ingestion: market data, Kite + Fyers (§5.1.3) | 🔑 | Built and unit-tested; not yet run live (broker keys not set) |
+| Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 16 datasets running, EIA 🔑 |
+| Point-in-time data model (§5.1.6) | 🟡 | Timestamps and `as_of` reads in place; cluster versions need the gatekeeper |
+| Gatekeeper / dedup (§5.2) | ⬜ | `content_hash` stored on every item for the exact-match step |
+| Intelligence: agents, evidence, reaction, regime (§5.3) | ⬜ | |
+| Strategy (§5.4) and vetoes (§5.5) | ⬜ | Veto inputs V3, V5, V7, V9 are now recorded |
+| Delivery: cards, tracker, notifier, journal sync (§5.6) | ⬜ | |
+| Dashboard (§5.6) | 🟡 | Foundation: login, System, News, Market pages; broker login buttons |
+| Orchestration / LangGraph (§6) | ⬜ | |
+| REST API (§9.1) | 🟡 | Conventions done; 1 of the HLD's 30 endpoints (`/health`) plus foundation endpoints |
+| LLM interface (§9.2) | ⬜ | |
+| Non-functional: latency, observability, edge validation, learning (§10) | ⬜ | JSON logs only |
+| Failure handling (§11) | 🟡 | Ingestion rules done; card-pausing rules wait for the pipeline |
+| Security (§12) | 🟡 | Secrets, read-only Kite, encrypted tokens, auth done; HTTPS and prompt-injection rules later |
+| Deployment (§13) | 🟡 | Compose stack running locally; backups, cloud recorder, CI not built |
+
+---
+
+## 2. Milestones delivered
+
+| # | Milestone | Commit | Contents |
+|---|---|---|---|
+| 1 | News and filings recording | `1973ab3` | Polite HTTP client, polling tiers, NSE filings JSON + RSS fallback, media and policy RSS, trading calendar, source health, `news.raw` stream, point-in-time timestamps |
+| 2 | Market data | `1973ab3` | Kite REST and WebSocket clients (read-only), tick → 1/5/15-min candles, LTP in Redis, `candle.closed`, no-tick watchdog, gap-fill, EOD reconcile, daily F&O universe, Fyers backfill, encrypted daily broker sessions |
+| — | Dashboard foundation | `1973ab3`, `d5ec6d2` | FastAPI `/api/v1`, single-user login, React + MUI dashboard behind Nginx: System, News, Market pages |
+| — | Broker login from the dashboard | `5b29912` | Log in to Kite / Fyers buttons; redirect callback protected by a one-time state |
+| 3 | Exchange data, derivatives, macro | `ffa93e3` | Dataset scheduler and 17 datasets, 3 new news-like sources, migration 0003, dataset health on the dashboard |
+
+---
+
+## 3. Architecture (§3, §4)
+
+### 3.1 Design principles (§3.2)
+
+| Principle | Status | How |
+|---|---|---|
+| 1. LLMs classify, code decides | ⬜ | No LLM code yet |
+| 2. One event, one signal | ⬜ | Needs clusters (§5.2) |
+| 3. Replayable, point in time | 🟡 | See §5 below |
+| 4. Measure before scoring | ⬜ | |
+| 5. Fail safe | 🟡 | Ingestion fails safe (stale marking, cool-off); no cards to withhold yet |
+| 6. "No trade" is valid | ⬜ | |
+| 7. Config over code | ✅ | `config/tradepilot.yaml`; its hash is stored in `config_version` at startup |
+
+### 3.2 Modular monolith (§3.3)
+
+| Item | Status | Notes |
+|---|---|---|
+| One package, process roles | ✅ | `python -m app.ingest`, `uvicorn app.api.main:app` |
+| Module public interface (`service.py`) | ✅ | `app/ingest/service.py` is the API's only entry to ingest data |
+| Layering router → service → repository | ✅ | Only `app/db/repos/` issues SQL |
+| import-linter in CI | 🟡 | Contract (`app.core` must not import `app.ingest` / `app.db`) runs locally; no CI yet; more contracts as modules appear |
+
+### 3.3 Containers (§4)
+
+| Container | Status | Notes |
+|---|---|---|
+| ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
+| api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
+| dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0003 via a one-shot `migrate` container |
+| Redis | ✅ | AOF on |
+| scheduler | ⬜ | Ingestion schedules run inside the ingestor for now (dataset scheduler, daily market jobs) |
+| pipeline-worker | ⬜ | |
+| nlp-service (FinBERT, embeddings) | ⬜ | `news_item.embedding` column (384-d, HNSW index) is ready |
+| notifier (Telegram) | ⬜ | Alerts are ERROR logs with `"alert": true` until it exists |
+| observability | ⬜ | Structured JSON logs only |
+
+---
+
+## 4. Ingestion (§5.1)
+
+### 4.1 Source catalogue (§5.1.1, 21 sources)
+
+| # | Source | Status | Notes |
+|---|---|---|---|
+| 1 | NSE India | ✅ | Filings JSON (15 s in session) + official RSS fallback; plus all NSE datasets in §4.3 |
+| 2 | BSE India | ⛔ | Website returns 403 to automated clients (checked 2026-12-12); most F&O stocks also file on NSE |
+| 3 | Screener.in | ⛔ | Paid, no API; open item |
+| 4 | Trendlyne | ⛔ | Paid, no REST API; open item |
+| 5 | Moneycontrol | ⛔ | RSS configured but disabled: feed frozen since 2024-04 |
+| 6 | ET Markets | ✅ | 2 feeds (markets, stocks) |
+| 7 | Live Mint | ✅ | 2 feeds (markets, companies) |
+| 8 | Bloomberg | ⛔ | Licensed feed only (v3) |
+| 9 | Reuters | ⛔ | Licensed feed only (v3) |
+| 10 | Zerodha Pulse | ➖ | No feed; publishers are pulled directly |
+| 11 | NDTV Business / Profit | ✅ | |
+| 12 | Briefing.com | ⛔ | Access to confirm |
+| 13 | MarketMojo | ⛔ | Access to confirm |
+| 14 | Equitymaster | ⛔ | Access to confirm |
+| 15 | Investing.com | ⛔ | No API; blocks bots |
+| 16 | Trading Economics | ⛔ | Paid API |
+| 17 | StockTwits | ⛔ | API closed to new users |
+| 18 | X (Twitter) | ⛔ | Paid API; open item |
+| 19 | Chartink | ⛔ | Access to confirm |
+| 20 | TradingView | ➖ | Manual reference only (not ingested) |
+| 21 | Sensibull | ⛔ | Access to confirm; replaced by NSE option chain + participant OI (below) |
+
+### 4.2 Additional free sources (§5.1.2, #22–37)
+
+| # | Source | Status | Implementation |
+|---|---|---|---|
+| 22 | NSE archives | ✅ | Bhavcopy with delivery %, F&O bhavcopy, participant-wise OI, MWPL; bulk/block/short deals |
+| 23 | F&O ban list and MWPL | ✅ | `fo_ban`, `mwpl`; copied onto `universe.in_ban`, `mwpl_pct` |
+| 24 | ASM / GSM surveillance | 🟡 | NSE lists done (`surveillance`, `universe.asm_stage` / `gsm_stage`); BSE lists ⛔ |
+| 25 | NSE event calendar | ✅ | `corporate_event` |
+| 26 | NSDL FPI flows | ✅ | Daily report → `macro_snapshot` (FPI_*_NET_CR) |
+| 27 | RBI | ✅ | Press releases + notifications RSS |
+| 28 | SEBI | ✅ | RSS |
+| 29 | PIB | ✅ | RSS (also carries MoSPI releases) |
+| 30 | MOSPI | 🟡 | Release-calendar document recorded when it changes; MoSPI's calendar API refuses automated clients, so release dates are not parsed |
+| 31 | US-listed ADRs | ✅ | INFY, WIT, HDB, IBN, RDY via Yahoo chart API |
+| 32 | FRED | ✅ | US 10Y, broad dollar index, Fed funds; keyless CSV download (no API key needed); history from 2015 |
+| 33 | US EIA | 🔑 | Weekly crude stocks; needs `TP_EIA_API_KEY`; parser tested on the documented shape only |
+| 34 | GDELT | ✅ | 15-min event export → conflict, severe, India-conflict counts and average tone |
+| 35 | Business Standard | ✅ | 2 feeds |
+| 36 | Finnhub | 🔑 | General news; needs `TP_FINNHUB_API_KEY`; parser tested on the documented shape only. Economic calendar not built (premium on Finnhub) |
+| 37 | yfinance | ✅ | Direct Yahoo chart API (same data, no pandas dependency): S&P 500 and Nasdaq futures, Brent, gold, DXY, USD/INR, US 10Y |
+
+Of the HLD's 22 free sources meant for automatic collection, **20 are built** (BSE and Moneycontrol ⛔): 18 are running now and Finnhub and EIA wait for their keys. MOSPI is partial.
+
+### 4.3 Collectors by HLD §5.1 table
+
+| Collector | Status | Notes |
+|---|---|---|
+| Filings | ✅ | NSE only (BSE ⛔) |
+| News | 🟡 | ET, Mint, BS, NDTV ✅; Finnhub 🔑; Moneycontrol ⛔; Reuters/Bloomberg v3 |
+| Policy | ✅ | RBI ×2, SEBI, PIB, MoSPI calendar |
+| Research | ⛔ | All "access to confirm" |
+| Social | ⛔ | Optional; paid |
+| Macro | 🟡 | All listed inputs except India VIX in `macro_snapshot` (it comes via the Kite stream) and the economic calendar (Investing.com / Trading Economics ⛔) |
+| Fundamentals | ⛔ | Screener / Trendlyne paid |
+| Market data | 🔑 | Kite WebSocket for universe stocks, current-month futures (full mode, with OI) and 12 indices; REST historical |
+| Derivatives | ✅ | NSE option chain: NIFTY, BANKNIFTY, FINNIFTY every 3 min (2 expiries), universe stocks every 15 min (nearest expiry) |
+| Participant OI | ✅ | Daily after close |
+| EOD archives | ✅ | Bhavcopy, delivery, F&O bhavcopy, bulk/block deals |
+| Screeners | ⛔ | Chartink, access to confirm |
+| Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; sector and sector index from NSE index files ✅; **30-day ADV not computed** (`universe.adv_cr` empty); price bands ⬜ |
+| Trading calendar | 🟡 | NSE holiday list, refreshed daily ✅; special sessions (Muhurat) not marked |
+| Corporate actions | 🟡 | Stored with split/bonus adjustment factors ✅; back-adjustment of stored candles ⬜ |
+| Corporate events | ✅ | |
+
+### 4.4 Market data (§5.1.3)
+
+| Item | Status | Notes |
+|---|---|---|
+| Kite REST client, read-only | ✅ | Own httpx client instead of the `kiteconnect` SDK; a test asserts no order methods exist |
+| Kite WebSocket | ✅ | Own asyncio client; binary packet parser per Kite's layout |
+| Candles 1/5/15-min, daily | ✅ | Partial first bar dropped; pre-open ticks counted |
+| Gap-fill after reconnect, EOD reconcile | ✅ | |
+| Fyers bulk history backfill | ✅ | `python -m app.ingest.backfill` |
+| Fyers backup live feed (`fyers_stream.py`) | ⬜ | HLD build order: after the pipeline works |
+| Futures quotes with OI | ✅ | Full-mode ticks |
+| Live run against Kite / Fyers | 🔑 | Waiting for broker keys and the first daily login |
+
+### 4.5 Collector rules (§5.1.4)
+
+| Rule | Status |
+|---|---|
+| Normalized schema, four timestamps, `ts_quality` | ✅ |
+| Exchange filing category stored as `source_category` | ✅ |
+| `config/filing_categories.yaml` (category → event type) | ⬜ |
+| Entity linking (`config/aliases.yaml`, LLM fallback) | ⬜ (symbol stored only when the source states it) |
+| Publish to `news.raw` | ✅ |
+| Health: 3 failures → stale + alert | ✅ (news sources and datasets) |
+| Exchange JSON cool-off: 3 failures or 401/403/429 → RSS, retry after 15 min | ✅ |
+| Polite polling: per-host concurrency 1, backoff with jitter, Retry-After, ETag / If-Modified-Since, honest UA, daily budgets | ✅ |
+| NSE session cookie | ✅ Fetched from the home page on 401/403 and reused |
+| Polling tiers (session / off-hours / holiday) | ✅ |
+| Trading calendar checked before jobs | ✅ |
+| Corporate action back-adjustment; unexplained gap > 15% → exclude | ⬜ |
+
+### 4.6 Recording and backfill (§5.1.5)
+
+| Item | Status |
+|---|---|
+| Record from week 1 | ✅ Recording since 2026-12-12 |
+| Candles backfill (Fyers, Kite cross-check) | 🔑 Command ready; needs Fyers login |
+| Daily prices, delivery, participant OI, F&O backfill | ✅ `python -m app.ingest.datasets_cli backfill … --days N` |
+| Macro backfill | ✅ FRED from 2015 on first run; Yahoo 5-minute bars since the last value (up to 1 month); GDELT missed files (4 days); NSDL month archive (40 days) |
+| Filings archive backfill (NSE announcements history) | 🟡 Automatic catch-up of up to 30 days (one day per request); longer history ⬜ |
+| GDELT history backfill | 🟡 Catch-up of up to 4 days of missed files; older history ⬜ |
+
+### 4.7 Point-in-time model (§5.1.6)
+
+| Item | Status | Notes |
+|---|---|---|
+| Four timestamps + `ts_quality` on `news_item` | ✅ | `available_at` stays NULL until the pipeline processes an item, so no decision can see it early |
+| `app/core/pit.as_of()` | ✅ | Used by the PIT reads for news and candles |
+| Candles available at close + delay | ✅ | |
+| Daily data available at publication time | ✅ | Every dataset row carries `fetched_at` (or `first_seen_at`); backfilled days are stamped at their scheduled publication time; GDELT, FRED and EIA history at release time |
+| Values never revised back in time | ✅ | Macro values are immutable once stored |
+| Universe, ban list, surveillance read as of date | ✅ | Dated tables |
+| Append-only cluster versions | ⬜ | Gatekeeper |
+| PIT leak test (planted future item) | ⬜ | Needs the pipeline and replay |
+| `pre_cutoff` LLM flag | ⬜ | |
+
+---
+
+## 5. Pipeline layers (§5.2–§5.6, §6, §7)
+
+| Section | Status | Prerequisites now in place |
+|---|---|---|
+| §5.2 Gatekeeper | ⬜ | `news.raw` stream, `content_hash`, embedding column + HNSW index |
+| §5.3 Intelligence agents | ⬜ | Macro inputs for the Global Analyst; candles for the Quant |
+| §5.3.1 Evidence model | ⬜ | Filing categories stored |
+| §5.3.2 Market reaction | ⬜ | Candles, sector index per stock |
+| §5.3.3 Market regime | ⬜ | Nifty and India VIX in the stream |
+| §5.4 Strategy | ⬜ | |
+| §5.5 Vetoes | ⬜ | Inputs recorded for V3 (macro, GDELT), V5 (event calendar), V7 (ban, MWPL, ASM/GSM), V9 (option chain, participant OI, futures OI) |
+| §5.6 Delivery (cards, tracker, notifier, journal sync) | ⬜ | |
+| §6 LangGraph orchestration | ⬜ | |
+| §7.1 Pre-market flow | 🟡 | 06:00 reference refresh, corporate actions, event calendar, index constituents ✅; bias, watchlist, reminders ⬜ |
+| §7.2 Intraday card generation | 🟡 | Ticks → candles → `candle.closed` ✅; everything after ⬜ |
+| §7.3 Card lifecycle | ⬜ | |
+
+---
+
+## 6. Data design (§8)
+
+### 6.1 Tables (§8.2)
+
+| Table | Status | Notes |
+|---|---|---|
+| instrument | ✅ | Plus `instrument_type`, `exchange`, `underlying`, `expiry`, `tick_size`, `exchange_token`; `sector` / `sector_index` filled; `aliases` empty |
+| universe | 🟡 | `in_ban`, `mwpl_pct`, `asm_stage`, `gsm_stage` filled; `adv_cr` empty |
+| trading_calendar | ✅ | |
+| corporate_action | ✅ | |
+| candle | ✅ | Hypertable, compression after 7 days |
+| news_item | ✅ | |
+| macro_snapshot | ✅ | Hypertable |
+| participant_oi | ✅ | |
+| corporate_event | ✅ | |
+| **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
+| fundamental_snapshot | ⛔ | Sources paid |
+| event_cluster, event_cluster_version, event_reaction | ⬜ | |
+| market_bias, pipeline_run, candidate, trade_card, journal | ⬜ | |
+| llm_call, baseline_result, evidence_calibration, alpha_decay_result | ⬜ | |
+| strategy_state, card_review, model_version, challenger_run | ⬜ | |
+| config_version | ✅ | Written at ingestor startup |
+
+### 6.2 Redis (§8.3)
+
+| Key / stream | Status |
+|---|---|
+| `ltp:{symbol}` | ✅ |
+| `news.raw`, `candle.closed` | ✅ |
+| `health:{source}` | ✅ (sources and datasets) |
+| `feed:kite`, `broker_login:{state}`, `dataset:{name}:{date}:{slot}`, `job:*` | ✅ (added) |
+| `dedup:*`, `ind:{symbol}`, `clusters.updated`, `cards.new`, `lock:pipeline` | ⬜ |
+
+---
+
+## 7. Interfaces (§9)
+
+### 7.1 REST API (§9.1)
+
+| Convention | Status |
+|---|---|
+| `/api/v1`, plural resources, query filters | ✅ |
+| RFC 9457 problem details | ✅ |
+| Single-user session cookie (HMAC-signed, HttpOnly, SameSite=Strict, login throttle) | ✅ |
+| HTTPS | ⬜ Phase 1 serves http on 127.0.0.1 only; `TP_COOKIE_SECURE` ready |
+| OpenAPI → generated TypeScript types | ✅ |
+| `202` + job ID, WebSocket push | ⬜ |
+
+| HLD endpoint | Status |
+|---|---|
+| `GET /health` | ✅ Sources, datasets, feed, broker sessions, session tier |
+| All other §9.1 endpoints (bias, watchlist, cards, candidates, metrics ×7, strategy, journal, reviews, proposals, config, replays, `/ws/cards`) | ⬜ |
+
+Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`.
+
+### 7.2 LLM interface (§9.2)
+
+⬜ Not started (`LLMClient`, providers, prompts, `llm_call`).
+
+### 7.3 Dashboard (§5.6)
+
+| Screen | Status |
+|---|---|
+| Login | ✅ |
+| System: session, feed, broker logins with Log in buttons, news sources, datasets, recorded tables, candle coverage | ✅ |
+| News: live feed, filters, timestamp quality and source lag | ✅ |
+| Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
+| Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | ⬜ (tabs shown disabled) |
+
+---
+
+## 8. Non-functional (§10)
+
+| Item | Status |
+|---|---|
+| §10.0 Latency budget and stage timestamps | 🟡 `published_at` / `fetched_at` and source lag recorded and shown; later stages ⬜ |
+| §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
+| §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | ⬜ |
+| §10.3 Learning loop | ⬜ Build-phase item "start the labelled evaluation set and the filing-category map" not started |
+| Observability (Prometheus, Grafana, Langfuse) | ⬜ JSON logs only |
+| Correctness: indicators within ±0.5% of TradingView | ⬜ (no indicators yet) |
+
+---
+
+## 9. Failure handling (§11)
+
+| Failure | Status | Notes |
+|---|---|---|
+| Kite not logged in | 🟡 | Stream stays off, alert log, dashboard warning on trading days; Telegram reminder ⬜ |
+| Kite token expired / WebSocket down | 🟡 | 30 s no-tick alert, reconnect with backoff, gap-fill ✅; switch to Fyers ⬜; pausing cards n/a yet |
+| Fyers backup also down | ⬜ | |
+| Exchange website JSON blocked | ✅ | |
+| Option chain unavailable | 🟡 | Failures counted and shown; veto fallback n/a yet |
+| Unexplained price gap | ⬜ | |
+| Trading calendar missing | ✅ | Alert on fetch failure; weekdays treated as trading days |
+| News source down | ✅ | Stale after 3 failures; others continue |
+| All news sources stale > 10 min | ⬜ | Needs card pausing |
+| Item without a usable timestamp | 🟡 | Stored as `inferred` with `published_at = fetched_at` ✅; 5%-per-day alert ⬜ |
+| LLM failures, market bias missing, pipeline crash, kill switch, journal sync | ⬜ | |
+| Database unavailable | 🟡 | Collectors record a failed poll and retry; feeds that keep recent items lose nothing; card stop n/a yet |
+| Clock drift | ⬜ | |
+| Power loss, internet down, reboot (phase 1) | 🟡 | Every source fills its own gap from what it stored (README "If the PC loses power or network"): filings 30 days, RSS via sitemaps / Google News, deals history, missed trading days' candles from Kite, option-chain gaps rebuilt from Kite, archives 10 days, NSDL archive, Yahoo bars, GDELT files. Ingestor run log and **Recorder uptime** on the System page. Not recoverable on one PC: GIFT Nifty, option IV, ASM/GSM daily changes, RBI beyond feed depth. UPS / NUT integration ⬜ |
+
+---
+
+## 10. Security and compliance (§12)
+
+| Item | Status |
+|---|---|
+| Secrets in `.env` (git-ignored), `SecretStr`, never logged | ✅ |
+| Kite: read-only client, no order methods (tested) | ✅ |
+| Kite session: manual daily login, token encrypted (Fernet), expiry monitored | ✅ |
+| Dashboard and API behind single-user auth | ✅ |
+| Postgres, Redis and dashboard bound to 127.0.0.1 | ✅ |
+| HTTPS reverse proxy | ⬜ Phase 2 |
+| Prompt-injection handling | ⬜ With the LLM client |
+| Data licensing: official APIs, RSS, exports; NSE website JSON exception; "access to confirm" sources disabled | ✅ BSE and MoSPI API not used because they refuse automated clients |
+| Regulatory: personal use, manual execution | ✅ |
+
+---
+
+## 11. Deployment (§13)
+
+| Item | Status |
+|---|---|
+| Docker Compose stack on the workstation | ✅ postgres, redis, migrate, ingestor, api, web |
+| `restart: unless-stopped`, health checks | ✅ |
+| GPU passthrough for nlp-service | ⬜ |
+| Git repository | ✅ github.com/sanjeevpalla/TradePilot, `main` |
+| CI (tests, lint, image build), container registry | ⬜ |
+| Nightly Postgres backup to object storage | ⬜ **Gap: recorded history is not backed up yet** |
+| Cloud news recorder (Oracle free tier) and nightly sync | ⬜ |
+| Shared GPU schedule (heavy jobs 02:00–06:00) | n/a until heavy jobs exist |
+
+---
+
+## 12. Technology stack and layout differences (§14, §15)
+
+| HLD | Implemented | Reason |
+|---|---|---|
+| Python 3.11+ | Python 3.12 | |
+| `kiteconnect` SDK | Own httpx REST + asyncio WebSocket client | Async end to end; no order methods exist at all |
+| yfinance | Direct Yahoo chart API over the polite client | Same data, no pandas dependency, polite-polling rules apply |
+| FRED API key | Keyless FRED CSV download | Official download; nothing to configure |
+| APScheduler | Own asyncio scheduler in the ingestor (`app/ingest/jobs.py`) | Ingestion schedules only; the HLD scheduler container comes with the pipeline |
+| React + TS (Vite), MUI, TanStack Query, Zustand, Lightweight Charts, generated API types | Same (React 19, MUI 9, TypeScript 5.9) | TypeScript held at 5.9 because openapi-typescript does not support 7 |
+| `app/ingest/` file names (§15) | `nse_filings.py`, `rss.py`, `exchange_data.py` (archives, surveillance, events, corporate actions, indices), `option_chain.py`, `macro.py` (global macro, NSDL, GDELT), `extra_sources.py` (deals, Finnhub, MoSPI), `jobs.py`, `datasets.py` | Grouped by data shape; same responsibilities |
+| `config/aliases.yaml`, `config/filing_categories.yaml` | Not created yet | Needed by the gatekeeper and evidence model |
+| `backtest/`, `eval/`, other `app/` modules | Not created yet | |
+
+---
+
+## 13. Open items (§17) affected by the build
+
+| Open item | Finding |
+|---|---|
+| Confirm access to the additional free sources, especially NSE archives | Checked 2026-12-12: NSE website APIs and archives, NSDL, Yahoo, FRED, GDELT, RBI, SEBI, PIB reachable; BSE returns 403; MoSPI's calendar API refuses automated clients; Moneycontrol RSS frozen |
+| NSE participant OI enough to replace Sensibull? | Data now recorded (participant OI daily, option chain every 3 / 15 min); decide when the V9 veto is built |
+| Kite historical candles adjusted for splits and bonuses? | Unknown until Kite keys are set; adjustment factors are stored regardless |
+| Fyers API limits and terms | Chunk sizes in config are assumptions; verify on the first backfill |
+| Filing-category map | Categories are being recorded in `news_item.source_category`; build the map from them |
+| Delay for backfilled news | Source lag is measured per item from day one (News page) |
+
+---
+
+## 14. What's needed from the trader
+
+1. Broker keys in `.env`: `TP_KITE_API_KEY`, `TP_KITE_API_SECRET`, `TP_FYERS_CLIENT_ID`, `TP_FYERS_SECRET_KEY`; redirect URLs set in both developer consoles (README).
+2. Optional free keys: `TP_FINNHUB_API_KEY`, `TP_EIA_API_KEY`.
+3. Daily: **Log in to Kite** on the dashboard before 09:00 IST.
+4. Once: Fyers login, then the candle and NSE archive backfills (README).
+
+## 15. Suggested next steps
+
+1. **Backups**: nightly `pg_dump` of the recorded history (the only data that cannot be re-fetched).
+2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
+3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
+4. **Gatekeeper (§5.2)** with `aliases.yaml` and `filing_categories.yaml`, then nlp-service (FinBERT, embeddings).
+5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
+6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

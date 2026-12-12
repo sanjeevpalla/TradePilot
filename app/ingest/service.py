@@ -20,6 +20,7 @@ from app.db.models import Candle, NewsItem
 from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
 from app.db.repos import news as news_repo
+from app.db.repos import ops as ops_repo
 from app.ingest import broker_login
 from app.ingest.broker_login import BrokerLoginError, LoginResult
 from app.ingest.candles import ist_midnight
@@ -163,6 +164,20 @@ async def dataset_tables(session: AsyncSession) -> list[dict[str, Any]]:
     """Rows and latest date per milestone-3 table, for the dashboard."""
     counts = await datasets_repo.dataset_counts(session)
     return [{"table": t, "rows": n, "latest": latest} for t, (n, latest) in counts.items()]
+
+
+async def downtime(session: AsyncSession) -> dict[str, Any]:
+    """The ingestor's current run and the gaps between runs (PC off, power cut, crash, restart)."""
+    run = await ops_repo.current_run(session)
+    gaps = await ops_repo.downtimes(session)
+    return {
+        "running_since": run.started_at if run else None,
+        "last_seen_at": run.last_seen_at if run else None,
+        "downtimes": [
+            {"start": g.start, "end": g.end, "seconds": round(g.seconds), "clean_stop": g.clean_stop}
+            for g in gaps
+        ],
+    }
 
 
 async def coverage(session: AsyncSession) -> dict[str, Any]:

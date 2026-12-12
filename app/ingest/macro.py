@@ -17,6 +17,7 @@ import zipfile
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from app.core.clock import IST
 from app.db import models as m
 from app.db.repos import datasets as repo
 from app.ingest.candles import ist_midnight
@@ -64,22 +65,79 @@ def parse_yahoo_chart(data: dict[str, Any], instrument: str, source: str) -> lis
     return [_row(instrument, ts, price, change, source, extra)]
 
 
+def parse_yahoo_bars(
+    data: dict[str, Any], instrument: str, source: str, now: datetime, bar_s: int = 300
+) -> list[dict[str, Any]]:
+    """Completed bars of a chart response (close per bar). change_pct is against the previous
+    session's last close, so a recovered bar means the same as a live quote."""
+    res = ((data.get("chart") or {}).get("result") or [None])[0]
+    if not res:
+        return []
+    meta = res.get("meta") or {}
+    stamps = res.get("timestamp") or []
+    closes = (((res.get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+    offset = timedelta(seconds=int(meta.get("gmtoffset") or 0))  # exchange-local session dates
+    prev_close = num(meta.get("chartPreviousClose"))
+    day_ref: dict[date, float | None] = {}
+    last_close, last_day = prev_close, None
+    rows = []
+    for stamp, close in zip(stamps, closes, strict=False):
+        if close is None:
+            continue
+        ts = datetime.fromtimestamp(int(stamp), tz=UTC)
+        day = (ts + offset).date()
+        if day != last_day:
+            day_ref[day] = last_close
+            last_day = day
+        last_close = float(close)
+        if ts + timedelta(seconds=bar_s) > now:
+            continue  # the bar is still open
+        ref = day_ref.get(day)
+        change = (close / ref - 1) * 100 if ref else None
+        rows.append(
+            _row(instrument, ts, float(close), change, source, {"symbol": meta.get("symbol"), "bar": "5m"})
+        )
+    return rows
+
+
+def yahoo_range(last: datetime | None, now: datetime) -> str:
+    """The shortest chart range that reaches back to the last stored value (5-minute bars: 60 days)."""
+    if last is None or now - last <= timedelta(hours=20):
+        return "1d"
+    if now - last <= timedelta(days=5):
+        return "5d"
+    return "1mo"
+
+
 class YahooQuotesDataset(_MacroBase):
+    """Latest quote every run, plus the 5-minute bars since the last stored value, so a gap
+    (network, power) is filled from Yahoo's intraday history on the next run."""
+
     async def run(self, now: datetime) -> int:
-        rows: list[dict[str, Any]] = []
+        quotes: list[dict[str, Any]] = []
+        bars: list[dict[str, Any]] = []
         failures = []
         for instrument, symbol in (self.ctx.option("symbols") or {}).items():
             try:
-                data = await self.ctx.get_json(self.ctx.cfg.url.format(symbol=symbol))
-                rows += parse_yahoo_chart(data, instrument, self.ctx.name)
+                async with self.ctx.sessions() as s:
+                    last = await repo.macro_last_ts(s, instrument)
+                params = {"range": yahoo_range(last, now), "interval": "5m"}
+                data = await self.ctx.get_json(self.ctx.cfg.url.format(symbol=symbol), params=params)
+                quotes += parse_yahoo_chart(data, instrument, self.ctx.name)
+                got = parse_yahoo_bars(data, instrument, self.ctx.name, now)
+                if last is not None:
+                    got = [b for b in got if b["ts"] >= last - timedelta(minutes=15)]
+                bars += got
             except Exception as e:
                 failures.append(f"{symbol}: {e}")
             await asyncio.sleep(float(self.ctx.option("request_gap_s", 0.5)))
-        if failures and not rows:
+        if failures and not quotes:
             raise RuntimeError("; ".join(failures[:3]))
         if failures:
             log.warning("some quotes failed", extra={"source": self.ctx.name, "failed": failures})
-        return await self._store(rows, now)
+        # A bar counts as known a while after it closes: Yahoo's futures data can be delayed.
+        lag = timedelta(seconds=int(self.ctx.option("bar_available_lag_s", 900)))
+        return await self._store(quotes, now) + await self._store(bars, now, lag)
 
 
 # -- FRED (keyless CSV download) ---------------------------------------------------------------------
@@ -236,13 +294,101 @@ def parse_nsdl_fpi(page: str, source: str) -> list[dict[str, Any]]:
     return rows
 
 
+_DAY = re.compile(r"\d{2}-[A-Za-z]{3}-\d{4}")
+
+
+def _net_after(toks: list[str], i: int) -> tuple[float | None, ...]:
+    return tuple(num(x) for x in toks[i + 1 : i + 5])
+
+
+def parse_nsdl_fpi_archive(page: str, source: str) -> list[dict[str, Any]]:
+    """The archive report ("Daily Trends in FPI Investments up to DD-Mon-YYYY"): one block per
+    reporting date of the month, each with the same segments and a day Total as the latest report."""
+    toks = _tokens(page)
+    start = next((i for i, t in enumerate(toks) if "Daily Trends in FPI Investments up to" in t), None)
+    if start is None:
+        return []
+    stop = toks.index("Note", start) if "Note" in toks[start:] else len(toks)
+    marks = [i for i in range(start, stop) if _DAY.fullmatch(toks[i])]
+    rows = []
+    for n, i in enumerate(marks):
+        day = nse_date(toks[i])
+        block = toks[i : marks[n + 1] if n + 1 < len(marks) else stop]
+        if day is None:
+            continue
+        ts = ist_midnight(day)
+        pos = 0
+        for label, instrument in _SEGMENTS.items():
+            if label not in block:
+                continue
+            j = block.index("Sub-total", block.index(label))
+            gross_buy, gross_sell, net, net_usd = _net_after(block, j)
+            pos = max(pos, j)
+            if net is not None:
+                meta = {"gross_buy_cr": gross_buy, "gross_sell_cr": gross_sell, "net_usd_mn": net_usd}
+                rows.append(_row(instrument, ts, net, None, source, meta))
+        if "Total" in block[pos:]:
+            k = block.index("Total", pos)  # the day's total; a month total may follow the last day
+            gross_buy, gross_sell, net, net_usd = _net_after(block, k)
+            if net is not None:
+                meta = {"gross_buy_cr": gross_buy, "gross_sell_cr": gross_sell, "net_usd_mn": net_usd}
+                rows.append(_row("FPI_TOTAL_NET_CR", ts, net, None, source, meta))
+    return rows
+
+
+_HIDDEN = re.compile(r'<input type="hidden" name="(__[A-Z]+)" id="__[A-Z]+" value="([^"]*)"')
+
+
 class NsdlFpiDataset(_MacroBase):
+    """Latest report every run. When reporting dates were missed (PC off), the month archive
+    (``options.archive_url``, an ASP.NET form) is read for each month of the gap."""
+
+    async def _archive_month(self, upto: date) -> list[dict[str, Any]]:
+        url = self.ctx.option("archive_url")
+        page = (await self.ctx.get(url)).decode("utf-8", "replace")
+        form = dict(_HIDDEN.findall(page))
+        stamp = upto.strftime("%d-%b-%Y")
+        form.update(
+            {"__EVENTTARGET": "btnSubmit1", "__EVENTARGUMENT": "", "hdnDate": stamp, "txtDate": stamp}
+        )
+        res = await self.ctx.http.post_form(
+            self.ctx.name, url, budget=self.ctx.cfg.daily_budget, data=form, headers={"Referer": url}
+        )
+        return parse_nsdl_fpi_archive(res.content.decode("utf-8", "replace"), self.ctx.name)
+
+    async def _catch_up(self, last: date, latest: date, now: datetime) -> int:
+        earliest = now.astimezone(IST).date() - timedelta(days=max(self.ctx.cfg.catchup_days, 0))
+        start = max(last + timedelta(days=1), earliest)
+        if start >= latest or not self.ctx.option("archive_url"):
+            return 0
+        rows: list[dict[str, Any]] = []
+        month_end = start
+        while month_end < latest:
+            nxt = (month_end.replace(day=1) + timedelta(days=32)).replace(day=1)
+            upto = min(nxt - timedelta(days=1), latest - timedelta(days=1))
+            rows += [
+                r for r in await self._archive_month(upto) if start <= r["ts"].astimezone(IST).date() < latest
+            ]
+            month_end = nxt
+        # NSDL posts a reporting date's figures the next morning.
+        n = await self._store(rows, now, timedelta(hours=33))
+        log.info(
+            "fpi archive catch-up", extra={"source": self.ctx.name, "from": start.isoformat(), "rows": n}
+        )
+        return n
+
     async def run(self, now: datetime) -> int:
+        async with self.ctx.sessions() as s:
+            last = await repo.macro_last_ts(s, "FPI_TOTAL_NET_CR")
         page = (await self.ctx.get(self.ctx.cfg.url)).decode("utf-8", "replace")
         rows = parse_nsdl_fpi(page, self.ctx.name)
         if not rows:
             raise ValueError("NSDL FPI report: table not found (page layout changed?)")
-        return await self._store(rows, now)
+        n = await self._store(rows, now)
+        if last is not None:
+            latest = rows[0]["ts"].astimezone(IST).date()
+            n += await self._catch_up(last.astimezone(IST).date(), latest, now)
+        return n
 
 
 # -- GDELT 2.0 events, every 15 minutes ---------------------------------------------------------------

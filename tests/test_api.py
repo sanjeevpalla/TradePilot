@@ -102,6 +102,8 @@ async def test_login_and_read_endpoints(client):
     assert (await client.get("/api/v1/market/universe")).status_code == 200
     assert (await client.get("/api/v1/market/candles/RELIANCE", params={"interval": "5m"})).status_code == 200
     assert (await client.get("/api/v1/market/candles/RELIANCE", params={"interval": "2m"})).status_code == 422
+    down = (await client.get("/api/v1/data/downtime")).json()
+    assert set(down) == {"running_since", "last_seen_at", "downtimes"}
 
     await client.post("/api/v1/auth/logout")
     assert (await client.get("/api/v1/auth/me")).json() == {"authenticated": False}

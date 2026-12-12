@@ -128,6 +128,19 @@ class DatasetTable(BaseModel):
     latest: date | datetime | None  # latest date described, or latest fetch time
 
 
+class DowntimeGap(BaseModel):
+    start: datetime  # last heartbeat before the gap
+    end: datetime  # ingestor back
+    seconds: int
+    clean_stop: bool  # stopped on purpose (restart / shutdown), not a power cut or crash
+
+
+class Downtime(BaseModel):
+    running_since: datetime | None
+    last_seen_at: datetime | None  # last heartbeat (every 30 s)
+    downtimes: list[DowntimeGap]
+
+
 class Datasets(BaseModel):
     computed_at: datetime
     tables: list[DatasetTable]

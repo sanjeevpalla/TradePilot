@@ -85,6 +85,48 @@ uv run python -m app.ingest.datasets_cli backfill nse_bhavcopy nse_fo_bhavcopy n
 uv run python -m app.ingest.datasets_cli run all       # run every dataset once now, ignoring the schedule
 ```
 
+### If the PC loses power or network
+
+Nothing to do by hand. Each source works out its own gap from the data it has already stored and fills it on
+its next run, whether the cause was a power cut, the internet dropping, a crash or a restart. The System page
+shows **Recorder uptime**, listing each period the recorder was down.
+
+| Source | How the gap is filled | Reaches back |
+|---|---|---|
+| NSE filings (JSON) | Date-range API, one request per day since the last filing seen | 30 days |
+| ET, Mint, Business Standard | Publisher's news sitemaps (headline and publication time; no summary) | about 2 days |
+| NDTV Profit, PIB, SEBI | Google News search, one query per day of the gap | 7 days |
+| NSE bulk / block / short deals | NSE deals history API, re-read for every day since the last poll | 30 days |
+| Candles (Kite) | Same day: re-fetched on reconnect. Missed days: re-fetched once the day's Kite login is done (missing daily candles found automatically) | 10 trading days |
+| Option chain | Rebuilt at 16:00 from Kite 1-minute candles with OI (strikes near the price; `source = kite`, IV empty) | 5 trading days, live contracts only |
+| Bhavcopy, F&O bhavcopy, participant OI, MWPL, F&O ban list | NSE dated archives | 10 trading days |
+| NSDL FPI flows | Month archive (report form) | 40 days |
+| FII / DII (NSE provisional) | NSE shows the last day until the next evening; runs at 08:00, 12:00, 18:30 and 20:30, weekends too | about 1 day |
+| Yahoo (global futures, FX, ADRs) | 5-minute bars since the last stored value | 1 month |
+| GDELT | Every missed 15-minute file | 4 days |
+| FRED, EIA | Each run re-reads the last 30 days / 12 weeks | — |
+| Corporate actions, event calendar | Each run re-reads −7 / +60 days; the calendar lists future events | — |
+
+Recovered rows carry their real publication time, but `fetched_at` is when TradePilot actually got them, so a
+replay never sees them earlier than it could have (HLD §5.1.6).
+
+**What a single PC still cannot recover:**
+- GIFT Nifty snapshots (no public history).
+- Option IV for rebuilt rows, and chains of contracts that have expired since.
+- ASM/GSM list changes on a missed day (the previous list is used).
+- RBI items beyond its feed's depth of a few days.
+- Finnhub items beyond its latest 100.
+- Outages longer than the windows above; for those, run the backfill commands.
+
+Closing these needs the HLD's always-on cloud news recorder (§13.1), which is not built yet.
+
+**So that recording restarts after a power cut without you:**
+1. In the BIOS, set *Restore on AC power loss* to *Power On*.
+2. Set up Windows automatic sign-in (Sysinternals Autologon).
+3. Keep Docker Desktop's *Start when you sign in* on.
+
+The containers restart by themselves (`restart: unless-stopped`). A UPS covers short cuts.
+
 Development without the ingestor container:
 
 ```bash
@@ -111,6 +153,7 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/ingest/candles.py`, `market_data.py` | Tick → candle building, resampling, live service, supervisor, EOD jobs |
 | `app/ingest/login.py`, `backfill.py` | Daily login and history backfill commands |
 | `app/ingest/jobs.py`, `datasets.py` | Dataset scheduler (interval or daily slots, retries, catch-up) and registry |
+| `app/ingest/catchup.py`, `option_repair.py`, `run_log.py` | Outage recovery: RSS catch-up from sitemaps / Google News, option-chain rebuild from Kite, ingestor heartbeat |
 | `app/ingest/exchange_data.py`, `option_chain.py`, `macro.py`, `extra_sources.py` | Milestone 3 parsers and datasets |
 | `app/api/` | FastAPI app: auth, routers (system, news, market), schemas; reads only via module services |
 | `web/` | React dashboard (Vite, MUI, TanStack Query, lightweight-charts), Nginx config |

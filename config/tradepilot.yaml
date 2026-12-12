@@ -60,6 +60,10 @@ sources:
     url: https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://economictimes.indiatimes.com/etstatic/sitemaps/et/news/sitemap-today.xml, https://economictimes.indiatimes.com/etstatic/sitemaps/et/news/sitemap-yesterday.xml]
+      path_prefixes: [/markets/]
 
   et_stocks:
     kind: rss
@@ -68,6 +72,10 @@ sources:
     url: https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://economictimes.indiatimes.com/etstatic/sitemaps/et/news/sitemap-today.xml, https://economictimes.indiatimes.com/etstatic/sitemaps/et/news/sitemap-yesterday.xml]
+      path_prefixes: [/markets/stocks/]
 
   mint_markets:
     kind: rss
@@ -76,6 +84,10 @@ sources:
     url: https://www.livemint.com/rss/markets
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://www.livemint.com/sitemap/today.xml, https://www.livemint.com/sitemap/yesterday.xml]
+      path_prefixes: [/market/]
 
   mint_companies:
     kind: rss
@@ -84,6 +96,10 @@ sources:
     url: https://www.livemint.com/rss/companies
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://www.livemint.com/sitemap/today.xml, https://www.livemint.com/sitemap/yesterday.xml]
+      path_prefixes: [/companies/]
 
   bs_markets:
     kind: rss
@@ -92,6 +108,10 @@ sources:
     url: https://www.business-standard.com/rss/markets-106.rss
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://www.business-standard.com/sitemap/news-sitemap.xml]
+      path_prefixes: [/markets/]
 
   bs_companies:
     kind: rss
@@ -100,6 +120,10 @@ sources:
     url: https://www.business-standard.com/rss/companies-101.rss
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: publisher's news sitemaps (~2 days)
+      kind: sitemap
+      urls: [https://www.business-standard.com/sitemap/news-sitemap.xml]
+      path_prefixes: [/companies/]
 
   ndtv_profit:
     kind: rss
@@ -108,6 +132,9 @@ sources:
     url: https://feeds.feedburner.com/ndtvprofit-latest
     interval_s: {session: 60, off_hours: 300, holiday: 900}
     daily_budget: 2000
+    catchup:                         # outage recovery: Google News search, day by day
+      kind: google_news
+      query: "site:ndtvprofit.com"
 
   moneycontrol_latest:
     kind: rss
@@ -143,6 +170,9 @@ sources:
     url: https://www.sebi.gov.in/sebirss.xml
     interval_s: 300
     daily_budget: 500
+    catchup:                         # outage recovery: Google News search, day by day
+      kind: google_news
+      query: "site:sebi.gov.in"
     tz_default: Asia/Kolkata
 
   pib:
@@ -152,6 +182,9 @@ sources:
     url: https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3
     interval_s: 300
     daily_budget: 500
+    catchup:                         # outage recovery: Google News search, day by day
+      kind: google_news
+      query: "site:pib.gov.in"
     tz_default: Asia/Kolkata
 
   # NSE bulk, block and short-selling deals of the day (HLD §5.1 "EOD archives": deals go to news_item)
@@ -163,6 +196,10 @@ sources:
     referer: https://www.nseindia.com/market-data/large-deals
     interval_s: {session: 900, off_hours: 1800, holiday: 21600}
     daily_budget: 200
+    catchup:                         # missed days from NSE's deals history API
+      kind: nse_deals_history
+      urls: ["https://www.nseindia.com/api/historicalOR/bulk-block-short-deals"]
+      max_days: 30
 
   # Finnhub general market news (HLD §5.1.2 #36). Free API key: TP_FINNHUB_API_KEY.
   finnhub_news:
@@ -195,6 +232,8 @@ datasets:
     url: https://nsearchives.nseindia.com/content/fo/fo_secban.csv
     daily_at: ["07:30", "19:00"]       # published in the evening for the next trade date
     retry_s: 1800
+    catchup_days: 10                   # missed trade dates from the dated archive below
+    options: {archive_url: "https://nsearchives.nseindia.com/archives/fo/sec_ban/fo_secban_{ddmmyyyy}.csv"}
 
   nse_mwpl:
     kind: nse_mwpl
@@ -279,6 +318,9 @@ datasets:
       stocks: universe                 # the day's F&O universe, nearest expiry ...
       stock_batches: 5                 # ... split over 5 runs, so each stock every 15 min
       request_gap_s: 1.0
+      repair:                          # gaps rebuilt from Kite 1-minute candles after the close
+        index_strikes_each_side: 15
+        stock_strikes_each_side: 5
 
   # -- macro (Daily Market Bias, veto V3) --------------------------------------------------------
   nse_fii_dii:
@@ -286,8 +328,9 @@ datasets:
     group: macro
     url: https://www.nseindia.com/api/fiidiiTradeReact
     referer: https://www.nseindia.com/reports/fii-dii
-    daily_at: ["18:30", "20:30"]
-    trading_days_only: true
+    # NSE shows only the latest day, until the next day's figures replace it: the morning and
+    # weekend runs pick up a day missed in the evening (no history API exists).
+    daily_at: ["08:00", "12:00", "18:30", "20:30"]
 
   nse_gift_nifty:
     kind: nse_gift_nifty
@@ -301,15 +344,18 @@ datasets:
     group: macro
     url: https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx
     daily_at: ["09:00", "21:00"]
+    catchup_days: 40                   # missed reporting dates from the month archive
+    options: {archive_url: "https://www.fpi.nsdl.co.in/web/Reports/Archive.aspx"}
 
   yahoo_quotes:
     kind: yahoo_quotes
     group: macro
-    url: https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=5m
+    url: https://query1.finance.yahoo.com/v8/finance/chart/{symbol}   # range picked to reach the last value
     interval_s: {session: 300, off_hours: 300, holiday: 1800}
     daily_budget: 5000
     options:
       request_gap_s: 0.5
+      bar_available_lag_s: 900         # recovered 5-minute bars count as known 15 min after they close
       symbols:                         # macro_snapshot instrument -> Yahoo symbol (unofficial; HLD #37)
         SP500_FUT: ES=F
         NASDAQ_FUT: NQ=F
@@ -349,7 +395,7 @@ datasets:
     daily_budget: 400
     options:
       file_url: http://data.gdeltproject.org/gdeltv2/{stamp}.export.CSV.zip
-      max_catchup_files: 8             # missed 15-minute files fetched on the next run
+      max_catchup_files: 384           # missed 15-minute files (up to 4 days) fetched on the next run
       severe_goldstein: -9.0
       top_events: 10
 
@@ -368,7 +414,10 @@ market_data:
   no_tick_alert_s: 30                 # HLD §11: no ticks for 30 s in session -> alert
   ltp_flush_ms: 500
   eod_reconcile_at: "15:45"           # replace live-built candles with Kite historical; store daily candles
-  reference_refresh_at: "06:00"
+  reference_refresh_at: "06:00"       # then: re-fetch missed trading days from Kite (once logged in)
+  repair_days: 10
+  option_repair_at: "16:00"           # rebuild option-chain gaps from Kite (see app/ingest/option_repair.py)
+  option_repair_days: 5
   # Index futures are excluded: the universe is F&O stocks (decision 5)
   index_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
   indices:

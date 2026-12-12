@@ -16,6 +16,7 @@ from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.ingest import datasets
 from app.ingest.calendar import TradingCalendar, fetch_holidays
+from app.ingest.catchup import FeedCatchup
 from app.ingest.extra_sources import FinnhubNewsCollector, MospiCalendarCollector, NseLargeDealsCollector
 from app.ingest.health import HealthTracker
 from app.ingest.http_policy import FetchError, PoliteClient
@@ -23,6 +24,7 @@ from app.ingest.jobs import DatasetLoop, JobContext
 from app.ingest.market_data import run_daily_jobs, run_market_data
 from app.ingest.nse_filings import NseAnnouncementsCollector
 from app.ingest.rss import RssCollector
+from app.ingest.run_log import heartbeat
 from app.ingest.runner import SourceLoop
 from app.ingest.sessions import SessionStore, TokenCipher
 from app.ingest.store import ItemStore
@@ -84,8 +86,16 @@ async def main() -> None:
         if datasets.missing_key(settings, src.requires_key):
             log.warning(f"{name} off: set TP_{src.requires_key.upper()} in .env", extra={"source": name})
             continue
+        tol = cfg.ingest.future_tolerance_s
         if src.kind == "rss":
-            collectors.append(RssCollector(name, src, http, cfg.ingest.future_tolerance_s))
+            catchup = None
+            if src.catchup is not None:
+                catchup = FeedCatchup(name, src, src.catchup, http, tol, store.recent_keys)
+            collectors.append(
+                RssCollector(
+                    name, src, http, tol, catchup=catchup, last_ok_at=await store.last_fetched_at(name)
+                )
+            )
         elif src.kind == "nse_announcements":
             collectors.append(
                 NseAnnouncementsCollector(
@@ -98,7 +108,7 @@ async def main() -> None:
                 )
             )
         elif src.kind == "nse_large_deals":
-            collectors.append(NseLargeDealsCollector(name, src, http))
+            collectors.append(NseLargeDealsCollector(name, src, http, await store.last_fetched_at(name)))
         elif src.kind == "finnhub_news":
             key = settings.finnhub_api_key.get_secret_value()
             collectors.append(FinnhubNewsCollector(name, src, http, key, cfg.ingest.future_tolerance_s))
@@ -125,7 +135,8 @@ async def main() -> None:
     await refresh_calendar_once(sessions, http, cfg, calendar, clock)
 
     tasks = [
-        asyncio.create_task(refresh_calendar(sessions, http, cfg, calendar, clock, stop), name="calendar")
+        asyncio.create_task(heartbeat(sessions, clock, stop), name="heartbeat"),
+        asyncio.create_task(refresh_calendar(sessions, http, cfg, calendar, clock, stop), name="calendar"),
     ]
     tasks += [
         asyncio.create_task(SourceLoop(c, store, health, calendar, cfg, clock, stop).run(), name=c.name)

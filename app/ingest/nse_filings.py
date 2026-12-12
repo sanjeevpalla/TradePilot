@@ -23,7 +23,7 @@ from app.ingest.types import RawItem
 
 log = logging.getLogger(__name__)
 
-MAX_CATCHUP_DAYS = 7  # longer gaps are a backfill job (HLD §5.1.5), not a poll
+MAX_CATCHUP_DAYS = 30  # longer gaps are a backfill job (HLD §5.1.5), not a poll
 _SEEN_CAP = 20_000
 
 
@@ -146,6 +146,19 @@ class NseAnnouncementsCollector:
             raise FetchError(f"unexpected JSON shape: {type(data).__name__}", res.status)
         return data
 
+    async def _catch_up(self, start: datetime, now: datetime) -> list[dict[str, Any]]:
+        """Every filing from ``start``'s date to today, one day per request (a busy day has 1000+)."""
+        out: list[dict[str, Any]] = []
+        day, last = start.astimezone(IST).date(), now.astimezone(IST).date()
+        log.info(
+            "filings catch-up", extra={"source": self.name, "from": day.isoformat(), "to": last.isoformat()}
+        )
+        while day <= last:
+            d = day.strftime("%d-%m-%Y")
+            out += await self._fetch({"from_date": d, "to_date": d})
+            day += timedelta(days=1)
+        return out
+
     async def poll(self, now: datetime) -> list[RawItem]:
         try:
             rows = await self._fetch(None)
@@ -153,12 +166,7 @@ class NseAnnouncementsCollector:
             if uids and not any(u in self._seen for u in uids):
                 start = self._last_ok_at or (now - timedelta(days=1))
                 start = max(start, now - timedelta(days=MAX_CATCHUP_DAYS))
-                params = {
-                    "from_date": start.astimezone(IST).strftime("%d-%m-%Y"),
-                    "to_date": now.astimezone(IST).strftime("%d-%m-%Y"),
-                }
-                log.info("filings catch-up", extra={"source": self.name, **params})
-                rows = await self._fetch(params) + rows
+                rows = await self._catch_up(start, now) + rows
         except FetchError as e:
             self._record_failure(now, e)
             raise

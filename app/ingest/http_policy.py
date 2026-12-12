@@ -109,6 +109,34 @@ class PoliteClient:
         headers: dict[str, str] | None = None,
         conditional: bool = False,
     ) -> FetchResult:
+        return await self.request(
+            "GET", source, url, budget=budget, params=params, headers=headers, conditional=conditional
+        )
+
+    async def post_form(
+        self,
+        source: str,
+        url: str,
+        *,
+        budget: int,
+        data: dict[str, str],
+        headers: dict[str, str] | None = None,
+    ) -> FetchResult:
+        """A form POST (public report pages such as NSDL's archive), with the same rules as GET."""
+        return await self.request("POST", source, url, budget=budget, data=data, headers=headers)
+
+    async def request(
+        self,
+        method: str,
+        source: str,
+        url: str,
+        *,
+        budget: int,
+        params: dict[str, str] | None = None,
+        data: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        conditional: bool = False,
+    ) -> FetchResult:
         self._charge(source, budget)
         req_headers = dict(headers or {})
         key = str(httpx.URL(url, params=params))
@@ -121,7 +149,7 @@ class PoliteClient:
         host = urlsplit(url).hostname or url
         async with self._host_locks[host]:
             try:
-                resp = await self._client.get(url, params=params, headers=req_headers)
+                resp = await self._client.request(method, url, params=params, data=data, headers=req_headers)
             except httpx.HTTPError as e:
                 raise FetchError(f"{type(e).__name__}: {e}") from e
 

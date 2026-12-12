@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import html
+import logging
 import re
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Protocol
 
 import feedparser
 
 from app.core.config import SourceConfig
-from app.ingest.http_policy import PoliteClient
+from app.ingest.http_policy import FetchError, PoliteClient
 from app.ingest.timestamps import resolve_published
 from app.ingest.types import RawItem
+
+log = logging.getLogger(__name__)
 
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
@@ -92,17 +95,65 @@ def parse_feed(
     return items
 
 
+class Catchup(Protocol):
+    async def fetch(self, since: datetime, now: datetime, seen: list[RawItem]) -> list[RawItem]: ...
+
+
+# The feed "reaches back" to the previous poll when its oldest item is at most this much newer.
+_OVERLAP = timedelta(minutes=5)
+# A pause this long always counts as a possible gap: a feed may hold an old, re-dated item that
+# makes it look as if it reached back.
+_PAUSE = timedelta(minutes=30)
+
+
 class RssCollector:
-    def __init__(self, name: str, cfg: SourceConfig, http: PoliteClient, future_tolerance_s: int):
+    """Polls one feed. With a ``catchup`` (sitemap / Google News), a gap since the last successful
+    poll (power cut, network, restart) is filled from the publisher's deeper listing."""
+
+    def __init__(
+        self,
+        name: str,
+        cfg: SourceConfig,
+        http: PoliteClient,
+        future_tolerance_s: int,
+        *,
+        catchup: Catchup | None = None,
+        last_ok_at: datetime | None = None,
+    ):
         self.name = name
         self.cfg = cfg
         self._http = http
         self._future_tol = future_tolerance_s
+        self._catchup = catchup
+        self._last_ok_at = last_ok_at
+
+    def has_gap(self, items: list[RawItem], now: datetime) -> bool:
+        """True when items may have scrolled out of the feed since the last successful poll."""
+        if self._last_ok_at is None:
+            return False  # first run ever: nothing to catch up
+        if not items or now - self._last_ok_at > _PAUSE:
+            return True
+        oldest = min(i.published_at for i in items)
+        return oldest > self._last_ok_at + _OVERLAP
 
     async def poll(self, now: datetime) -> list[RawItem]:
         res = await self._http.get(self.name, self.cfg.url, budget=self.cfg.daily_budget, conditional=True)
-        if res.not_modified:
-            return []
-        return parse_feed(
-            res.content, source=self.name, cfg=self.cfg, fetched_at=now, future_tolerance_s=self._future_tol
-        )
+        items: list[RawItem] = []
+        if not res.not_modified:
+            items = parse_feed(
+                res.content,
+                source=self.name,
+                cfg=self.cfg,
+                fetched_at=now,
+                future_tolerance_s=self._future_tol,
+            )
+            if self._catchup is not None and self.has_gap(items, now):
+                assert self._last_ok_at is not None
+                try:
+                    items += await self._catchup.fetch(self._last_ok_at - _OVERLAP, now, items)
+                except FetchError as e:
+                    # Keep the gap open: the next poll tries again from the same point.
+                    log.warning("feed catch-up failed", extra={"source": self.name, "error": str(e)})
+                    return items
+        self._last_ok_at = now
+        return items

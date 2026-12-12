@@ -16,6 +16,7 @@ from app.db.models import (
     Instrument,
     MacroSnapshot,
     Mwpl,
+    OiSnapshot,
     Surveillance,
     Universe,
 )
@@ -67,6 +68,19 @@ async def macro_last_ts(session: AsyncSession, instrument: str) -> datetime | No
     return await session.scalar(
         select(func.max(MacroSnapshot.ts)).where(MacroSnapshot.instrument == instrument)
     )
+
+
+async def oi_snapshot_times(
+    session: AsyncSession, symbol: str, start: datetime, end: datetime
+) -> list[datetime]:
+    """Distinct option-chain snapshot times of a symbol in [start, end)."""
+    stmt = (
+        select(OiSnapshot.ts)
+        .where(OiSnapshot.symbol == symbol, OiSnapshot.ts >= start, OiSnapshot.ts < end)
+        .distinct()
+        .order_by(OiSnapshot.ts)
+    )
+    return list((await session.scalars(stmt)).all())
 
 
 async def latest_universe_date(session: AsyncSession) -> date | None:

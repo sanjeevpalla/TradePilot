@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data/downtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Downtime */
+        get: operations["downtime_api_v1_data_downtime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/broker/{broker}/login": {
         parameters: {
             query?: never;
@@ -265,6 +282,32 @@ export interface components {
             computed_at: string;
             /** Tables */
             tables: components["schemas"]["DatasetTable"][];
+        };
+        /** Downtime */
+        Downtime: {
+            /** Running Since */
+            running_since: string | null;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Downtimes */
+            downtimes: components["schemas"]["DowntimeGap"][];
+        };
+        /** DowntimeGap */
+        DowntimeGap: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Seconds */
+            seconds: number;
+            /** Clean Stop */
+            clean_stop: boolean;
         };
         /** FeedStatus */
         FeedStatus: {
@@ -559,6 +602,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Datasets"];
+                };
+            };
+        };
+    };
+    downtime_api_v1_data_downtime_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Downtime"];
                 };
             };
         };

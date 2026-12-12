@@ -10,7 +10,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useHealth } from "../components/Layout";
 import { StatusChip } from "../components/StatusChip";
-import { fmtAgo, fmtInt, fmtIst } from "../format";
+import { fmtAgo, fmtDuration, fmtInt, fmtIst } from "../format";
 
 function Tile({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -114,6 +114,52 @@ function DatasetTables() {
         )}
       </AccordionDetails>
     </Accordion>
+  );
+}
+
+/** When the ingestor was not running (PC off, power cut, crash, restart). Every source catches up its
+ *  own gap from what it stored; this list shows the gaps so the recovery can be checked. */
+function Downtime() {
+  const q = useQuery({
+    queryKey: ["downtime"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/data/downtime")),
+    refetchInterval: 60_000,
+  });
+  const d = q.data;
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography sx={{ fontWeight: 600, mb: 1 }}>Recorder uptime</Typography>
+      {d && (
+        <Typography variant="body2" sx={{ mb: d.downtimes.length ? 1 : 0 }}>
+          Running since {fmtIst(d.running_since)} · last heartbeat {fmtAgo(d.last_seen_at)}.{" "}
+          {d.downtimes.length === 0
+            ? "No downtime recorded."
+            : "Sources catch up the gaps below by themselves (see the recovery notes in the README)."}
+        </Typography>
+      )}
+      {d && d.downtimes.length > 0 && (
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Down from</TableCell>
+              <TableCell>Back at</TableCell>
+              <TableCell align="right">For</TableCell>
+              <TableCell>Cause</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {d.downtimes.map((g) => (
+              <TableRow key={g.start} hover>
+                <TableCell>{fmtIst(g.start)}</TableCell>
+                <TableCell>{fmtIst(g.end)}</TableCell>
+                <TableCell align="right">{fmtDuration(g.seconds)}</TableCell>
+                <TableCell>{g.clean_stop ? "stopped (restart / shutdown)" : "power cut, crash or PC off"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Paper>
   );
 }
 
@@ -337,6 +383,8 @@ export function SystemPage() {
       </Paper>
 
       <DatasetHealth rows={sets} />
+
+      <Downtime />
 
       <DatasetTables />
 

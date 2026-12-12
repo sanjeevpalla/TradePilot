@@ -344,6 +344,20 @@ class OiSnapshot(Base):
     pe_iv: Mapped[float | None] = mapped_column(Float)
     pe_ltp: Mapped[float | None] = mapped_column(Float)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # nse: recorded live; kite: rebuilt after a gap from Kite 1-minute candles (no IV)
+    source: Mapped[str] = mapped_column(String(8), server_default="nse")
+
+
+class IngestRun(Base):
+    """One run of the ingestor process: the time between a run's last heartbeat and the next run's
+    start is downtime (power cut, crash, PC off), shown on the dashboard with what was recovered."""
+
+    __tablename__ = "ingest_run"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    stopped_cleanly: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
 
 class MacroSnapshot(Base):

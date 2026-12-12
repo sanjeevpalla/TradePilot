@@ -28,11 +28,20 @@ from app.core.clock import IST, Clock
 from app.core.config import AppConfig
 from app.db.repos import market as market_repo
 from app.ingest.calendar import TradingCalendar
-from app.ingest.candles import INTERVAL_MINUTES, Aggregator, Bar, MinuteBarBuilder, floor_ts, resample
+from app.ingest.candles import (
+    INTERVAL_MINUTES,
+    Aggregator,
+    Bar,
+    MinuteBarBuilder,
+    floor_ts,
+    ist_midnight,
+    resample,
+)
 from app.ingest.fyers import parse_symbol_master
 from app.ingest.http_policy import backoff_delay
 from app.ingest.kite import KiteError, KiteRest, KiteTokenError
 from app.ingest.kite_stream import KiteAuthError, Tick, stream_ticks
+from app.ingest.option_repair import repair_option_chain
 from app.ingest.reference import build_reference
 from app.ingest.sessions import SessionStore
 
@@ -250,6 +259,49 @@ async def eod_reconcile(
     log.info("eod reconcile done", extra={"day": day.isoformat(), "intraday_rows": n, "daily": len(daily)})
 
 
+async def missed_days(
+    sessions: async_sessionmaker[AsyncSession], calendar: TradingCalendar, cfg: AppConfig, today: date
+) -> list[date]:
+    """Past trading days (up to ``repair_days`` back) whose EOD reconcile never ran: fewer than 90% of
+    the day's stocks and indices have a daily candle. Days before the first universe are skipped."""
+    out = []
+    for back in range(cfg.market_data.repair_days, 0, -1):
+        day = today - timedelta(days=back)
+        if not calendar.is_trading_day(day):
+            continue
+        # Futures are left out of the check: an expired contract has no Kite history.
+        symbols = [i.symbol for i in await load_stream_instruments(sessions, day) if i.kind != "FUT"]
+        if not symbols:
+            continue
+        async with sessions() as s:
+            have = await market_repo.daily_candle_count(s, ist_midnight(day), symbols)
+        if have < 0.9 * len(symbols):
+            out.append(day)
+    return out
+
+
+async def repair_missed_days(
+    sessions: async_sessionmaker[AsyncSession],
+    redis: Redis,
+    kite: KiteRest,
+    calendar: TradingCalendar,
+    cfg: AppConfig,
+    today: date,
+) -> list[date]:
+    """Re-run the EOD reconcile for each missed day (PC off over a close, Kite not logged in, network).
+    Each day is tried once per run of this job; a day that still fails is logged, not retried forever."""
+    done = []
+    for day in await missed_days(sessions, calendar, cfg, today):
+        key = f"job:repair:{day.isoformat()}"
+        if await redis.exists(key):
+            continue
+        log.info("repairing missed trading day from Kite", extra={"day": day.isoformat()})
+        await eod_reconcile(sessions, kite, cfg, day)
+        await redis.set(key, "1", ex=2 * 86400)
+        done.append(day)
+    return done
+
+
 # -- supervisor -----------------------------------------------------------------------------------
 
 
@@ -373,16 +425,21 @@ async def run_market_data(
             await _sleep(stop, backoff_delay(max(failures, 1), 2, 60))
 
 
-async def _reference_job(sessions, store: SessionStore, cfg: AppConfig, api_key: str, now: datetime) -> None:
+async def _reference_job(
+    sessions, redis, store: SessionStore, calendar, cfg: AppConfig, api_key: str, now: datetime
+) -> bool:
     sess = await store.load("kite", now)  # the instrument dump is public; a token is used if present
     kite = KiteRest(cfg.kite, api_key, sess.access_token if sess else None)
     try:
         await refresh_reference(sessions, kite, cfg, now.astimezone(IST).date())
     finally:
         await kite.aclose()
+    return True
 
 
-async def _eod_job(sessions, store: SessionStore, cfg: AppConfig, api_key: str, now: datetime) -> None:
+async def _eod_job(
+    sessions, redis, store: SessionStore, calendar, cfg: AppConfig, api_key: str, now: datetime
+) -> bool:
     sess = await store.load("kite", now)
     if sess is None:
         raise KiteTokenError("no Kite session for the EOD reconcile")
@@ -391,6 +448,38 @@ async def _eod_job(sessions, store: SessionStore, cfg: AppConfig, api_key: str, 
         await eod_reconcile(sessions, kite, cfg, now.astimezone(IST).date())
     finally:
         await kite.aclose()
+    return True
+
+
+async def _repair_job(
+    sessions, redis, store: SessionStore, calendar, cfg: AppConfig, api_key: str, now: datetime
+) -> bool:
+    """Missed trading days' candles. Waits quietly for the day's Kite login (False: not done yet)."""
+    sess = await store.load("kite", now)
+    if sess is None:
+        return False
+    kite = KiteRest(cfg.kite, api_key, sess.access_token)
+    try:
+        days = await repair_missed_days(sessions, redis, kite, calendar, cfg, now.astimezone(IST).date())
+    finally:
+        await kite.aclose()
+    if days:
+        log.info("missed trading days repaired", extra={"days": [d.isoformat() for d in days]})
+    return True
+
+
+async def _option_repair_job(
+    sessions, redis, store: SessionStore, calendar, cfg: AppConfig, api_key: str, now: datetime
+) -> bool:
+    sess = await store.load("kite", now)
+    if sess is None:
+        return False
+    kite = KiteRest(cfg.kite, api_key, sess.access_token)
+    try:
+        await repair_option_chain(sessions, kite, calendar, cfg, now)
+    finally:
+        await kite.aclose()
+    return True
 
 
 async def run_daily_jobs(
@@ -403,12 +492,23 @@ async def run_daily_jobs(
     api_key: str,
     stop: asyncio.Event,
 ) -> None:
-    """Reference refresh at 06:00 IST (or at startup if it has not run today); EOD reconcile after the close.
+    """Daily market-data jobs on trading days, each once a day after its time (or at startup if it
+    has not run today):
+
+    - reference refresh (06:00), then the repair of missed trading days (needs the day's Kite login),
+    - EOD reconcile after the close, then the option-chain repair (fills snapshot gaps from Kite).
 
     A failed job is retried after a 15-minute cooldown, so a broken source raises one alert per try.
+    A job that returns False is waiting (no Kite login yet) and is checked again each minute.
     """
     md = cfg.market_data
-    jobs = (("reference", md.reference_refresh_at, _reference_job), ("eod", md.eod_reconcile_at, _eod_job))
+    jobs = [
+        ("reference", md.reference_refresh_at, _reference_job),
+        ("repair", md.reference_refresh_at, _repair_job),
+        ("eod", md.eod_reconcile_at, _eod_job),
+    ]
+    if md.option_repair_at is not None:
+        jobs.append(("option_repair", md.option_repair_at, _option_repair_job))
     while not stop.is_set():
         now = clock.now()
         today = now.astimezone(IST).date()
@@ -417,8 +517,8 @@ async def run_daily_jobs(
                 if now < _at(today, at) or await redis.exists(f"job:{name}:{today}", f"job:{name}:cooldown"):
                     continue
                 try:
-                    await job(sessions, store, cfg, api_key, now)
-                    await redis.set(f"job:{name}:{today}", "1", ex=3 * 86400)
+                    if await job(sessions, redis, store, calendar, cfg, api_key, now):
+                        await redis.set(f"job:{name}:{today}", "1", ex=3 * 86400)
                 except Exception as e:
                     log.error(
                         f"daily job {name} failed; retry in 15 min",

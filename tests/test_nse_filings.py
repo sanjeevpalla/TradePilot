@@ -48,22 +48,50 @@ async def test_first_poll_catches_up_then_only_new(collector, fixture_bytes):
     latest = rows(fixture_bytes)
     older = [dict(r, seq_id=str(9_000_000 + n)) for n, r in enumerate(latest)]
 
+    days = []
+
     def handler(request: httpx.Request):
         if "from_date" in request.url.params:
-            assert request.url.params["to_date"] == "12-12-2026"
+            assert request.url.params["to_date"] == request.url.params["from_date"]  # one day per request
+            days.append(request.url.params["from_date"])
             return httpx.Response(200, json=older + latest)
         return httpx.Response(200, json=latest)
 
     route = respx.get(URL).mock(side_effect=handler)
     first = await collector.poll(FETCHED_AT)
-    assert route.call_count == 2  # latest-20, then the date-range catch-up
-    assert len(first) == 40  # duplicates between the two responses removed
+    assert days == ["11-12-2026", "12-12-2026"]  # first run: since a day ago, one request per day
+    assert route.call_count == 3
+    assert len(first) == 40  # duplicates between the responses removed
 
     newest = dict(latest[0], seq_id="999999999")
     route.side_effect = lambda req: httpx.Response(200, json=[newest] + latest[:19])
     second = await collector.poll(FETCHED_AT + timedelta(seconds=15))
     assert [i.source_uid for i in second] == ["999999999"]
-    assert route.call_count == 3  # no catch-up: the latest page overlaps what was seen
+    assert route.call_count == 4  # no catch-up: the latest page overlaps what was seen
+
+
+@respx.mock
+async def test_restart_after_outage_catches_up_each_day(cfg, fixture_bytes):
+    latest = rows(fixture_bytes)
+    days = []
+
+    def handler(request: httpx.Request):
+        if "from_date" in request.url.params:
+            days.append(request.url.params["from_date"])
+        return httpx.Response(200, json=latest)
+
+    respx.get(URL).mock(side_effect=handler)
+    http = PoliteClient(cfg.http, SimClock(FETCHED_AT))
+    c = NseAnnouncementsCollector(
+        "nse_filings_json",
+        cfg.sources["nse_filings_json"],
+        http,
+        cfg.exchange_json,
+        120,
+        last_ok_at=FETCHED_AT - timedelta(days=3),  # PC off since Wednesday
+    )
+    await c.poll(FETCHED_AT)
+    assert days == ["09-12-2026", "10-12-2026", "11-12-2026", "12-12-2026"]
 
 
 @respx.mock

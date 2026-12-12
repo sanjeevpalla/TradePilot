@@ -52,6 +52,10 @@ class ItemStore:
             )
         return [id_ for id_, _ in inserted]
 
+    async def recent_keys(self, source: str, since) -> tuple[set[str], set[str]]:
+        async with self._sessions() as session:
+            return await news_repo.recent_keys(session, source, since)
+
     async def last_fetched_at(self, source: str):
         async with self._sessions() as session:
             return await news_repo.last_fetched_at(session, source)
