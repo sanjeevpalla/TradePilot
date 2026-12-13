@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-12 (commit `ffa93e3`) |
-| **Phase** | Build, weeks 1–8 (HLD §10.3 schedule): data recording |
+| **As of** | 2026-12-13 (milestone 5a/5b/5c: Researcher, Quant, Global Analyst) |
+| **Phase** | Build, weeks 1–8 (HLD §10.3 schedule): data recording; pipeline build started |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 99 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; import-linter contract kept; frontend type-check clean |
+| **Checks** | 179 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check clean |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -17,18 +17,18 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | HLD layer / area | Status | Notes |
 |---|---|---|
-| Ingestion: news, filings, policy (§5.1) | ✅ | 15 sources running, Finnhub 🔑 |
-| Ingestion: market data, Kite + Fyers (§5.1.3) | 🔑 | Built and unit-tested; not yet run live (broker keys not set) |
-| Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 16 datasets running, EIA 🔑 |
-| Point-in-time data model (§5.1.6) | 🟡 | Timestamps and `as_of` reads in place; cluster versions need the gatekeeper |
-| Gatekeeper / dedup (§5.2) | ⬜ | `content_hash` stored on every item for the exact-match step |
-| Intelligence: agents, evidence, reaction, regime (§5.3) | ⬜ | |
+| Ingestion: news, filings, policy (§5.1) | ✅ | 16 sources running (Finnhub key set 2026-12-13) |
+| Ingestion: market data, Kite + Fyers (§5.1.3) | 🔑 | Built and unit-tested; Kite keys set 2026-12-13, waiting for the first daily login; Fyers keys not set |
+| Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 17 datasets running (EIA key set 2026-12-13) |
+| Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads and append-only cluster versions in place; PIT leak test needs the pipeline |
+| Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
+| Intelligence: agents, evidence, reaction, regime (§5.3) | 🟡 | Researcher running: FinBERT, `extract_event` (🔑 LLM key not set), fact check, novelty, evidence grade, S. Quant indicators and T built (🔑 waiting for candles). Global Analyst, Reaction, Regime ⬜ |
 | Strategy (§5.4) and vetoes (§5.5) | ⬜ | Veto inputs V3, V5, V7, V9 are now recorded |
 | Delivery: cards, tracker, notifier, journal sync (§5.6) | ⬜ | |
-| Dashboard (§5.6) | 🟡 | Foundation: login, System, News, Market pages; broker login buttons |
+| Dashboard (§5.6) | 🟡 | Login, System (Gatekeeper and Researcher tiles), News, Events, Sentiment, Market pages; broker login buttons |
 | Orchestration / LangGraph (§6) | ⬜ | |
-| REST API (§9.1) | 🟡 | Conventions done; 1 of the HLD's 30 endpoints (`/health`) plus foundation endpoints |
-| LLM interface (§9.2) | ⬜ | |
+| REST API (§9.1) | 🟡 | Conventions done; 1 of the HLD's 30 endpoints (`/health`) plus foundation and events endpoints |
+| LLM interface (§9.2) | 🔑 | Client, `llm_call` store with reuse, grounding check, `extract_event`; waiting for `TP_ANTHROPIC_API_KEY`. Other 7 tasks ⬜ |
 | Non-functional: latency, observability, edge validation, learning (§10) | ⬜ | JSON logs only |
 | Failure handling (§11) | 🟡 | Ingestion rules done; card-pausing rules wait for the pipeline |
 | Security (§12) | 🟡 | Secrets, read-only Kite, encrypted tokens, auth done; HTTPS and prompt-injection rules later |
@@ -45,6 +45,11 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Dashboard foundation | `1973ab3`, `d5ec6d2` | FastAPI `/api/v1`, single-user login, React + MUI dashboard behind Nginx: System, News, Market pages |
 | — | Broker login from the dashboard | `5b29912` | Log in to Kite / Fyers buttons; redirect callback protected by a one-time state |
 | 3 | Exchange data, derivatives, macro | `ffa93e3` | Dataset scheduler and 17 datasets, 3 new news-like sources, migration 0003, dataset health on the dashboard |
+| — | Outage recovery, nightly backup | `44d36df`, `1430cf2` | Every source fills its own gap; nightly `pg_dump` with restore |
+| 4 | Gatekeeper | (this commit) | `aliases.yaml` (218 stocks, hand-curated), `filing_categories.yaml`, entity linking, exact / near-duplicate / semantic dedup, append-only cluster versions, nlp-service (bge-small embeddings), pipeline-worker, migration 0005, Events page |
+| 5a | Researcher | (this commit) | FinBERT (ONNX) in nlp-service, `app/llm` client with `llm_call` store and reuse, `extract_event` prompt v1, grounding check, novelty, evidence grade, S formula with overnight aging, `GET /sentiment`, migration 0007, Sentiment page |
+| 5b | Quant | (this commit) | `app/quant`: indicators (EMA, RMA/Wilder RSI, ATR, ADX, VWAP, opening range, RVOL, pivots, CPR, gap, RS, OI buildup), T per Spec v2 §8.2, point-in-time `technicals_as_of`, `GET /market/technicals/{symbol}` |
+| 5c | Global Analyst | (this commit) | Daily Market Bias per Spec v2 §7.6 (`app/intel`), PIT macro inputs with staleness, `flag_geo_risk` risk-off, schedule 08:45/11:00/13:00 with latest-slot catch-up and macro reruns, `market_bias` (migration 0008), `GET /bias/today`, bias panel, LLM turns off on a rejected key |
 
 ---
 
@@ -55,7 +60,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | Principle | Status | How |
 |---|---|---|
 | 1. LLMs classify, code decides | ⬜ | No LLM code yet |
-| 2. One event, one signal | ⬜ | Needs clusters (§5.2) |
+| 2. One event, one signal | 🟡 | Clusters in place (§5.2); S per cluster comes with the Researcher |
 | 3. Replayable, point in time | 🟡 | See §5 below |
 | 4. Measure before scoring | ⬜ | |
 | 5. Fail safe | 🟡 | Ingestion fails safe (stale marking, cool-off); no cards to withhold yet |
@@ -81,8 +86,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0003 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ⬜ | Ingestion schedules run inside the ingestor for now (dataset scheduler, daily market jobs) |
-| pipeline-worker | ⬜ | |
-| nlp-service (FinBERT, embeddings) | ⬜ | `news_item.embedding` column (384-d, HNSW index) is ready |
+| pipeline-worker | 🟡 | `python -m app.worker`: runs the gatekeeper and the Researcher; Quant, strategy and vetoes join later |
+| nlp-service (FinBERT, embeddings) | 🟡 | Embeddings: BAAI/bge-small-en-v1.5 through fastembed (ONNX, CPU); FinBERT ⬜; GPU ⬜ |
 | notifier (Telegram) | ⬜ | Alerts are ERROR logs with `"alert": true` until it exists |
 | observability | ⬜ | Structured JSON logs only |
 
@@ -179,8 +184,8 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 |---|---|
 | Normalized schema, four timestamps, `ts_quality` | ✅ |
 | Exchange filing category stored as `source_category` | ✅ |
-| `config/filing_categories.yaml` (category → event type) | ⬜ |
-| Entity linking (`config/aliases.yaml`, LLM fallback) | ⬜ (symbol stored only when the source states it) |
+| `config/filing_categories.yaml` (category → event type) | ✅ 150+ NSE categories; RSS suffixes (`-XBRL`, `(Sub-para …)`) normalized; unmapped ones counted on the System page |
+| Entity linking (`config/aliases.yaml`, LLM fallback) | 🟡 Alias table ✅ (all 218 universe stocks, `_ignore` list, case-sensitive acronyms, longest match first, headline only); macro tagging by source and keyword ✅; non-English items dropped ✅; LLM fallback ⬜ |
 | Publish to `news.raw` | ✅ |
 | Health: 3 failures → stale + alert | ✅ (news sources and datasets) |
 | Exchange JSON cool-off: 3 failures or 401/403/429 → RSS, retry after 15 min | ✅ |
@@ -211,7 +216,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Daily data available at publication time | ✅ | Every dataset row carries `fetched_at` (or `first_seen_at`); backfilled days are stamped at their scheduled publication time; GDELT, FRED and EIA history at release time |
 | Values never revised back in time | ✅ | Macro values are immutable once stored |
 | Universe, ban list, surveillance read as of date | ✅ | Dated tables |
-| Append-only cluster versions | ⬜ | Gatekeeper |
+| Append-only cluster versions | ✅ | `event_cluster_version`; read with `gatekeeper.service.clusters_as_of(t)` |
 | PIT leak test (planted future item) | ⬜ | Needs the pipeline and replay |
 | `pre_cutoff` LLM flag | ⬜ | |
 
@@ -221,9 +226,9 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 
 | Section | Status | Prerequisites now in place |
 |---|---|---|
-| §5.2 Gatekeeper | ⬜ | `news.raw` stream, `content_hash`, embedding column + HNSW index |
-| §5.3 Intelligence agents | ⬜ | Macro inputs for the Global Analyst; candles for the Quant |
-| §5.3.1 Evidence model | ⬜ | Filing categories stored |
+| §5.2 Gatekeeper | 🟡 | Exact, near-duplicate, semantic ✅; syndicated copies count once ✅; social-only hold ✅ (no social sources yet); Fact check ✅ (Researcher); Fact Merge (LLM) ⬜ |
+| §5.3 Intelligence agents | 🟡 | Researcher ✅ (FinBERT + `extract_event`, S recomputed at read time with overnight aging from 09:15); priced-in check (Spec §7.5) waits for candles; Quant 🔑 (indicators and T, `GET /market/technicals/{symbol}`; tested on reference values, TradingView reconciliation needs live candles); Global Analyst ⬜ |
+| §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from **provisional** per-tier accuracies (`evidence:` in yaml); `evidence_calibration` table and XBRL results parsing ⬜ |
 | §5.3.2 Market reaction | ⬜ | Candles, sector index per stock |
 | §5.3.3 Market regime | ⬜ | Nifty and India VIX in the stream |
 | §5.4 Strategy | ⬜ | |
@@ -253,7 +258,8 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | corporate_event | ✅ | |
 | **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
 | fundamental_snapshot | ⛔ | Sources paid |
-| event_cluster, event_cluster_version, event_reaction | ⬜ | |
+| event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
+| event_reaction | ⬜ | |
 | market_bias, pipeline_run, candidate, trade_card, journal | ⬜ | |
 | llm_call, baseline_result, evidence_calibration, alpha_decay_result | ⬜ | |
 | strategy_state, card_review, model_version, challenger_run | ⬜ | |
@@ -267,7 +273,9 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | `news.raw`, `candle.closed` | ✅ |
 | `health:{source}` | ✅ (sources and datasets) |
 | `feed:kite`, `broker_login:{state}`, `dataset:{name}:{date}:{slot}`, `job:*` | ✅ (added) |
-| `dedup:*`, `ind:{symbol}`, `clusters.updated`, `cards.new`, `lock:pipeline` | ⬜ |
+| `clusters.updated` | ✅ |
+| `dedup:*` | ➖ Exact keys are looked up in Postgres instead (see §12) |
+| `ind:{symbol}`, `cards.new`, `lock:pipeline` | ⬜ |
 
 ---
 
@@ -289,11 +297,11 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | `GET /health` | ✅ Sources, datasets, feed, broker sessions, session tier |
 | All other §9.1 endpoints (bias, watchlist, cards, candidates, metrics ×7, strategy, journal, reviews, proposals, config, replays, `/ws/cards`) | ⬜ |
 
-Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`.
+Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`. Milestone 4: `GET /events`, `GET /events/{id}`; `/health` reports the gatekeeper. Milestone 5a: `GET /sentiment` (point-in-time `as_of`); `/health` reports the Researcher and LLM mode. Milestone 5b: `GET /market/technicals/{symbol}`. Milestone 5c: `GET /bias/today`; `/health` reports the Global Analyst.
 
 ### 7.2 LLM interface (§9.2)
 
-⬜ Not started (`LLMClient`, providers, prompts, `llm_call`).
+🔑 `app/llm/client.py`: one client (Anthropic SDK), structured JSON output validated with pydantic, per-task model / effort / timeout from `llm.tasks`, every call stored in `llm_call` and an `ok` answer reused for the same task + model + prompt version + input hash; `replay_only` answers only from the store. Grounding check in `app/llm/grounding.py`. Task built: `extract_event` (Claude Haiku 5.5, prompt v1). Not built: `link_entity`, `merge_facts`, `explain_card`, `flag_geo_risk`, `draft_card_review`, `suggest_aliases`, `extract_commentary`. OpenAI adapter not built. Training cutoffs for `pre_cutoff` are empty in config until filled from the model cards.
 
 ### 7.3 Dashboard (§5.6)
 
@@ -303,6 +311,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | System: session, feed, broker logins with Log in buttons, news sources, datasets, recorded tables, candle coverage | ✅ |
 | News: live feed, filters, timestamp quality and source lag | ✅ |
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
+| Events: one row per cluster, filters, drawer with versions and items | ✅ |
 | Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | ⬜ (tabs shown disabled) |
 
 ---
@@ -383,7 +392,11 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | APScheduler | Own asyncio scheduler in the ingestor (`app/ingest/jobs.py`) | Ingestion schedules only; the HLD scheduler container comes with the pipeline |
 | React + TS (Vite), MUI, TanStack Query, Zustand, Lightweight Charts, generated API types | Same (React 19, MUI 9, TypeScript 5.9) | TypeScript held at 5.9 because openapi-typescript does not support 7 |
 | `app/ingest/` file names (§15) | `nse_filings.py`, `rss.py`, `exchange_data.py` (archives, surveillance, events, corporate actions, indices), `option_chain.py`, `macro.py` (global macro, NSDL, GDELT), `extra_sources.py` (deals, Finnhub, MoSPI), `jobs.py`, `datasets.py` | Grouped by data shape; same responsibilities |
-| `config/aliases.yaml`, `config/filing_categories.yaml` | Not created yet | Needed by the gatekeeper and evidence model |
+| `config/aliases.yaml`, `config/filing_categories.yaml` | Created; hashed into `config_version` with the main file | |
+| Exact dedup keys in Redis (`dedup:*`, 24 h TTL) | Postgres lookup on `url_hash` / `content_hash` over the 24 h before the item's `fetched_at` | A rebuild or replay gives the same result; nothing lost if Redis is flushed |
+| SimHash / MinHash near-duplicates | Exact character 5-gram Jaccard over a 24 h in-memory window | A few thousand items a day: exact is cheap and has no false matches from hashing |
+| sentence-transformers | fastembed (ONNX runtime), same bge-small model | No PyTorch in the image; fast on the CPU |
+| Gatekeeper `fact_merge.py`, `fact_check.py` | Partly | Fact check is `app/llm/grounding.py`, run by the Researcher; `merge_facts` (LLM) not built: `extract_event` re-reads all sources of a cluster on each new version instead |
 | `backtest/`, `eval/`, other `app/` modules | Not created yet | |
 
 ---
@@ -396,23 +409,25 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | NSE participant OI enough to replace Sensibull? | Data now recorded (participant OI daily, option chain every 3 / 15 min); decide when the V9 veto is built |
 | Kite historical candles adjusted for splits and bonuses? | Unknown until Kite keys are set; adjustment factors are stored regardless |
 | Fyers API limits and terms | Chunk sizes in config are assumptions; verify on the first backfill |
-| Filing-category map | Categories are being recorded in `news_item.source_category`; build the map from them |
+| Filing-category map | Built from the recorded categories (2026-12-13); unmapped ones are counted on the System page |
+| Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
 | Delay for backfilled news | Source lag is measured per item from day one (News page) |
 
 ---
 
 ## 14. What's needed from the trader
 
-1. Broker keys in `.env`: `TP_KITE_API_KEY`, `TP_KITE_API_SECRET`, `TP_FYERS_CLIENT_ID`, `TP_FYERS_SECRET_KEY`; redirect URLs set in both developer consoles (README).
-2. Optional free keys: `TP_FINNHUB_API_KEY`, `TP_EIA_API_KEY`.
+1. ~~Kite keys~~ (set 2026-12-13); Fyers keys `TP_FYERS_CLIENT_ID`, `TP_FYERS_SECRET_KEY` still empty (only needed for the bulk history backfill; Kite can backfill too, more slowly).
+2. ~~Finnhub, EIA keys~~ (set 2026-12-13).
 3. Daily: **Log in to Kite** on the dashboard before 09:00 IST.
-4. Once: Fyers login, then the candle and NSE archive backfills (README).
+4. Once: Fyers login (or `--source kite`), then the candle and NSE archive backfills (README).
+5. **Now:** an Anthropic API key in `.env` as `TP_ANTHROPIC_API_KEY`, then `docker compose up -d worker` and `python -m app.research reassess --since <date>` (README). Without it news direction is FinBERT-only and no evidence reaches grade A.
 
 ## 15. Suggested next steps
 
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. **Gatekeeper (§5.2)** with `aliases.yaml` and `filing_categories.yaml`, then nlp-service (FinBERT, embeddings).
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c. Next: Reaction, Regime, then the strategy layer (M6).
 5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

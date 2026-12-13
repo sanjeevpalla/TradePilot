@@ -1,0 +1,83 @@
+"""Pipeline-worker process role: ``python -m app.worker`` (HLD §3.3, §4).
+
+Runs the gatekeeper (milestone 4), the Researcher and the Global Analyst (milestone 5); the strategy
+and veto pipeline join it in later milestones.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import signal
+
+from redis.asyncio import Redis
+
+from app.core.clock import SystemClock
+from app.core.config import Settings, load_config
+from app.core.logging import setup_logging
+from app.db.repos import reference as ref_repo
+from app.db.session import make_engine, make_sessionmaker
+from app.gatekeeper.setup import build_gatekeeper
+from app.gatekeeper.worker import run_gatekeeper
+from app.ingest.calendar import TradingCalendar
+from app.intel.worker import run_global_analyst
+from app.nlp.client import NlpClient
+from app.research.setup import build_llm, build_researcher, llm_mode
+from app.research.worker import run_researcher
+
+log = logging.getLogger("app.worker")
+
+
+async def main() -> None:
+    settings = Settings()
+    setup_logging(settings.log_level)
+    loaded = load_config(settings.config_path)
+    cfg = loaded.config
+    engine = make_engine(settings.database_url)
+    sessions = make_sessionmaker(engine)
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    nlp = NlpClient(cfg.gatekeeper.nlp_url, cfg.gatekeeper.embed_timeout_s)
+    calendar = TradingCalendar()
+    async with sessions.begin() as s:
+        await ref_repo.ensure_config_version(s, loaded.version, loaded.text)
+        calendar.load(await ref_repo.holidays(s, cfg.calendar.segment))
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stop.set)
+
+    gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), redis)
+    llm = build_llm(loaded, settings, sessions)
+    rs = build_researcher(loaded, sessions, nlp, llm, SystemClock(), redis)
+    log.info("worker starting", extra={"config_version": loaded.version, "llm": llm_mode(llm)})
+    tasks = [
+        asyncio.create_task(
+            run_gatekeeper(gk, redis, cfg.gatekeeper.batch_size, cfg.gatekeeper.poll_s, stop),
+            name="gatekeeper",
+        ),
+        asyncio.create_task(
+            run_researcher(rs, redis, lambda: llm_mode(llm), cfg.researcher.poll_s, stop), name="researcher"
+        ),  # fmt: skip
+        asyncio.create_task(
+            run_global_analyst(sessions, cfg, loaded.version, llm, calendar, SystemClock(), redis, stop),
+            name="global_analyst",
+        ),
+    ]
+    try:
+        await stop.wait()
+    finally:
+        stop.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await llm.aclose()
+        await nlp.aclose()
+        await redis.aclose()
+        await engine.dispose()
+        log.info("worker stopped")
+
+
+if __name__ == "__main__":
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(main())

@@ -157,6 +157,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Events */
+        get: operations["list_events_api_v1_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{cluster_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Event */
+        get: operations["get_event_api_v1_events__cluster_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sentiment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sentiment */
+        get: operations["sentiment_api_v1_sentiment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/universe": {
         parameters: {
             query?: never;
@@ -191,6 +242,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/technicals/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Technicals
+         * @description Indicators and T from the 5-minute candles closed by ``as_of`` (404 before the first close).
+         */
+        get: operations["technicals_api_v1_market_technicals__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bias/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bias Today */
+        get: operations["bias_today_api_v1_bias_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -210,6 +298,22 @@ export interface components {
             size_bytes: number | null;
             /** Error */
             error: string | null;
+        };
+        /** BiasToday */
+        BiasToday: {
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            latest: components["schemas"]["MarketBiasOut"] | null;
+            /** Runs */
+            runs: components["schemas"]["MarketBiasOut"][];
         };
         /** BrokerLoginStart */
         BrokerLoginStart: {
@@ -325,6 +429,135 @@ export interface components {
             /** Clean Stop */
             clean_stop: boolean;
         };
+        /** EventDetail */
+        EventDetail: {
+            /** Id */
+            id: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "stock" | "macro";
+            /** Symbols */
+            symbols: string[];
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * First Available At
+             * Format: date-time
+             */
+            first_available_at: string;
+            /**
+             * Last Item At
+             * Format: date-time
+             */
+            last_item_at: string;
+            /** Has Primary */
+            has_primary: boolean;
+            /** Held */
+            held: boolean;
+            latest: components["schemas"]["EventVersionOut"];
+            /** Versions */
+            versions: components["schemas"]["EventVersionOut"][];
+            /** Items */
+            items: components["schemas"]["NewsOut"][];
+        };
+        /** EventFact */
+        EventFact: {
+            /** Statement */
+            statement: string;
+            /** Material */
+            material: boolean;
+        };
+        /** EventOut */
+        EventOut: {
+            /** Id */
+            id: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "stock" | "macro";
+            /** Symbols */
+            symbols: string[];
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * First Available At
+             * Format: date-time
+             */
+            first_available_at: string;
+            /**
+             * Last Item At
+             * Format: date-time
+             */
+            last_item_at: string;
+            /** Has Primary */
+            has_primary: boolean;
+            /** Held */
+            held: boolean;
+            latest: components["schemas"]["EventVersionOut"];
+        };
+        /** EventPage */
+        EventPage: {
+            /** Items */
+            items: components["schemas"]["EventOut"][];
+            /** Next Before Id */
+            next_before_id: number | null;
+        };
+        /** EventVersionOut */
+        EventVersionOut: {
+            /** Version */
+            version: number;
+            /**
+             * Available At
+             * Format: date-time
+             */
+            available_at: string;
+            /** Headline */
+            headline: string;
+            /** Event Type */
+            event_type: string;
+            /** Event Type Origin */
+            event_type_origin: string;
+            /** Direction */
+            direction: number | null;
+            /** Materiality */
+            materiality: number;
+            /** Novelty */
+            novelty: number | null;
+            /** Credibility Max */
+            credibility_max: number;
+            /** Source Tier */
+            source_tier: string;
+            /** Source Count */
+            source_count: number;
+            /** Item Count */
+            item_count: number;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "gatekeeper" | "research";
+            /** Facts */
+            facts: components["schemas"]["EventFact"][] | null;
+            /** Facts Dropped */
+            facts_dropped: number;
+            /** Model Agreement */
+            model_agreement: boolean | null;
+        };
         /** FeedStatus */
         FeedStatus: {
             /** Status */
@@ -333,6 +566,50 @@ export interface components {
             detail: string | null;
             /** At */
             at: string | null;
+        };
+        /** GatekeeperStatus */
+        GatekeeperStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "down" | "unknown";
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Backlog */
+            backlog: number;
+            /** Last Processed At */
+            last_processed_at: string | null;
+            /** By Kind 24H */
+            by_kind_24h: {
+                [key: string]: number;
+            };
+            /** By Link 24H */
+            by_link_24h: {
+                [key: string]: number;
+            };
+            /** Unmapped Categories */
+            unmapped_categories: {
+                [key: string]: number;
+            };
+        };
+        /** GlobalAnalystStatus */
+        GlobalAnalystStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "down" | "unknown";
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Label */
+            label: string | null;
+            /** Runs Today */
+            runs_today: number;
+            /** Next Run At */
+            next_run_at: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -363,6 +640,9 @@ export interface components {
             /** Sources */
             sources: components["schemas"]["SourceHealth"][];
             backup: components["schemas"]["BackupStatus"];
+            gatekeeper: components["schemas"]["GatekeeperStatus"];
+            researcher: components["schemas"]["ResearcherStatus"];
+            global_analyst: components["schemas"]["GlobalAnalystStatus"];
         };
         /** InstrumentOut */
         InstrumentOut: {
@@ -389,6 +669,53 @@ export interface components {
         LoginRequest: {
             /** Password */
             password: string;
+        };
+        /**
+         * MarketBiasOut
+         * @description One Daily Market Bias run (Spec v2 §7.6). ``inputs`` holds each rule's value, score and weight.
+         */
+        MarketBiasOut: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /** Trigger */
+            trigger: string;
+            /** Score */
+            score: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "bullish" | "neutral" | "bearish" | "risk_off";
+            /** Risk Off */
+            risk_off: boolean;
+            /** Risk Off Reasons */
+            risk_off_reasons: string[];
+            /** Inputs */
+            inputs: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Missing */
+            missing: string[];
+            /** Geo */
+            geo: {
+                [key: string]: unknown;
+            } | null;
+            /** Geo Available */
+            geo_available: boolean;
+            /** Config Version */
+            config_version: string;
         };
         /** Me */
         Me: {
@@ -431,6 +758,12 @@ export interface components {
             ts_quality: string;
             /** Source Lag S */
             source_lag_s: number;
+            /** Cluster Id */
+            cluster_id: number | null;
+            /** Dedup Kind */
+            dedup_kind: string | null;
+            /** Linked Symbols */
+            linked_symbols: string[];
         };
         /** NewsPage */
         NewsPage: {
@@ -438,6 +771,65 @@ export interface components {
             items: components["schemas"]["NewsOut"][];
             /** Next Before Id */
             next_before_id: number | null;
+        };
+        /** ResearcherStatus */
+        ResearcherStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "down" | "unknown";
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Pending */
+            pending: number;
+            /** Last Assessed At */
+            last_assessed_at: string | null;
+            /** By Grade 24H */
+            by_grade_24h: {
+                [key: string]: number;
+            };
+            /** By Direction 24H */
+            by_direction_24h: {
+                [key: string]: number;
+            };
+            /** Llm Mode */
+            llm_mode: string;
+        };
+        /** SentimentContribution */
+        SentimentContribution: {
+            /** Cluster Id */
+            cluster_id: number;
+            /** Version */
+            version: number;
+            /** Headline */
+            headline: string;
+            /** Event Type */
+            event_type: string;
+            /** Direction */
+            direction: number;
+            /** Value */
+            value: number;
+            /** Corroboration */
+            corroboration: number;
+            /** Decay */
+            decay: number;
+            /** Contribution */
+            contribution: number;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Age Min */
+            age_min: number;
+        };
+        /** SentimentPage */
+        SentimentPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["TickerSentimentOut"][];
         };
         /** SourceHealth */
         SourceHealth: {
@@ -467,6 +859,80 @@ export interface components {
             items_today: number;
             /** Last Fetched At */
             last_fetched_at: string | null;
+        };
+        /**
+         * TechnicalsOut
+         * @description Quant agent output for one stock (Spec v2 §8): indicators and T, point in time.
+         */
+        TechnicalsOut: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Bar Ts
+             * Format: date-time
+             */
+            bar_ts: string;
+            /** Price */
+            price: number;
+            /** Session Open */
+            session_open: number;
+            /** Vwap */
+            vwap: number;
+            /** Ema9 */
+            ema9: number;
+            /** Ema21 */
+            ema21: number;
+            /** Rsi */
+            rsi: number;
+            /** Atr */
+            atr: number;
+            /** Rvol */
+            rvol: number | null;
+            /** Rs Pct */
+            rs_pct: number | null;
+            /** Gap Pct */
+            gap_pct: number | null;
+            /** Opening Range */
+            opening_range: [
+                number,
+                number
+            ] | null;
+            /** Oi State */
+            oi_state: string | null;
+            /** Levels */
+            levels: {
+                [key: string]: number;
+            } | null;
+            /** Swing High */
+            swing_high: number | null;
+            /** Swing Low */
+            swing_low: number | null;
+            /** T */
+            t: number;
+            /** Components */
+            components: {
+                [key: string]: number;
+            };
+            /** Missing */
+            missing: string[];
+            /** Notes */
+            notes: string[];
+        };
+        /** TickerSentimentOut */
+        TickerSentimentOut: {
+            /** Symbol */
+            symbol: string;
+            /** S */
+            s: number;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Contributions */
+            contributions: components["schemas"]["SentimentContribution"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -710,6 +1176,108 @@ export interface operations {
             };
         };
     };
+    list_events_api_v1_events_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+                scope?: string | null;
+                event_type?: string | null;
+                material_only?: boolean;
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_event_api_v1_events__cluster_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sentiment_api_v1_sentiment_get: {
+        parameters: {
+            query?: {
+                /** @description Default: now. Naive times are UTC. */
+                as_of?: string | null;
+                symbol?: string | null;
+                /** @description Only tickers with |S| at least this */
+                min_abs?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentimentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     universe_api_v1_market_universe_get: {
         parameters: {
             query?: never;
@@ -752,6 +1320,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CandleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    technicals_api_v1_market_technicals__symbol__get: {
+        parameters: {
+            query?: {
+                /** @description Default: now. Naive times are UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicalsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bias_today_api_v1_bias_today_get: {
+        parameters: {
+            query?: {
+                /** @description Default: now. Naive times are UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiasToday"];
                 };
             };
             /** @description Validation Error */

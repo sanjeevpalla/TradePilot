@@ -1,0 +1,101 @@
+import { useQuery } from "@tanstack/react-query";
+import { Alert, Chip, Paper, Stack, Tooltip, Typography } from "@mui/material";
+import { api, unwrap, type Schemas } from "../api/client";
+import { fmtIst } from "../format";
+
+const LABEL: Record<string, { text: string; color: "success" | "error" | "default" | "warning" }> = {
+  bullish: { text: "Bullish", color: "success" },
+  bearish: { text: "Bearish", color: "error" },
+  neutral: { text: "Neutral", color: "default" },
+  risk_off: { text: "Risk-off", color: "warning" },
+};
+
+const NAMES: Record<string, string> = {
+  us_futures: "US futures",
+  gift_premium: "GIFT premium",
+  india_vix: "India VIX",
+  usd_inr: "USD/INR",
+  brent: "Brent",
+  fii_flow: "FII flow",
+};
+
+function fmtValue(name: string, v: unknown): string {
+  if (typeof v !== "number") return "–";
+  if (name === "fii_flow") return `${v > 0 ? "+" : ""}${Math.round(v).toLocaleString("en-IN")} cr`;
+  return `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+}
+
+function InputChip({ name, i }: { name: string; i: Record<string, unknown> }) {
+  const score = i.score as number;
+  const missing = i.missing as string | undefined;
+  const color = missing ? "default" : score > 0 ? "success" : score < 0 ? "error" : "default";
+  const tip = missing
+    ? `${missing} (scores 0)`
+    : `score ${score > 0 ? "+" : ""}${score} × weight ${i.weight} · ${i.source} · ${fmtIst(i.at as string)}`;
+  return (
+    <Tooltip title={tip}>
+      <Chip
+        size="small"
+        variant={missing ? "outlined" : "filled"}
+        color={color}
+        label={`${NAMES[name] ?? name} ${missing ? "n/a" : fmtValue(name, i.value)}`}
+        sx={{ opacity: missing ? 0.6 : 1 }}
+      />
+    </Tooltip>
+  );
+}
+
+export function BiasSummary({ b }: { b: Schemas["MarketBiasOut"] }) {
+  const l = LABEL[b.label] ?? LABEL.neutral;
+  const geo = b.geo as { severity?: string; event?: string } | null;
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+        <Chip color={l.color} label={l.text} sx={{ fontWeight: 600 }} />
+        <Typography variant="body2" sx={{ fontVariantNumeric: "tabular-nums" }}>
+          B = {b.score > 0 ? "+" : ""}
+          {b.score.toFixed(2)}
+        </Typography>
+        <Typography variant="body2" sx={{ opacity: 0.7 }}>
+          {b.trigger} · {fmtIst(b.ts)}
+        </Typography>
+      </Stack>
+      {b.risk_off && <Alert severity="warning">Risk-off: {b.risk_off_reasons.join("; ")}</Alert>}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+        {Object.entries(b.inputs).map(([name, i]) => (
+          <InputChip key={name} name={name} i={i as Record<string, unknown>} />
+        ))}
+      </Stack>
+      <Typography variant="caption" sx={{ opacity: 0.75 }}>
+        {b.geo_available
+          ? `Geopolitics: ${geo?.severity ?? "none"}${geo?.event ? ` (${geo.event})` : ""}`
+          : "Geopolitics not checked (no LLM): conviction capped at Medium"}
+      </Typography>
+    </Stack>
+  );
+}
+
+export function BiasPanel() {
+  const q = useQuery({
+    queryKey: ["bias-today"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/bias/today")),
+    refetchInterval: 60_000,
+  });
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        Daily market bias
+      </Typography>
+      {q.error && <Alert severity="error">{q.error.message}</Alert>}
+      {q.data?.latest ? (
+        <BiasSummary b={q.data.latest} />
+      ) : (
+        q.data && (
+          <Typography variant="body2" sx={{ opacity: 0.7 }}>
+            No bias yet today. It runs at 08:45, 11:00 and 13:00 IST on trading days.
+          </Typography>
+        )
+      )}
+    </Paper>
+  );
+}

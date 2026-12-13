@@ -5,17 +5,23 @@ description = "Decision-support co-pilot for one intraday NSE trader (see docs/T
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
+    "anthropic>=2.20",
     "asyncpg>=0.30",
     "cryptography>=51.0.1",
     "fastapi>=0.168.0",
+    "fastembed>=0.9",
     "feedparser>=6.0",
     "httpx>=0.28",
+    "huggingface-hub>=1.33.0",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
     "pgvector>=0.3",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pyyaml>=6.0",
     "redis>=5.2",
     "sqlalchemy[asyncio]>=2.0.36",
+    "tokenizers>=0.23.3",
     "tzdata>=2024.2",
     "uvicorn[standard]>=0.56.0",
     "websockets>=17.4",
@@ -61,3 +67,9 @@ forbidden_modules = ["app.ingest", "app.db"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[[tool.importlinter.contracts]]
+name = "recording never depends on the pipeline"
+type = "forbidden"
+source_modules = ["app.ingest"]
+forbidden_modules = ["app.gatekeeper", "app.worker", "app.nlp", "app.api"]

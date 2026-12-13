@@ -9,6 +9,8 @@ import { StatusChip } from "./StatusChip";
 const TABS = [
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },
+  { path: "/events", label: "Events" },
+  { path: "/sentiment", label: "Sentiment" },
   { path: "/market", label: "Market" },
 ];
 // Screens of later milestones (HLD §5.6), shown so the roadmap is visible.

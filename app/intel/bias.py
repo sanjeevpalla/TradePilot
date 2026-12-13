@@ -1,0 +1,85 @@
+"""Daily Market Bias rules (Spec v2 §7.6), pure.
+
+Each input scores +1 (at or beyond its bullish threshold), -1 (at or beyond its bearish threshold) or 0;
+B is the weighted sum. Bullish if B >= 0.3, Bearish if B <= -0.3, else Neutral. Risk-off overrides all of
+them when India VIX rises more than 10%, S&P futures fall more than 1.5%, or a major geopolitical event is
+flagged. A missing or stale input scores 0 and is listed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from app.core.config import BiasInputConfig, GlobalAnalystConfig
+
+LABELS = ("bullish", "neutral", "bearish", "risk_off")
+
+
+@dataclass(frozen=True)
+class Observation:
+    value: float  # the measure the rule reads: % change, % premium, or Rs crore
+    at: datetime  # observation time
+    source: str
+    detail: dict = field(default_factory=dict)
+
+
+def input_score(cfg: BiasInputConfig, value: float) -> int:
+    """Thresholds may point either way (VIX: bullish is a fall)."""
+    if cfg.bullish >= cfg.bearish:
+        return 1 if value >= cfg.bullish else (-1 if value <= cfg.bearish else 0)
+    return 1 if value <= cfg.bullish else (-1 if value >= cfg.bearish else 0)
+
+
+@dataclass
+class BiasResult:
+    score: float
+    label: str
+    risk_off: bool
+    risk_off_reasons: list[str]
+    inputs: dict[str, dict]
+    missing: list[str]
+
+
+def compute_bias(
+    cfg: GlobalAnalystConfig,
+    obs: dict[str, Observation | None],
+    now: datetime,
+    *,
+    spx_change: float | None = None,
+    geo_major: bool = False,
+) -> BiasResult:
+    inputs: dict[str, dict] = {}
+    missing: list[str] = []
+    b = 0.0
+    for name, ic in cfg.inputs.items():
+        o = obs.get(name)
+        stale = o is not None and (now - o.at).total_seconds() > ic.max_age_h * 3600
+        if o is None or stale:
+            missing.append(name)
+            seen = {"value": round(o.value, 4), "at": o.at.isoformat()} if o else {}
+            why = "stale" if stale else "no data"
+            inputs[name] = {"score": 0, "weight": ic.weight, "missing": why, **seen}
+            continue
+        sc = input_score(ic, o.value)
+        b += ic.weight * sc
+        inputs[name] = {"score": sc, "weight": ic.weight, "value": round(o.value, 4), "at": o.at.isoformat(),
+                        "source": o.source, **o.detail}  # fmt: skip
+    b = round(b, 4)
+    reasons: list[str] = []
+    vix = obs.get("india_vix")
+    if vix is not None and "india_vix" not in missing and vix.value > cfg.risk_off_vix_pct:
+        reasons.append(f"India VIX up {vix.value:.1f}%")
+    if spx_change is not None and spx_change < cfg.risk_off_spx_pct:
+        reasons.append(f"S&P 500 futures down {abs(spx_change):.1f}%")
+    if geo_major:
+        reasons.append("major geopolitical event flagged")
+    if reasons:
+        label = "risk_off"
+    elif b >= cfg.bullish_at:
+        label = "bullish"
+    elif b <= cfg.bearish_at:
+        label = "bearish"
+    else:
+        label = "neutral"
+    return BiasResult(b, label, bool(reasons), reasons, inputs, missing)

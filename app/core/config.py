@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import time
+from datetime import date, time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Free data API keys (HLD §5.1.2). A dataset or source that needs one stays off until it is set.
     finnhub_api_key: SecretStr = SecretStr("")
     eia_api_key: SecretStr = SecretStr("")
+
+    # LLM provider (HLD §9.2). Empty: the SDK's own ANTHROPIC_API_KEY is used if set, else LLM tasks are
+    # off and take their fallbacks.
+    anthropic_api_key: SecretStr = SecretStr("")
 
     # Dashboard / API (HLD §9.1, §12): single user, signed session cookie.
     dashboard_password: SecretStr = SecretStr("")
@@ -257,6 +261,165 @@ class FyersConfig(_Strict):
     history_chunk_days: dict[CandleInterval, int]
 
 
+class GatekeeperConfig(_Strict):
+    """Dedup and entity linking (HLD §5.2, §5.1.4; Spec v2 §6). Thresholds are Spec v2 defaults."""
+
+    aliases_file: str = "aliases.yaml"  # next to this file; part of the config version
+    categories_file: str = "filing_categories.yaml"
+    exact_window_h: float = 24
+    near_dup_jaccard: float = 0.80
+    near_dup_window_h: float = 24
+    shingle_chars: int = 5
+    semantic_cosine: float = 0.88
+    semantic_window_h: float = 6
+    max_symbols_per_item: int = 3  # more tickers in one headline = a market round-up, not a stock event
+    # An item processed this long after it was fetched is a backlog item (worker was down, or a rebuild):
+    # it counts as available at fetched_at + assumed_processing_s, not at the late processing time (§5.1.6).
+    backlog_after_s: float = 120
+    assumed_processing_s: float = 10
+    batch_size: int = 200
+    poll_s: float = 2
+    nlp_url: str = "http://nlp:8001"
+    embed_timeout_s: float = 10
+    macro_source_types: list[SourceType] = Field(default_factory=lambda: ["policy"])
+    macro_keywords: list[str] = Field(default_factory=list)
+
+
+class CredibilityConfig(_Strict):
+    """Source credibility weights w and source tiers (Spec v2 §7.3, HLD §5.3.1)."""
+
+    by_source_type: dict[str, float]
+    by_publisher: dict[str, float] = Field(default_factory=dict)  # overrides by_source_type
+    wire_publishers: list[str] = Field(default_factory=list)  # tier "wire"
+    aggregator_publishers: list[str] = Field(default_factory=list)  # weight "aggregator"
+    aggregator_weight: float = 0.6
+
+
+class EventTypeConfig(_Strict):
+    materiality: float
+    description: str = ""
+
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class LlmTaskConfig(_Strict):
+    """One LLM task method (HLD §9.2). The model ID is exact; a change is a challenger (§10.3)."""
+
+    model: str
+    effort: Effort = "low"
+    timeout_s: float = 8
+    max_tokens: int = 2048
+    prompt_version: str = "v1"  # file app/llm/prompts/<task>.<prompt_version>.md
+    # Server-side refusal fallback ("default" routes by refusal category); Haiku has none
+    fallbacks: str | None = None
+
+
+class LlmConfig(_Strict):
+    """LLM interface (HLD §9.2). Off when ``enabled`` is false or no ANTHROPIC_API_KEY is set: every task
+    then takes its fallback (extract_event: FinBERT-only direction, conviction capped at Medium)."""
+
+    enabled: bool = True
+    replay_only: bool = False  # answer only from the llm_call store, never call the provider (§6.2)
+    # Training cutoff per model, for the pre_cutoff flag on backfilled news (HLD §5.1.6)
+    training_cutoff: dict[str, date] = Field(default_factory=dict)
+    # USD per 1M input / output tokens, for llm_call.cost_usd
+    price_per_mtok: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    tasks: dict[str, LlmTaskConfig] = Field(default_factory=dict)
+
+
+class ResearcherConfig(_Strict):
+    """Researcher (HLD §5.3; Spec v2 §7): direction, materiality, novelty, facts, evidence grade, S."""
+
+    batch_size: int = 20
+    poll_s: float = 2
+    concurrency: int = 4  # clusters assessed in parallel (LLM calls are the slow part)
+    finbert_timeout_s: float = 10
+    # FinBERT direction needs P(positive) - P(negative) at least this far from 0; otherwise neutral
+    finbert_min_margin: float = 0.35
+    half_life_min: float = 120  # Spec v2 §7.4
+    novelty_window_h: float = 72  # an earlier cluster with the same ticker and event type in this window...
+    repeat_novelty: float = 0.5  # ...makes this one a repeat: n = this instead of 1
+    minor_factor: float = 0.5  # materiality x this when the LLM marks the event minor (Spec v2 §7.2 notes)
+    skip_llm_event_types: list[str] = Field(default_factory=lambda: ["routine"])  # direction 0, no LLM call
+    max_text_chars: int = 4000  # per item text sent to the LLM
+    backlog_after_s: float = 120  # same rule as the gatekeeper (HLD §5.1.6)
+    assumed_processing_s: float = 15
+
+
+class EvidenceConfig(_Strict):
+    """Evidence grade (HLD §5.3.1). Until evidence_calibration is fitted from the labelled set (§10.2),
+    direction accuracy comes from these provisional per-tier values, lowered when FinBERT and the LLM
+    disagree or when there is no LLM reading."""
+
+    grade_a_min_accuracy: float = 0.85
+    grade_b_min_accuracy: float = 0.70
+    provisional_accuracy: dict[str, float] = Field(
+        default_factory=lambda: {
+            "exchange": 0.85,
+            "wire": 0.80,
+            "media": 0.75,
+            "research": 0.70,
+            "social": 0.5,
+        }
+    )
+    finbert_only_penalty: float = 0.05
+    disagreement_penalty: float = 0.15
+
+
+class QuantConfig(_Strict):
+    """Quant agent (Spec v2 §8). Weights sum to 1 and are re-fitted only out of sample (Spec v2 §14)."""
+
+    weights: dict[str, float] = Field(
+        default_factory=lambda: {"vwap": 0.25, "ema": 0.20, "rsi": 0.15, "rvol": 0.15, "oi": 0.15, "rs": 0.10}
+    )
+    ema_fast: int = 9
+    ema_slow: int = 21
+    rsi_period: int = 14
+    rsi_overbought: float = 75
+    rsi_oversold: float = 25
+    atr_period: int = 14
+    adx_period: int = 14
+    opening_range_bars: int = 3  # 09:15–09:30 on 5-minute candles
+    rvol_days: int = 20
+    swing_bars: int = 2  # fractal: bars on each side
+
+    @field_validator("weights")
+    @classmethod
+    def _sum_to_one(cls, w: dict[str, float]) -> dict[str, float]:
+        if abs(sum(w.values()) - 1) > 1e-6:
+            raise ValueError(f"quant weights must sum to 1, not {sum(w.values())}")
+        return w
+
+
+class BiasInputConfig(_Strict):
+    """One market bias input (Spec v2 §7.6): +1 at or beyond ``bullish``, -1 at or beyond ``bearish``."""
+
+    weight: float
+    bullish: float
+    bearish: float
+    max_age_h: float  # older observations count as missing
+
+
+class GlobalAnalystConfig(_Strict):
+    """Daily Market Bias (Spec v2 §7.6; HLD §5.3). Thresholds in % except FII flow in Rs crore."""
+
+    run_at: list[time] = Field(default_factory=lambda: [time(8, 45), time(11, 0), time(13, 0)])
+    inputs: dict[str, BiasInputConfig] = Field(default_factory=dict)
+    bullish_at: float = 0.3
+    bearish_at: float = -0.3
+    risk_off_vix_pct: float = 10.0  # India VIX up more than this
+    risk_off_spx_pct: float = -1.5  # S&P futures down more than this
+    geo_lookback_h: float = 18  # macro clusters read by flag_geo_risk
+    geo_max_clusters: int = 40
+    macro_rerun_min_s: float = 600  # a macro cluster re-runs the bias at most this often
+
+    @field_validator("run_at", mode="before")
+    @classmethod
+    def _times(cls, v: list) -> list[time]:
+        return [_parse_hhmm(x) for x in v]
+
+
 class AppConfig(_Strict):
     timezone: str
     session: SessionConfig
@@ -271,6 +434,14 @@ class AppConfig(_Strict):
     market_data: MarketDataConfig
     kite: KiteConfig
     fyers: FyersConfig
+    gatekeeper: GatekeeperConfig = Field(default_factory=GatekeeperConfig)
+    credibility: CredibilityConfig | None = None
+    event_types: dict[str, EventTypeConfig] = Field(default_factory=dict)
+    llm: LlmConfig = Field(default_factory=LlmConfig)
+    researcher: ResearcherConfig = Field(default_factory=ResearcherConfig)
+    evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
+    quant: QuantConfig = Field(default_factory=QuantConfig)
+    global_analyst: GlobalAnalystConfig = Field(default_factory=GlobalAnalystConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}
@@ -282,12 +453,27 @@ class AppConfig(_Strict):
 @dataclass(frozen=True)
 class LoadedConfig:
     config: AppConfig
-    version: str  # short content hash
-    text: str
+    version: str  # short content hash of the main file and its side files
+    text: str  # main file, then each side file after a "# --- file: <name>" line
+    directory: Path
+    side_files: dict[str, str]  # file name -> text (aliases, filing categories)
+
+    def side_yaml(self, name: str) -> Any:
+        text = self.side_files.get(name)
+        return yaml.safe_load(text) if text else None
 
 
 def load_config(path: Path | str) -> LoadedConfig:
-    text = Path(path).read_text(encoding="utf-8")
-    cfg = AppConfig.model_validate(yaml.safe_load(text))
-    version = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-    return LoadedConfig(config=cfg, version=version, text=text)
+    """Load the master YAML and its versioned side files (aliases, filing categories: HLD §5.1.6
+    "aliases are versioned"). The config version hashes all of them, so a changed alias is a new version."""
+    path = Path(path)
+    main = path.read_text(encoding="utf-8")
+    cfg = AppConfig.model_validate(yaml.safe_load(main))
+    side: dict[str, str] = {}
+    for name in (cfg.gatekeeper.aliases_file, cfg.gatekeeper.categories_file):
+        f = path.parent / name
+        if f.is_file():
+            side[name] = f.read_text(encoding="utf-8")
+    text = main + "".join(f"\n# --- file: {n}\n{t}" for n, t in sorted(side.items()))
+    version = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]  # unchanged when there are no side files
+    return LoadedConfig(config=cfg, version=version, text=text, directory=path.parent, side_files=side)

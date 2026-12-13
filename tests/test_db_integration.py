@@ -246,3 +246,34 @@ async def test_recovery_queries(sessions):
         assert await market_repo.daily_candle_count(s, ist_midnight(day.date()), ["TESTSYM", "NOPE"]) == 1
         assert await market_repo.closes_between(s, "TESTSYM", day, day + timedelta(minutes=1)) == [(day, 2.5)]
         await s.rollback()
+
+
+async def test_news_list_is_latest_published_first_with_paging(sessions):
+    """Items recovered late (stored after newer ones) still sort by when they were published."""
+    source = f"test_{uuid.uuid4().hex[:8]}"
+    # Stored in this order: id order differs from publication order.
+    order = [
+        ("late_recovered_old", -120),
+        ("newest", 30),
+        ("middle", 0),
+        ("same_time_a", 10),
+        ("same_time_b", 10),
+    ]
+    rows = [
+        RawItem(source=source, source_type="news", source_uid=uid, headline=uid,
+                published_at=FETCHED_AT + timedelta(minutes=m), fetched_at=FETCHED_AT + timedelta(hours=1),
+                ts_quality="feed", raw={})
+        for uid, m in order
+    ]  # fmt: skip
+    try:
+        async with sessions.begin() as s:
+            await news_repo.insert_new(s, rows)
+        async with sessions() as s:
+            first = await news_repo.list_news(s, source=source, limit=3)
+            rest = await news_repo.list_news(s, source=source, before_id=first[-1].id, limit=3)
+        got = [n.headline for n in first + rest]
+        # Same publication time: the one stored later comes first.
+        assert got == ["newest", "same_time_b", "same_time_a", "middle", "late_recovered_old"]
+    finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(NewsItem).where(NewsItem.source == source))

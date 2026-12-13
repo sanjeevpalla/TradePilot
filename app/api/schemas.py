@@ -59,6 +59,35 @@ class BackupStatus(BaseModel):
     error: str | None
 
 
+class GatekeeperStatus(BaseModel):
+    status: Literal["ok", "down", "unknown"]  # from the worker heartbeat
+    heartbeat_at: datetime | None
+    backlog: int  # items recorded but not yet processed
+    last_processed_at: datetime | None
+    by_kind_24h: dict[str, int]  # new / semantic / near / exact / dropped
+    by_link_24h: dict[str, int]  # source / alias / macro_source / macro_keyword / roundup / none ...
+    unmapped_categories: dict[str, int]  # filing categories missing from filing_categories.yaml
+
+
+class ResearcherStatus(BaseModel):
+    status: Literal["ok", "down", "unknown"]  # from the worker heartbeat
+    heartbeat_at: datetime | None
+    pending: int  # clusters waiting for assessment
+    last_assessed_at: datetime | None
+    by_grade_24h: dict[str, int]  # A / B / C
+    by_direction_24h: dict[str, int]  # positive / negative / neutral
+    llm_mode: str  # live / replay_only / off (no API key) / unknown
+
+
+class GlobalAnalystStatus(BaseModel):
+    status: Literal["ok", "down", "unknown"]  # from the worker heartbeat
+    heartbeat_at: datetime | None
+    last_run_at: datetime | None
+    label: str | None  # bullish / neutral / bearish / risk_off, latest run today
+    runs_today: int
+    next_run_at: datetime | None
+
+
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     now: datetime
@@ -69,6 +98,9 @@ class Health(BaseModel):
     brokers: list[BrokerSessionStatus]
     sources: list[SourceHealth]
     backup: BackupStatus
+    gatekeeper: GatekeeperStatus
+    researcher: ResearcherStatus
+    global_analyst: GlobalAnalystStatus
 
 
 class NewsOut(BaseModel):
@@ -86,6 +118,9 @@ class NewsOut(BaseModel):
     available_at: datetime | None
     ts_quality: str
     source_lag_s: float
+    cluster_id: int | None
+    dedup_kind: str | None  # new / semantic / near / exact / dropped; None until processed
+    linked_symbols: list[str]
 
 
 class NewsPage(BaseModel):
@@ -153,3 +188,129 @@ class Downtime(BaseModel):
 class Datasets(BaseModel):
     computed_at: datetime
     tables: list[DatasetTable]
+
+
+class EventFact(BaseModel):
+    statement: str
+    material: bool
+
+
+class EventVersionOut(BaseModel):
+    version: int
+    available_at: datetime
+    headline: str
+    event_type: str
+    event_type_origin: str  # rule / llm / none
+    direction: int | None
+    materiality: float
+    novelty: float | None
+    credibility_max: float
+    source_tier: str
+    source_count: int
+    item_count: int
+    evidence_grade: str | None
+    evidence: dict
+    stage: Literal["gatekeeper", "research"]  # research = assessed by the Researcher
+    facts: list[EventFact] | None
+    facts_dropped: int
+    model_agreement: bool | None
+
+
+class EventOut(BaseModel):
+    id: int
+    scope: Literal["stock", "macro"]
+    symbols: list[str]
+    first_seen: datetime
+    first_available_at: datetime
+    last_item_at: datetime
+    has_primary: bool
+    held: bool
+    latest: EventVersionOut
+
+
+class EventPage(BaseModel):
+    items: list[EventOut]
+    next_before_id: int | None
+
+
+class EventDetail(EventOut):
+    versions: list[EventVersionOut]
+    items: list[NewsOut]
+
+
+class SentimentContribution(BaseModel):
+    cluster_id: int
+    version: int
+    headline: str
+    event_type: str
+    direction: int
+    value: float  # d·m·n·w_max
+    corroboration: float  # c from the number of independent sources
+    decay: float  # 0.5^(t/h)
+    contribution: float
+    evidence_grade: str | None
+    age_min: float
+
+
+class TickerSentimentOut(BaseModel):
+    symbol: str
+    s: float  # Spec v2 §7.4, -1..+1
+    evidence_grade: str | None  # grade of the strongest contribution (HLD §5.3.1)
+    contributions: list[SentimentContribution]
+
+
+class SentimentPage(BaseModel):
+    as_of: datetime
+    items: list[TickerSentimentOut]
+
+
+class TechnicalsOut(BaseModel):
+    """Quant agent output for one stock (Spec v2 §8): indicators and T, point in time."""
+
+    symbol: str
+    as_of: datetime
+    bar_ts: datetime  # open time of the last closed 5-minute candle used
+    price: float
+    session_open: float
+    vwap: float
+    ema9: float
+    ema21: float
+    rsi: float
+    atr: float
+    rvol: float | None
+    rs_pct: float | None
+    gap_pct: float | None
+    opening_range: tuple[float, float] | None
+    oi_state: str | None
+    levels: dict[str, float] | None  # pdh, pdl, pdc, pivot, bc, tc, r1, r2, s1, s2
+    swing_high: float | None
+    swing_low: float | None
+    t: float  # technical strength, -1..+1
+    components: dict[str, float]  # vwap, ema, rsi, rvol, oi, rs, each -1..+1
+    missing: list[str]  # components scored 0 for lack of data
+    notes: list[str]
+
+
+class MarketBiasOut(BaseModel):
+    """One Daily Market Bias run (Spec v2 §7.6). ``inputs`` holds each rule's value, score and weight."""
+
+    id: int
+    ts: datetime
+    trading_day: date
+    trigger: str
+    score: float
+    label: Literal["bullish", "neutral", "bearish", "risk_off"]
+    risk_off: bool
+    risk_off_reasons: list[str]
+    inputs: dict[str, dict]
+    missing: list[str]
+    geo: dict | None
+    geo_available: bool
+    config_version: str
+
+
+class BiasToday(BaseModel):
+    trading_day: date
+    as_of: datetime
+    latest: MarketBiasOut | None  # the run in force at as_of
+    runs: list[MarketBiasOut]  # every run of the day made by as_of

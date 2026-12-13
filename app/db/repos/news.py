@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,8 +88,9 @@ async def list_news(
     before_id: int | None = None,
     limit: int = 50,
 ) -> list[NewsItem]:
-    """Newest first, keyset-paged on id. For the dashboard, not for decisions (no as_of filter)."""
-    stmt = select(NewsItem).order_by(NewsItem.id.desc()).limit(limit)
+    """Latest published first (ties: latest stored), keyset-paged after the item ``before_id``. For the
+    dashboard, not for decisions (no as_of filter)."""
+    stmt = select(NewsItem).order_by(NewsItem.published_at.desc(), NewsItem.id.desc()).limit(limit)
     if source:
         stmt = stmt.where(NewsItem.source == source)
     if source_type:
@@ -99,7 +100,8 @@ async def list_news(
     if q:
         stmt = stmt.where(NewsItem.headline.icontains(q, autoescape=True))
     if before_id:
-        stmt = stmt.where(NewsItem.id < before_id)
+        cur = select(NewsItem.published_at, NewsItem.id).where(NewsItem.id == before_id).subquery()
+        stmt = stmt.where(tuple_(NewsItem.published_at, NewsItem.id) < select(cur).scalar_subquery())
     return list((await session.scalars(stmt)).all())
 
 
@@ -113,3 +115,21 @@ async def source_stats(session: AsyncSession, since: datetime) -> list[tuple[str
         func.max(NewsItem.fetched_at),
     ).group_by(NewsItem.source)
     return [tuple(r) for r in (await session.execute(stmt)).all()]
+
+
+async def filing_legal_names(session: AsyncSession, symbols: Sequence[str]) -> dict[str, list[str]]:
+    """Legal company names NSE put on filings (``sm_name``), per symbol: alias table candidates."""
+    name = NewsItem.raw["sm_name"].astext
+    rows = (
+        await session.execute(
+            select(NewsItem.symbol, name)
+            .where(
+                NewsItem.source == "nse_filings_json", NewsItem.symbol.in_(list(symbols)), name.is_not(None)
+            )
+            .distinct()
+        )
+    ).all()
+    out: dict[str, list[str]] = {}
+    for sym, n in rows:
+        out.setdefault(sym, []).append(n.strip())
+    return {k: sorted(set(v)) for k, v in out.items()}

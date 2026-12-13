@@ -41,6 +41,18 @@ async def universe_as_of(session: AsyncSession, day: date) -> list[Universe]:
     return list((await session.scalars(select(Universe).where(Universe.date == latest))).all())
 
 
+async def universe_symbols_nearest(session: AsyncSession, day: date) -> set[str]:
+    """Universe symbols as of ``day``; before the first recorded universe, the earliest one (the F&O list
+    changes monthly, so it is the best available stand-in for those first days)."""
+    rows = await universe_as_of(session, day)
+    if not rows:
+        first = await session.scalar(select(func.min(Universe.date)))
+        if first is None:
+            return set()
+        rows = await universe_as_of(session, first)
+    return {u.symbol for u in rows}
+
+
 async def instruments(session: AsyncSession, symbols: Sequence[str]) -> list[Instrument]:
     return list((await session.scalars(select(Instrument).where(Instrument.symbol.in_(symbols)))).all())
 

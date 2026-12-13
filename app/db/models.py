@@ -23,11 +23,14 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 TS_QUALITIES = ("exchange_exact", "feed", "inferred", "backfill_assumed")
 EMBEDDING_DIM = 384  # bge-small / e5-small (HLD §14)
+# new: started a cluster; semantic: joined one as a new source; near: joined as a duplicate (syndicated)
+# source; exact: same URL or headline as an item already clustered; dropped: no universe ticker, no macro tag
+DEDUP_KINDS = ("new", "semantic", "near", "exact", "dropped")
 
 
 class Base(DeclarativeBase):
@@ -151,6 +154,11 @@ class NewsItem(Base):
     cluster_id: Mapped[int | None] = mapped_column(BigInteger)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     raw: Mapped[dict] = mapped_column(JSONB)  # original payload, kept for audit and re-parsing
+
+    # Set by the gatekeeper (milestone 4, HLD §5.2)
+    url_hash: Mapped[str | None] = mapped_column(String(64))  # SHA-256 of the canonical URL
+    dedup_kind: Mapped[str | None] = mapped_column(String(12))  # DEDUP_KINDS
+    link: Mapped[dict | None] = mapped_column(JSONB)  # {symbols, method, macro, matched}
 
 
 class Candle(Base):
@@ -372,3 +380,100 @@ class MacroSnapshot(Base):
     source: Mapped[str] = mapped_column(String(32))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     meta: Mapped[dict | None] = mapped_column(JSONB)
+
+
+# -- Milestone 4: gatekeeper (HLD §5.2, §5.1.6 append-only cluster versions, §8.2) ------------------------
+
+
+class EventCluster(Base):
+    """Identity of one real-world event. Everything that changes lives in event_cluster_version."""
+
+    __tablename__ = "event_cluster"
+    __table_args__ = (Index("ix_event_cluster_symbols", "symbols", postgresql_using="gin"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(String(8))  # stock / macro
+    symbols: Mapped[list[str]] = mapped_column(ARRAY(String(32)))  # empty for macro
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # earliest published_at
+    first_available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_item_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # latest fetched_at
+    latest_version: Mapped[int] = mapped_column(Integer)
+    has_primary: Mapped[bool] = mapped_column(Boolean)  # holds a filing or regulator release (never merged)
+    held: Mapped[bool] = mapped_column(Boolean, server_default="false")  # social-only, waiting confirmation
+    research_pending: Mapped[bool] = mapped_column(Boolean, server_default="false")  # Researcher queue
+
+
+class EventClusterVersion(Base):
+    """Append-only: a replay at time t reads the latest version with available_at <= t (HLD §5.1.6)."""
+
+    __tablename__ = "event_cluster_version"
+    __table_args__ = (Index("ix_event_cluster_version_available_at", "available_at"),)
+
+    cluster_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    headline: Mapped[str] = mapped_column(Text)
+    event_type: Mapped[str] = mapped_column(String(24))
+    event_type_origin: Mapped[str] = mapped_column(String(8))  # rule / llm / none
+    direction: Mapped[int | None] = mapped_column(Integer)  # -1 / 0 / +1, Researcher (milestone 5)
+    materiality: Mapped[float] = mapped_column(Float)
+    novelty: Mapped[float | None] = mapped_column(Float)
+    credibility_max: Mapped[float] = mapped_column(Float)  # w_max (Spec v2 §7.3)
+    source_tier: Mapped[str] = mapped_column(String(12))  # exchange / wire / media / research / social
+    source_count: Mapped[int] = mapped_column(Integer)  # independent sources k (syndicated copies once)
+    item_count: Mapped[int] = mapped_column(Integer)
+    item_ids: Mapped[list[int]] = mapped_column(ARRAY(BigInteger))
+    facts: Mapped[list | None] = mapped_column(JSONB)
+    facts_dropped: Mapped[int] = mapped_column(Integer, server_default="0")
+    model_agreement: Mapped[bool | None] = mapped_column(Boolean)
+    evidence: Mapped[dict] = mapped_column(JSONB)
+    evidence_grade: Mapped[str | None] = mapped_column(String(1))
+    pre_cutoff: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    trigger_item_id: Mapped[int] = mapped_column(BigInteger)  # the item that caused this version
+    stage: Mapped[str] = mapped_column(String(10), server_default="gatekeeper")  # gatekeeper / research
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+LLM_STATUSES = ("ok", "error", "timeout", "refusal", "invalid")
+
+
+class LlmCall(Base):
+    """Every LLM call, for replay and cost (HLD §9.2). An ``ok`` row is reused for the same task, model,
+    prompt version and input hash, so a replay never calls the provider again."""
+
+    __tablename__ = "llm_call"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    task: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    prompt_version: Mapped[str] = mapped_column(String(16))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    input: Mapped[dict] = mapped_column(JSONB)
+    output: Mapped[dict | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(12))
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    cost_usd: Mapped[float | None] = mapped_column(Float)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketBias(Base):
+    """Daily Market Bias runs (Spec v2 §7.6), append-only; a run is usable from its ``ts``."""
+
+    __tablename__ = "market_bias"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trading_day: Mapped[date] = mapped_column(Date)
+    trigger: Mapped[str] = mapped_column(String(16))
+    score: Mapped[float] = mapped_column(Float)
+    label: Mapped[str] = mapped_column(String(10))
+    risk_off: Mapped[bool] = mapped_column(Boolean)
+    risk_off_reasons: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    inputs: Mapped[dict] = mapped_column(JSONB)
+    missing: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    geo: Mapped[dict | None] = mapped_column(JSONB)
+    geo_available: Mapped[bool] = mapped_column(Boolean)
+    config_version: Mapped[str] = mapped_column(String(32))

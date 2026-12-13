@@ -15,10 +15,16 @@ from app.api.schemas import (
     DatasetTable,
     Downtime,
     FeedStatus,
+    GatekeeperStatus,
+    GlobalAnalystStatus,
     Health,
+    ResearcherStatus,
     SourceHealth,
 )
+from app.gatekeeper import service as gatekeeper
 from app.ingest import service as ingest
+from app.intel import service as intel
+from app.research import service as research
 
 router = APIRouter(tags=["system"], dependencies=[Depends(require_user)])
 
@@ -52,10 +58,16 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
     ]
     feed = FeedStatus(**await ingest.feed_status(st.redis))
     backup = BackupStatus(**ingest.backup_status(st.settings, now))
+    gk = GatekeeperStatus(**await gatekeeper.status(session, st.redis, now))
+    rs = ResearcherStatus(**await research.status(session, st.redis, now))
+    ga = GlobalAnalystStatus(**await intel.status(session, st.redis, st.cfg, st.calendar, now))
     bad = (
         any(s.status == "stale" for s in sources)
         or (trading and feed.status == "down")
         or backup.status in ("stale", "failed")
+        or gk.status == "down"
+        or rs.status == "down"
+        or ga.status == "down"
     )
     return Health(
         status="degraded" if bad else "ok",
@@ -67,6 +79,9 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         brokers=brokers,
         sources=sources,
         backup=backup,
+        gatekeeper=gk,
+        researcher=rs,
+        global_analyst=ga,
     )
 
 

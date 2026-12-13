@@ -7,6 +7,8 @@ import { Layout } from "./components/Layout";
 import { LoginPage } from "./pages/LoginPage";
 import { SystemPage } from "./pages/SystemPage";
 import { NewsPage } from "./pages/NewsPage";
+import { EventsPage } from "./pages/EventsPage";
+import { SentimentPage } from "./pages/SentimentPage";
 import { MarketPage } from "./pages/MarketPage";
 
 export function App() {
@@ -29,6 +31,8 @@ export function App() {
       <Route element={<Layout />}>
         <Route path="/system" element={<SystemPage />} />
         <Route path="/news" element={<NewsPage />} />
+        <Route path="/events" element={<EventsPage />} />
+        <Route path="/sentiment" element={<SentimentPage />} />
         <Route path="/market" element={<MarketPage />} />
         <Route path="*" element={<Navigate to="/system" replace />} />
       </Route>

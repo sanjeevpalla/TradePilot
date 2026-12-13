@@ -105,6 +105,32 @@ async def test_login_and_read_endpoints(client):
     down = (await client.get("/api/v1/data/downtime")).json()
     assert set(down) == {"running_since", "last_seen_at", "downtimes"}
 
+    assert set(h["gatekeeper"]) >= {"status", "backlog", "by_kind_24h", "unmapped_categories"}
+    events = (await client.get("/api/v1/events", params={"limit": 3, "material_only": True})).json()
+    assert len(events["items"]) <= 3
+    if events["items"]:
+        e = events["items"][0]
+        assert e["latest"]["materiality"] > 0 and e["scope"] in ("stock", "macro")
+        detail = (await client.get(f"/api/v1/events/{e['id']}")).json()
+        assert detail["versions"][-1]["version"] == detail["latest"]["version"]
+        assert all(i["cluster_id"] == e["id"] for i in detail["items"])
+    assert (await client.get("/api/v1/events/999999999")).status_code == 404
+    assert (await client.get("/api/v1/events", params={"scope": "bogus"})).status_code == 422
+
+    assert set(h["researcher"]) >= {"status", "pending", "by_grade_24h", "llm_mode"}
+    sent = (await client.get("/api/v1/sentiment", params={"min_abs": 0.1})).json()
+    assert set(sent) == {"as_of", "items"}
+    for t in sent["items"]:
+        assert abs(t["s"]) >= 0.1 and -1 <= t["s"] <= 1 and t["contributions"]
+    past = (await client.get("/api/v1/sentiment", params={"as_of": "2001-01-01T00:00:00Z"})).json()
+    assert past["items"] == []
+    assert (await client.get("/api/v1/sentiment", params={"min_abs": 2})).status_code == 422
+    assert set(h["global_analyst"]) >= {"status", "runs_today", "next_run_at"}
+    bias = (await client.get("/api/v1/bias/today", params={"as_of": "2001-01-01T05:00:00Z"})).json()
+    assert bias["trading_day"] == "2001-01-01" and bias["latest"] is None and bias["runs"] == []
+    old = await client.get("/api/v1/market/technicals/INFY", params={"as_of": "2001-01-01T05:00:00Z"})
+    assert old.status_code == 404
+
     await client.post("/api/v1/auth/logout")
     assert (await client.get("/api/v1/auth/me")).json() == {"authenticated": False}
 

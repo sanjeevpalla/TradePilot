@@ -1,15 +1,17 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import asdict
+from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppState, db, require_user, state
-from app.api.schemas import CandleOut, InstrumentOut
+from app.api.schemas import CandleOut, InstrumentOut, TechnicalsOut
 from app.core.clock import IST
 from app.ingest import service as ingest
+from app.quant import service as quant
 
 router = APIRouter(prefix="/market", tags=["market"], dependencies=[Depends(require_user)])
 
@@ -44,3 +46,23 @@ async def candles(
         CandleOut(ts=r.ts, o=r.o, h=r.h, l=r.l, c=r.c, volume=r.volume, oi=r.oi, source=r.source)
         for r in rows
     ]
+
+
+@router.get("/technicals/{symbol}", response_model=TechnicalsOut)
+async def technicals(
+    symbol: str,
+    as_of: datetime | None = Query(None, description="Default: now. Naive times are UTC."),
+    st: AppState = Depends(state),
+    session: AsyncSession = Depends(db),
+) -> TechnicalsOut:
+    """Indicators and T from the 5-minute candles closed by ``as_of`` (404 before the first close)."""
+    now = st.clock.now()
+    t = as_of or now
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=now.tzinfo)
+    tech = await quant.technicals_as_of(session, st.cfg, symbol.upper(), t)
+    if tech is None:
+        raise HTTPException(404, "no 5-minute candle closed yet in that session")
+    d = asdict(tech)
+    sc = d.pop("score")
+    return TechnicalsOut(**d, t=sc["t"], components=sc["components"], missing=sc["missing"])

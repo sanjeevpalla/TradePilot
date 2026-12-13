@@ -1,0 +1,188 @@
+"""LLM task methods (HLD §9.2): each builds its input, schema and output model, then calls LlmClient.run."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.llm.client import LlmClient, LlmResult
+
+EVENT_TYPES = [
+    "results", "mna", "regulatory", "order_win", "litigation", "block_deal", "promoter",
+    "rating", "management", "sector_macro", "social", "routine", "other",
+]  # fmt: skip
+DIRECTION = {"positive": 1, "negative": -1, "neutral": 0}
+MAX_FACTS = 5
+
+
+@dataclass(frozen=True)
+class Report:
+    item_id: int
+    publisher: str
+    published_at: datetime
+    headline: str
+    text: str  # summary or filing text, already trimmed
+
+
+class Fact(BaseModel):
+    statement: str
+    material: bool
+
+
+class SymbolDirection(BaseModel):
+    symbol: str
+    direction: Literal["positive", "negative", "neutral"]
+
+
+class EventReading(BaseModel):
+    event_type: str | None = None
+    directions: list[SymbolDirection]
+    magnitude: Literal["minor", "standard"]
+    facts: list[Fact] = Field(default_factory=list)
+
+
+def _schema(with_event_type: bool) -> dict:
+    props: dict = {
+        "directions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "symbol": {"type": "string"},
+                    "direction": {"type": "string", "enum": list(DIRECTION)},
+                },
+                "required": ["symbol", "direction"],
+                "additionalProperties": False,
+            },
+        },
+        "magnitude": {"type": "string", "enum": ["minor", "standard"]},
+        "facts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"statement": {"type": "string"}, "material": {"type": "boolean"}},
+                "required": ["statement", "material"],
+                "additionalProperties": False,
+            },
+        },
+    }
+    required = ["directions", "magnitude", "facts"]
+    if with_event_type:
+        props = {"event_type": {"type": "string", "enum": EVENT_TYPES}, **props}
+        required = ["event_type", *required]
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+def _render(payload: dict) -> str:
+    lines = []
+    syms = payload["symbols"]
+    lines.append("Symbols: " + (", ".join(f"{s} ({n})" for s, n in syms.items()) if syms else "none (macro)"))
+    if payload["event_type"]:
+        lines.append(f"Event type (fixed by the exchange category): {payload['event_type']}")
+    else:
+        lines.append("Event type: choose one")
+    for i, r in enumerate(payload["reports"], 1):
+        lines.append(f'\n<report n="{i}" source="{r["publisher"]}" published="{r["published_at"]}">')
+        lines.append(f"Headline: {r['headline']}")
+        if r["text"]:
+            lines.append(r["text"])
+        lines.append("</report>")
+    return "\n".join(lines)
+
+
+async def extract_event(
+    llm: LlmClient,
+    *,
+    symbols: dict[str, str],  # symbol -> company name; empty for a macro cluster
+    reports: Sequence[Report],
+    fixed_event_type: str | None,
+) -> tuple[LlmResult, EventReading | None]:
+    """Direction per symbol, magnitude and facts; the event type too unless a filing rule set it (§5.3.1)."""
+    payload = {
+        "symbols": dict(sorted(symbols.items())),
+        "event_type": fixed_event_type,
+        "reports": [
+            {
+                "publisher": r.publisher,
+                "published_at": r.published_at.isoformat(timespec="minutes"),
+                "headline": r.headline,
+                "text": r.text,
+            }  # fmt: skip
+            for r in reports
+        ],
+    }
+    res = await llm.run(
+        "extract_event", payload, _render(payload), _schema(fixed_event_type is None), EventReading
+    )
+    if not res.ok or res.output is None:
+        return res, None
+    reading = EventReading.model_validate(res.output)
+    reading.facts = reading.facts[:MAX_FACTS]
+    return res, reading
+
+
+# --- flag_geo_risk (Global Analyst, HLD §5.3) -----------------------------------------------------------
+
+
+class GeoRisk(BaseModel):
+    severity: Literal["none", "elevated", "major"]
+    event: str
+    cluster_ids: list[int]
+
+
+GEO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "severity": {"type": "string", "enum": ["none", "elevated", "major"]},
+        "event": {"type": "string"},
+        "cluster_ids": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["severity", "event", "cluster_ids"],
+    "additionalProperties": False,
+}
+
+
+@dataclass(frozen=True)
+class Headline:
+    cluster_id: int
+    published_at: datetime
+    publisher: str
+    headline: str
+
+
+async def flag_geo_risk(
+    llm: LlmClient, *, as_of: datetime, headlines: Sequence[Headline], gdelt: dict[str, float]
+) -> tuple[LlmResult, GeoRisk | None]:
+    """Major geopolitical risk-off flag from recent macro clusters. Ids not in the input are removed."""
+    payload = {
+        "as_of": as_of.isoformat(timespec="minutes"),
+        "headlines": [
+            {
+                "id": h.cluster_id,
+                "published_at": h.published_at.isoformat(timespec="minutes"),
+                "source": h.publisher,
+                "headline": h.headline,
+            }  # fmt: skip
+            for h in headlines
+        ],
+        "gdelt": {k: round(v, 2) for k, v in sorted(gdelt.items())},
+    }
+    lines = [f"Now: {payload['as_of']}"]
+    if payload["gdelt"]:
+        lines.append("GDELT last 15 min: " + ", ".join(f"{k} {v}" for k, v in payload["gdelt"].items()))
+    lines.append("<headlines>")
+    lines += [f"[{h['id']}] {h['published_at']} {h['source']}: {h['headline']}" for h in payload["headlines"]]
+    lines.append("</headlines>")
+    res = await llm.run("flag_geo_risk", payload, "\n".join(lines), GEO_SCHEMA, GeoRisk)
+    if not res.ok or res.output is None:
+        return res, None
+    geo = GeoRisk.model_validate(res.output)
+    known = {h.cluster_id for h in headlines}
+    geo.cluster_ids = [i for i in geo.cluster_ids if i in known]
+    if geo.severity != "none" and not geo.cluster_ids:
+        geo.severity = "none"  # a flag must point at a headline it was given
+    return res, geo

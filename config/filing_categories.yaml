@@ -1,0 +1,133 @@
+# Exchange filing category -> event type (HLD §5.1.4, §5.3.1). Part of the config version.
+#
+# The event type of an exchange filing is set by this rule, not by the LLM. Categories are matched after
+# normalizing: case ignored, a trailing "-XBRL", a leading "Update-" and a "(Sub-para ...)" note removed,
+# punctuation and spaces collapsed. So "Sale or disposal-XBRL" matches "Sale or disposal".
+#
+# Event types and their default materiality are in tradepilot.yaml (event_types). A category mapped to
+# "other" (or not listed) gets its type from the LLM in milestone 5; unmapped categories are counted on
+# the System page so this file can be extended.
+
+results:
+  - Financial Results
+  - Integrated Filing (Financial)
+  - Clarification - Financial Results
+  - Reply to Clarification- Financial results
+  - Audited Financial Results
+  - Unaudited Financial Results
+
+mna:
+  - Acquisition
+  - Acquisition (including agreement to acquire)
+  - Acquisition of 'to be incorporated companies'
+  - Amalgamation/Merger
+  - Amalgamation OR Merger
+  - Scheme of Arrangement
+  - Sale or disposal
+  - Sale or disposal of unit(s)/division(s)/subsidiary
+  - Buyback
+  - Closure of Buy Back
+  - Post Buyback Public Announcement
+  - Other Restructuring
+  - Open Offer
+  - Demerger
+  - Delisting
+
+order_win:
+  - Bagging/Receiving of orders/contracts
+  - Awarding of order(s)/contract(s)
+  - Commencement of commercial production/operations
+
+regulatory:
+  - Action(s) initiated or orders passed
+  - Action(s) taken or orders passed
+  - Actions initiated/taken or orders passed
+
+litigation:
+  - Pendency of Litigation(s)/dispute(s) or the outcome impacting the Company
+  - Pendency of any litigation(s) or dispute(s)
+  - Corporate Insolvency Resolution Process
+  - Strikes/Lockouts/Disturbances
+  - Disruption of Operations
+  - Fraud/Default/Arrest
+  - Default
+
+block_deal:
+  - Bulk deal
+  - Block deal
+
+promoter:
+  - Disclosure under SEBI Takeover Regulations
+  - Pledge
+  - Creation of pledge
+  - Release of pledge
+  - Insider Trading / SAST
+
+rating:
+  - Credit Rating
+  - Credit Rating- New
+  - Credit Rating- Others
+  - Credit Rating- Revision
+
+management:
+  - Appointment
+  - Resignation
+  - Resignation of Director/KMP/SMP
+  - Resignation of Statutory Auditor
+  - Change in Management
+  - Change in Director(s)
+  - Change in Directors/KMP/SMP/Auditor/RTA
+  - Change in Company Secretary/Compliance Officer
+  - Change in Auditors
+  - Cessation
+  - Retirement
+  - Demise
+
+# Corporate actions and capital changes: material, but the direction needs the details (LLM).
+other:
+  - General Updates
+  - Updates
+  - Press Release
+  - Press Release (Revised)
+  - Outcome of Board Meeting
+  - Board Meeting Intimation
+  - Agreements
+  - Memorandum of Understanding/Agreements
+  - Disclosure of material issue
+  - Issue of Securities
+  - Alteration Of Capital and Fund Raising
+  - Bonus
+  - Stock split
+  - Related Party Transactions
+  - News Verification
+  - Rumour Verification - Regulation 30(11)
+  - Price movement
+  - Spurt in Volume
+  - Commencement or postponement
+
+# Routine disclosures: recorded and clustered, materiality 0, so they never move S.
+routine:
+  - Copy of Newspaper Publication
+  - Trading Window
+  - Analysts/Institutional Investor Meet/Con. Call Updates
+  - Analyst/Investor Meet Para A
+  - Investor Presentation
+  - Shareholders meeting
+  - Committee Meeting Updates
+  - ESOP/ESOS/ESPS
+  - Options to purchase securities
+  - Options to purchase securities ESOPS
+  - Allotment of Securities
+  - Amendment to AOA/MOA
+  - Amendment(s)
+  - Address Change
+  - Certificate under SEBI (Depositories and Participants) Regulations, 2018
+  - Structural Digital Database
+  - Record Date
+  - Corrigendum
+  - Short selling
+  - Release calendar
+  - Declaration of NAV
+  - Disclosure Under Regulation 51
+  - Intimation under Regulation 50(1)
+  - Security Cover Certificate

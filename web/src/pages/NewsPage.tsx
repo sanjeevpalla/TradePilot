@@ -117,8 +117,15 @@ export function NewsPage() {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      {n.symbol && (
-                        <Chip size="small" label={n.symbol} onClick={() => setSymbolInput(n.symbol ?? "")} />
+                      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap" }}>
+                        {(n.linked_symbols.length ? n.linked_symbols : n.symbol ? [n.symbol] : []).map((sym) => (
+                          <Chip key={sym} size="small" label={sym} onClick={() => setSymbolInput(sym)} />
+                        ))}
+                      </Stack>
+                      {n.dedup_kind && (
+                        <Typography variant="caption" sx={{ opacity: 0.6 }}>
+                          {n.dedup_kind === "dropped" ? "not linked" : n.dedup_kind}
+                        </Typography>
                       )}
                     </TableCell>
                     <TableCell>

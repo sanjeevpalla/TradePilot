@@ -33,14 +33,71 @@ corporate actions is stored (factors) but applied in the pipeline milestone.
 **Dashboard foundation (HLD §4, §10).** FastAPI (`/api/v1`, problem+json errors, single-user password login
 with a signed HttpOnly cookie) and a React + MUI dashboard behind Nginx: System (session tier, feed, broker
 logins, per-source health, data coverage), News (live filtered feed with timestamp quality) and Market
-(universe with LTP and change, candle chart 1m / 5m / 15m / 1d). Nothing downstream (dedup, sentiment,
-cards) exists yet; those tabs are shown disabled.
+(universe with LTP and change, candle chart 1m / 5m / 15m / 1d).
+
+**Milestone 4 — gatekeeper (HLD §5.2, §5.1.4).** The `worker` container turns recorded items into event
+clusters, one per real-world event:
+
+1. **Entity linking.** Exchange filings and deals carry their symbol; media headlines are matched against
+   `config/aliases.yaml` (company names, abbreviations such as RIL or L&T, and an `_ignore` list such as
+   "Reliance Power"). Regulator feeds (RBI, SEBI, PIB) and headlines with a macro keyword are tagged macro.
+   Items about non-F&O companies, round-ups naming more than 3 stocks, non-English items and everything
+   else are dropped (kept in `news_item`, never clustered).
+2. **Exact** (same canonical URL, or same headline for media) within 24 h: NSE's RSS copy of a filing ends
+   here. **Near-duplicate** (headline 5-gram Jaccard ≥ 0.80, media only): a syndicated copy, which never
+   raises the source count. **Semantic** (bge-small cosine ≥ 0.88, same ticker, 6 h): a new source for the
+   event. Filings and regulator releases are events in themselves and never merge with each other.
+3. Each change appends an `event_cluster_version` (point in time). Filings get their event type by rule from
+   `config/filing_categories.yaml`; default materiality, credibility w, source tier and the
+   independent-source count are filled here. Direction, novelty, facts and the evidence grade come with
+   the Researcher (milestone 5).
+
+The `nlp` container serves the embeddings (bge-small, ONNX on the CPU; the model downloads once into the
+`models` volume). Dashboard: an **Events** tab (one row per event, with its versions and items) and a
+Gatekeeper tile on System (queue, last 24 h, filing categories missing from the map).
+
+**Milestone 5a — Researcher (HLD §5.3, §5.3.1; Spec v2 §7.1–7.4).** The `worker` also assesses every new
+cluster version:
+
+1. **FinBERT** (ProsusAI/finbert, ONNX int8 in the `nlp` container) reads each source's headline:
+   direction when P(positive) − P(negative) is beyond ±0.35.
+2. **LLM `extract_event`** (Claude Haiku 5.5, 8 s timeout): direction per stock, minor/standard magnitude,
+   up to 5 facts, and the event type for media news (filings keep their rule type). Every call is stored in
+   `llm_call` and reused for the same input, so rebuilds and replays cost nothing. **Needs
+   `TP_ANTHROPIC_API_KEY` in `.env`**; without it the LLM is off and FinBERT's direction is used, which
+   caps the evidence grade at B (conviction Medium).
+3. **Fact check**: every number in a fact must appear in a source; failing facts are dropped.
+4. **Novelty** 0.5 for a repeat (same stock and event type within 72 h), **evidence grade** A / B / C in
+   code (provisional accuracies in `tradepilot.yaml` until the labelled set exists).
+5. The result is a new cluster version (`stage = research`). **S** per stock is computed when read, because
+   it decays: `S = clip(Σ d·m·n·w · c · 0.5^(t/120 min))`, with overnight news aged from 09:15.
+
+Dashboard: a **Sentiment** tab (S per stock with each event's contribution), direction, grade and facts on
+the Events tab, and a Researcher tile on System showing whether the LLM is on. API: `GET /sentiment`
+(`as_of` for any past time).
+
+**Milestone 5b — Quant indicators and T (Spec v2 §8).** `app/quant/` computes VWAP, EMA 9/21, RSI 14,
+ATR 14, ADX 14, opening range, RVOL, swing pivots, CPR and floor pivots, gap, relative strength vs Nifty
+and futures OI buildup from closed 5-minute candles (TradingView definitions: Wilder smoothing for RSI,
+ATR and ADX), and the technical strength score T with the weights in `quant:`. API:
+`GET /market/technicals/{symbol}` (`as_of` optional). It needs candles, so it returns 404 until Kite is
+logged in and the first 5-minute candle of the day has closed. Cards do not exist yet.
+
+**Milestone 5c — Global Analyst, Daily Market Bias (Spec v2 §7.6).** At 08:45, 11:00 and 13:00 IST on
+trading days the worker scores six inputs (US futures, GIFT Nifty premium, India VIX, USD/INR, Brent,
+FII flow) into B and a label: bullish, neutral, bearish, or risk-off (VIX up more than 10%, S&P futures down
+more than 1.5%, or a major geopolitical event flagged by the LLM over recent macro news). A newly assessed
+macro story re-runs it, at most every 10 minutes. Inputs older than `max_age_h` score 0 and are listed as
+missing. After an outage only the latest missed slot runs. Every run is a row in `market_bias`, used from
+its run time. Without the LLM the geopolitical check is skipped and marked, which caps conviction at
+Medium. The bias is shown at the top of the Sentiment tab; System has a Global Analyst tile. API:
+`GET /bias/today` (`as_of` optional).
 
 ## Run
 
 ```bash
 cp .env.example .env
-docker compose up -d --build        # postgres, redis, migrate (one-shot), ingestor, api, web
+docker compose up -d --build        # postgres, redis, migrate (one-shot), ingestor, nlp, worker, api, web
 docker compose logs -f ingestor
 ```
 
@@ -127,6 +184,45 @@ Closing these needs the HLD's always-on cloud news recorder (§13.1), which is n
 
 The containers restart by themselves (`restart: unless-stopped`). A UPS covers short cuts.
 
+### Gatekeeper maintenance
+
+```bash
+# After editing config/aliases.yaml, filing_categories.yaml or the gatekeeper thresholds: re-cluster.
+docker compose stop worker
+docker compose run --rm --no-deps worker python -m app.gatekeeper rebuild --all   # or --since 2026-12-14T09:00
+docker compose up -d worker
+
+docker compose exec worker python -m app.gatekeeper stats     # last 24 h by outcome and link method
+uv run python -m app.gatekeeper aliases                       # add name candidates for a new universe
+```
+
+A rebuild gives the same clusters as the live run: windows are measured from each item's `fetched_at`, and
+items processed more than 2 minutes after they were fetched count as available at `fetched_at` + 10 s, so
+a worker outage or a rebuild never moves an item later in time.
+
+### Researcher maintenance
+
+```bash
+docker compose exec worker python -m app.research sentiment            # S per stock now (--as-of, --symbol)
+docker compose exec worker python -m app.research stats                # assessments in the last 24 h
+docker compose exec worker python -m app.research reassess --since 2026-12-01   # after adding the LLM key
+```
+
+After a gatekeeper rebuild every cluster is assessed again automatically. Stored LLM answers are reused,
+so only new inputs are billed. Prompts live in `app/llm/prompts/<task>.<version>.md`; a changed prompt gets
+a new version in `llm.tasks` (it is part of the stored call's identity).
+
+If Anthropic rejects the key, the LLM turns itself off until the worker restarts and the Researcher tile
+says "key rejected". Fix `TP_ANTHROPIC_API_KEY` in `.env` (it starts with `sk-ant-`), then
+`docker compose up -d worker` and `reassess`.
+
+### Market bias
+
+```bash
+docker compose exec worker python -m app.intel bias      # compute and store a run now (trigger "manual")
+docker compose exec worker python -m app.intel show      # today's runs with each input (--day DATE)
+```
+
 ### Database backups
 
 The `backup` container runs a compressed `pg_dump` every night at 01:30 IST into `./backups`. If the PC was off
@@ -178,15 +274,23 @@ npm run gen:api                             # after any API change: regenerate s
 | `scripts/pg_backup.py` | Nightly database backup, rotation and restore (runs in the `backup` container) |
 | `app/ingest/catchup.py`, `option_repair.py`, `run_log.py` | Outage recovery: RSS catch-up from sitemaps / Google News, option-chain rebuild from Kite, ingestor heartbeat |
 | `app/ingest/exchange_data.py`, `option_chain.py`, `macro.py`, `extra_sources.py` | Milestone 3 parsers and datasets |
-| `app/api/` | FastAPI app: auth, routers (system, news, market), schemas; reads only via module services |
+| `config/aliases.yaml`, `config/filing_categories.yaml` | Company aliases and filing category → event type; part of the `config_version` |
+| `app/gatekeeper/` | Entity linking, exact / near-duplicate / semantic dedup, cluster versions, maintenance CLI |
+| `app/nlp/` | nlp-service (embeddings, FinBERT) and its client |
+| `app/llm/` | LLM client (Anthropic), `llm_call` store and reuse, grounding check, task methods, versioned prompts |
+| `app/research/` | Researcher: FinBERT + `extract_event`, fact check, novelty, evidence grade, S formula, CLI |
+| `app/quant/` | Quant agent: indicators (numpy, TradingView definitions), technical strength score T, point-in-time read |
+| `app/intel/` | Global Analyst: Daily Market Bias rules, point-in-time inputs, geo check, schedule, CLI |
+| `app/worker/` | Pipeline-worker process (gatekeeper, Researcher, Global Analyst) |
+| `app/api/` | FastAPI app: auth, routers (system, news, events, sentiment, market, bias), schemas; reads only via module services |
 | `web/` | React dashboard (Vite, MUI, TanStack Query, lightweight-charts), Nginx config |
 | `app/db/` | SQLAlchemy models, repositories, Alembic migrations (TimescaleDB + pgvector) |
 | `tests/fixtures/` | Real feed samples captured 2026-12-12 |
 
 ## Recording rules worth knowing
 
-- Every item is recorded, linked to a symbol or not. Entity linking runs later and sets `processed_at` /
-  `available_at`; until then `available_at` is NULL and no decision can see the item.
+- Every item is recorded, linked to a symbol or not. The gatekeeper sets `processed_at` / `available_at`;
+  until then `available_at` is NULL and no decision can see the item.
 - `ts_quality`: `exchange_exact` (NSE dissemination time), `feed` (feed time with zone), `inferred`
   (no zone, date only, missing or future), `backfill_assumed` (backfill, later).
 - Moneycontrol RSS is disabled: its feeds stopped updating in April 2024. BSE's announcement API blocks

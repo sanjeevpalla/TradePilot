@@ -291,6 +291,88 @@ function Coverage() {
   );
 }
 
+/** News -> event clusters (HLD §5.2): worker heartbeat, queue, and what happened to the last 24 h of items. */
+function GatekeeperTile({ g }: { g: Schemas["GatekeeperStatus"] }) {
+  const k = g.by_kind_24h;
+  const clustered = (k.new ?? 0) + (k.semantic ?? 0) + (k.near ?? 0);
+  const unmapped = Object.entries(g.unmapped_categories);
+  return (
+    <Tile title="Gatekeeper (news → events)">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <StatusChip status={g.status} label={g.status === "ok" ? "running" : g.status} />
+        {g.backlog > 0 && <Typography variant="body2">{fmtInt(g.backlog)} queued</Typography>}
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+        24 h: {fmtInt(k.new ?? 0)} new events · {fmtInt((k.semantic ?? 0) + (k.near ?? 0))} joined ·{" "}
+        {fmtInt(k.exact ?? 0)} exact copies · {fmtInt(k.dropped ?? 0)} not linked
+      </Typography>
+      <Typography variant="caption" sx={{ opacity: 0.7 }}>
+        {clustered ? `last processed ${fmtAgo(g.last_processed_at)}` : "nothing processed in 24 h"}
+      </Typography>
+      {unmapped.length > 0 && (
+        <Tooltip title={unmapped.map(([c, n]) => `${c} (${n})`).join(", ")}>
+          <Typography variant="body2" sx={{ mt: 0.5, color: "warning.main" }}>
+            {unmapped.length} filing categor{unmapped.length === 1 ? "y" : "ies"} not in filing_categories.yaml
+          </Typography>
+        </Tooltip>
+      )}
+    </Tile>
+  );
+}
+
+function ResearcherTile({ r }: { r: Schemas["ResearcherStatus"] }) {
+  const g = r.by_grade_24h;
+  const d = r.by_direction_24h;
+  const llm =
+    r.llm_mode === "live"
+      ? "LLM on"
+      : r.llm_mode === "off"
+        ? "LLM off (no API key): FinBERT only, grade at most B"
+        : r.llm_mode === "key_rejected"
+          ? "LLM key rejected by Anthropic: fix TP_ANTHROPIC_API_KEY and restart the worker"
+        : `LLM ${r.llm_mode}`;
+  return (
+    <Tile title="Researcher (events → sentiment)">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <StatusChip status={r.status} label={r.status === "ok" ? "running" : r.status} />
+        {r.pending > 0 && <Typography variant="body2">{fmtInt(r.pending)} queued</Typography>}
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+        24 h: {fmtInt(d.positive ?? 0)} positive · {fmtInt(d.negative ?? 0)} negative ·{" "}
+        {fmtInt(d.neutral ?? 0)} neutral · grades A {fmtInt(g.A ?? 0)} / B {fmtInt(g.B ?? 0)} / C{" "}
+        {fmtInt(g.C ?? 0)}
+      </Typography>
+      <Typography
+        variant="caption"
+        sx={{ color: r.llm_mode === "live" ? undefined : "warning.main", opacity: 0.9 }}
+      >
+        {llm}
+        {r.last_assessed_at ? ` · last ${fmtAgo(r.last_assessed_at)}` : ""}
+      </Typography>
+    </Tile>
+  );
+}
+
+function GlobalAnalystTile({ g }: { g: Schemas["GlobalAnalystStatus"] }) {
+  const label = g.label ? g.label.replace("_", "-") : null;
+  return (
+    <Tile title="Global Analyst (market bias)">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <StatusChip status={g.status} label={g.status === "ok" ? "running" : g.status} />
+        {label && <Typography variant="body2">today: {label}</Typography>}
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+        {g.runs_today} run(s) today{g.last_run_at ? ` · last ${fmtAgo(g.last_run_at)}` : ""}
+      </Typography>
+      {g.next_run_at && (
+        <Typography variant="caption" sx={{ opacity: 0.8 }}>
+          next {fmtIst(g.next_run_at)}
+        </Typography>
+      )}
+    </Tile>
+  );
+}
+
 export function SystemPage() {
   const { data: h, error } = useHealth();
   if (error) return <Alert severity="error">{error.message}</Alert>;
@@ -331,6 +413,9 @@ export function SystemPage() {
             {stale ? `${stale} source(s) stale` : "all sources and datasets healthy"}
           </Typography>
         </Tile>
+        <GatekeeperTile g={h.gatekeeper} />
+        <ResearcherTile r={h.researcher} />
+        <GlobalAnalystTile g={h.global_analyst} />
         <Tile title="Database backup">
           <StatusChip status={h.backup.status} />
           <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>

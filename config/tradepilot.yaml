@@ -364,6 +364,8 @@ datasets:
         DXY: DX-Y.NYB
         USDINR: INR=X
         US10Y_YAHOO: ^TNX
+        NIFTY_SPOT: ^NSEI                # GIFT Nifty premium base, before Kite candles exist
+        INDIAVIX: ^INDIAVIX              # market bias VIX input (Kite candles preferred when present)
         ADR_INFY: INFY
         ADR_WIT: WIT
         ADR_HDB: HDB
@@ -448,3 +450,130 @@ fyers:
   symbol_master: https://public.fyers.in/sym_details/NSE_CM.csv
   history_rps: 2
   history_chunk_days: {1m: 100, 5m: 100, 15m: 100, 1d: 366}
+
+# -- Gatekeeper: entity linking and dedup (HLD §5.2, §5.1.4; Spec v2 §6) ----------------------------------
+# Items with no universe ticker and no macro tag are dropped (processed, but never clustered).
+gatekeeper:
+  aliases_file: aliases.yaml               # company name -> NSE symbol, reviewed by hand (config/)
+  categories_file: filing_categories.yaml  # exchange filing category -> event type (config/)
+  exact_window_h: 24                       # 1. exact: canonical URL or normalized headline
+  near_dup_jaccard: 0.80                   # 2. near-duplicate: headline character 5-gram Jaccard
+  near_dup_window_h: 24
+  shingle_chars: 5
+  semantic_cosine: 0.88                    # 3. semantic: bge-small cosine, same ticker
+  semantic_window_h: 6
+  max_symbols_per_item: 3                  # more tickers in one headline = market round-up (not linked)
+  backlog_after_s: 120                     # processed later than this after fetch = backlog (HLD §5.1.6)
+  assumed_processing_s: 10                 # backlog items count as available at fetched_at + this
+  batch_size: 200
+  poll_s: 2
+  nlp_url: http://nlp:8001                 # nlp-service: sentence embeddings and FinBERT sentiment
+  embed_timeout_s: 10
+  macro_source_types: [policy]             # RBI, SEBI, PIB, MoSPI items are macro by source
+  # A media item that names no universe stock is macro when its headline has one of these words or
+  # phrases (whole words, case-insensitive). Everything else is dropped.
+  macro_keywords: [
+    RBI, repo rate, monetary policy, MPC, inflation, CPI, WPI, GDP, IIP, fiscal deficit, current account,
+    Union Budget, GST, Sensex, Nifty, rupee, forex, FII, FPI, foreign investors, bond yield,
+    Fed, FOMC, Federal Reserve, Powell, interest rate, rate cut, rate hike, Treasury, Treasuries, dollar,
+    bond, bonds, US stocks, crude, oil, Brent, OPEC, gold prices, tariff, tariffs, trade deal, sanctions, recession,
+    war, ceasefire, missile, geopolitical, Iran, Israel, Ukraine, Russia, China, Pakistan,
+    SEBI, monsoon, IMD, election, Lok Sabha, stock market, Wall Street
+  ]
+
+# Source credibility weight w and tier (Spec v2 §7.3; HLD §5.3.1 "source tier")
+credibility:
+  by_source_type: {filing: 1.0, policy: 1.0, news: 0.75, research: 0.7, social: 0.3}
+  by_publisher: {Reuters: 0.9, Bloomberg: 0.9}
+  wire_publishers: [Reuters, Bloomberg]
+  aggregator_publishers: [CNBC, Finnhub]   # syndicating aggregators
+  aggregator_weight: 0.6
+
+# Event taxonomy and default materiality m (Spec v2 §7.2). The Researcher (milestone 5) refines
+# direction and materiality; filings get their type from filing_categories.yaml (HLD §5.3.1).
+event_types:
+  results: {materiality: 0.9, description: "Quarterly results; direction from surprise vs consensus"}
+  mna: {materiality: 0.9, description: "M&A, demerger, buyback, open offer"}
+  regulatory: {materiality: 0.8, description: "SEBI, RBI, USFDA, CCI action"}
+  order_win: {materiality: 0.7, description: "Large order win (>= 5% of annual revenue)"}
+  litigation: {materiality: 0.7, description: "Litigation, raids, fraud allegations, insolvency"}
+  block_deal: {materiality: 0.6, description: "Block or bulk deal"}
+  promoter: {materiality: 0.6, description: "Promoter pledge, sale or buy"}
+  rating: {materiality: 0.5, description: "Broker rating or target change; credit rating"}
+  management: {materiality: 0.5, description: "Management change"}
+  sector_macro: {materiality: 0.3, description: "Sector or macro news"}
+  social: {materiality: 0.1, description: "Social chatter"}
+  routine: {materiality: 0.0, description: "Routine disclosure: newspaper copy, trading window, meeting schedule"}
+  other: {materiality: 0.3, description: "Not yet classified (LLM sets the type in milestone 5)"}
+
+# LLM interface (HLD §9.2). Needs TP_ANTHROPIC_API_KEY (or ANTHROPIC_API_KEY) in .env; without a key every
+# task takes its fallback. Every call is stored in llm_call and reused on replay.
+llm:
+  enabled: true
+  replay_only: false
+  training_cutoff: {}                      # model -> YYYY-MM-DD from the model card (pre_cutoff flag, §5.1.6)
+  price_per_mtok:                          # USD per 1M input / output tokens
+    claude-haiku-5-5: [0.10, 0.50]
+    claude-sonnet-5-5: [2.0, 10.0]
+    claude-opus-5-5: [4.0, 20.0]
+  tasks:
+    extract_event: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 2048, prompt_version: v1}
+    flag_geo_risk: {model: claude-sonnet-5-5, effort: medium, timeout_s: 8, max_tokens: 4096, prompt_version: v1,
+                    fallbacks: default}
+
+# Researcher (HLD §5.3; Spec v2 §7.4): direction, materiality, novelty, facts and S per ticker
+researcher:
+  batch_size: 20
+  poll_s: 2
+  concurrency: 4
+  finbert_timeout_s: 10
+  finbert_min_margin: 0.35                 # FinBERT P(pos) - P(neg) needed for a direction
+  half_life_min: 120                       # S decay; overnight news is aged from 09:15
+  novelty_window_h: 72                     # same ticker + event type within this window = repeat...
+  repeat_novelty: 0.5                      # ...novelty n for a repeat
+  minor_factor: 0.5                        # materiality x this for events the LLM marks minor
+  skip_llm_event_types: [routine]          # direction 0 without an LLM call
+  max_text_chars: 4000
+  backlog_after_s: 120
+  assumed_processing_s: 15
+
+# Evidence grade (HLD §5.3.1). Provisional accuracies until evidence_calibration is fitted (§10.2).
+evidence:
+  grade_a_min_accuracy: 0.85
+  grade_b_min_accuracy: 0.70
+  provisional_accuracy: {exchange: 0.85, wire: 0.80, media: 0.75, research: 0.70, social: 0.5}
+  finbert_only_penalty: 0.05
+  disagreement_penalty: 0.15
+
+# Quant agent (Spec v2 §8): indicators on 5-minute candles and the technical strength score T
+quant:
+  weights: {vwap: 0.25, ema: 0.20, rsi: 0.15, rvol: 0.15, oi: 0.15, rs: 0.10}   # must sum to 1
+  ema_fast: 9
+  ema_slow: 21
+  rsi_period: 14
+  rsi_overbought: 75                       # RSI component is 0 beyond these (overextended)
+  rsi_oversold: 25
+  atr_period: 14
+  adx_period: 14                           # on Nifty 50, for the directionless-market veto
+  opening_range_bars: 3                    # 09:15-09:30
+  rvol_days: 20
+  swing_bars: 2
+
+# Global Analyst: Daily Market Bias (Spec v2 §7.6). Each input scores +1 / 0 / -1; B = weighted sum.
+# Changes in %, FII flow in Rs crore. An input older than max_age_h counts as missing (scores 0).
+global_analyst:
+  run_at: ["08:45", "11:00", "13:00"]
+  inputs:
+    us_futures:   {weight: 0.25, bullish: 0.5,  bearish: -0.5, max_age_h: 14}   # mean of S&P 500 and Nasdaq futures
+    gift_premium: {weight: 0.25, bullish: 0.4,  bearish: -0.4, max_age_h: 14}   # GIFT Nifty vs Nifty close
+    india_vix:    {weight: 0.15, bullish: -5,   bearish: 8,    max_age_h: 30}   # India VIX change
+    usd_inr:      {weight: 0.10, bullish: -0.2, bearish: 0.3,  max_age_h: 30}   # USD/INR change (INR firmer = down)
+    brent:        {weight: 0.10, bullish: -1.5, bearish: 2,    max_age_h: 30}   # Brent change
+    fii_flow:     {weight: 0.15, bullish: 1000, bearish: -1500, max_age_h: 100} # previous day FII net, Rs crore
+  bullish_at: 0.3
+  bearish_at: -0.3
+  risk_off_vix_pct: 10                     # Risk-off overrides: India VIX up > 10%,
+  risk_off_spx_pct: -1.5                   # S&P futures down > 1.5%, or flag_geo_risk
+  geo_lookback_h: 18
+  geo_max_clusters: 40
+  macro_rerun_min_s: 600

@@ -77,6 +77,37 @@ services:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped
 
+  # nlp-service (HLD §4): sentence embeddings (bge-small, ONNX on the CPU); FinBERT joins it later.
+  # The model (~130 MB) is downloaded on first start into the models volume.
+  nlp:
+    build: .
+    command: ["uvicorn", "app.nlp.server:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    environment:
+      TP_MODEL_CACHE: /models
+      TP_LOG_LEVEL: ${TP_LOG_LEVEL:-INFO}
+    volumes: [models:/models]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8001/healthz'))['ok']"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    restart: unless-stopped
+
+  # pipeline-worker (HLD §4): gatekeeper now; intelligence, strategy and vetoes in later milestones.
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    env_file: [.env]
+    environment: *app_env
+    volumes: ["./config:/app/config:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      nlp: {condition: service_started}   # the worker waits for it by itself (news queues meanwhile)
+    restart: unless-stopped
+
   api:
     build: .
     command: ["uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
@@ -104,3 +135,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  models:

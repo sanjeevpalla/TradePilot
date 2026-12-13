@@ -23,23 +23,28 @@ async def list_news(
     rows = await ingest.list_news(
         session, source=source, source_type=source_type, symbol=symbol, q=q, before_id=before_id, limit=limit
     )
-    items = [
-        NewsOut(
-            id=r.id,
-            source=r.source,
-            source_type=r.source_type,
-            publisher=r.publisher,
-            source_category=r.source_category,
-            headline=r.headline,
-            body=r.body,
-            url=r.url,
-            symbol=r.symbol,
-            published_at=r.published_at,
-            fetched_at=r.fetched_at,
-            available_at=r.available_at,
-            ts_quality=r.ts_quality,
-            source_lag_s=(r.fetched_at - r.published_at).total_seconds(),
-        )
-        for r in rows
-    ]
+    items = [news_out(r) for r in rows]
     return NewsPage(items=items, next_before_id=rows[-1].id if len(rows) == limit else None)
+
+
+def news_out(r) -> NewsOut:
+    link = r.link or {}
+    return NewsOut(
+        id=r.id,
+        source=r.source,
+        source_type=r.source_type,
+        publisher=r.publisher,
+        source_category=r.source_category,
+        headline=r.headline,
+        body=r.body,
+        url=r.url,
+        symbol=r.symbol,
+        published_at=r.published_at,
+        fetched_at=r.fetched_at,
+        available_at=r.available_at,
+        ts_quality=r.ts_quality,
+        source_lag_s=(r.fetched_at - r.published_at).total_seconds(),
+        cluster_id=r.cluster_id,
+        dedup_kind=r.dedup_kind,
+        linked_symbols=list(link.get("symbols") or []),
+    )
