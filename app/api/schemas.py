@@ -662,3 +662,43 @@ class ReplayOut(BaseModel):
     cards: int
     summary: dict | None
     error: str | None
+
+
+# -- Milestone 9: learning loop (HLD §10.3) ------------------------------------------------------------------
+
+
+class CauseOut(BaseModel):
+    key: str
+    meaning: str
+    feeds: str
+
+
+class ReviewOut(BaseModel):
+    card: TradeCardOut
+    kind: Literal["loss", "win"]
+    outcome: str
+    theoretical_r: float
+    facts: dict
+    suggested: str
+    llm_cause: str | None
+    llm_reason: str | None
+    llm_status: str
+    cause: str | None
+    notes: str | None
+    created_at: datetime
+    reviewed_at: datetime | None
+    causes: list[CauseOut]  # the choices for this kind
+
+
+class ReviewUpdate(BaseModel):
+    cause: str
+    notes: str | None = Field(None, max_length=2000)
+
+
+class ReviewSummary(BaseModel):
+    start: date
+    end: date
+    pending: int
+    loss: dict[str, int]  # confirmed cause -> cards
+    win: dict[str, int]
+    causes: dict[str, list[CauseOut]]  # kind -> taxonomy

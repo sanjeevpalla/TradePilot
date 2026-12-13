@@ -54,7 +54,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 6 | Strategy, vetoes, cards | `efd2ff5` | `app/strategy`: Score 0.6·S + 0.4·T (late halves S), selector (minimums, grade C dropped, stopped-out and already-carded stocks skipped, N per side), battle plan (pullback / breakout, SL, TP1/TP2 (since replaced by the target ladder, see below), 45-min validity, 15:15 exit), sizer (risk %, MIS margin, 1% of 5-min traded value), conviction (§9.2, grade cap), 11 vetoes with overrides for 4/9/10 only; pipeline run on candle close and new stock news under a Redis lock; `pipeline_run`, `candidate` (every ticker, all veto results, reaction, regime), `trade_card` (migration 0009); Cards tab; LangGraph replaced by plain steps (linear graph, `pipeline_run` as checkpoint) |
 | 7 | Delivery | `0d64ae9` | `app/delivery`: pure tracker (`track`), lifecycle service and counterfactuals, `explain_card` prompt v1 (grounded, 8 s), Telegram notifier with once-only keys and alert transitions, Kite `/trades` read-only and the fill matcher, delivery loop in the worker; migration 0010 (`card_event`, `journal`, `broker_trade`, card and candidate outcome columns); `/ws/cards`, journal endpoints, delivery in `/health`; Journal tab, card chart with levels, live updates |
 | 8 | Replay and metrics | `8a7b00f` | `app/replay`: whole-day replays point in time (5-min closes + news assessment times), kept apart by `replay_id`, tracked and priced, queued via `POST /replays` and run after the close; `app/metrics`: Zerodha costs + 0.05% slippage in R, performance, months, go-live gates, baselines and scorers on shadow plans priced both ways, breakdowns, veto value, kill switch (`strategy_state`, pause on rolling expectancy / drawdown / 5 SL, resume with a note); migration 0011; Metrics tab |
-| 8b | Target ladder | (this commit) | RRR changed to 1:2 at TP1: targets every 0.5R from 2R (`strategy.plan.tp1_r`, `tp_step_r`, `max_targets` 6), as many as fit up to the first chart level past TP1; veto 11 rejects a plan with a level before TP1; equal parts booked at each target, SL to entry after TP1 and to the previous target after each later one (statuses tp1..tp9, target, trail_stop); costs count one exit order per target booked; migration 0012 (`trade_card.targets`, `targets_basis`, `targets_hit`, old cards backfilled) |
+| 8b | Target ladder | `d900898` | RRR changed to 1:2 at TP1: targets every 0.5R from 2R (`strategy.plan.tp1_r`, `tp_step_r`, `max_targets` 6), as many as fit up to the first chart level past TP1; veto 11 rejects a plan with a level before TP1; equal parts booked at each target, SL to entry after TP1 and to the previous target after each later one (statuses tp1..tp9, target, trail_stop); costs count one exit order per target booked; migration 0012 (`trade_card.targets`, `targets_basis`, `targets_hit`, old cards backfilled) |
+| 9a | Card reviews | (this commit) | `app/learning`: review facts of each closed, entered card (best / worst move in R, news → card → entry minutes, Nifty during the trade, reaction state, journal fill and slippage), rule-based first guess of the cause, `draft_card_review` (Claude Opus 5.5, high effort, 60 s, grounded reason) for losing cards, light review for winners; background loop in the pipeline-worker; `card_review` (migration 0013); `/reviews` endpoints; Reviews tab |
 
 ---
 
@@ -267,7 +268,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | event_reaction | ⬜ | |
 | market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade` |
 | llm_call, baseline_result, evidence_calibration, alpha_decay_result | ⬜ | |
-| strategy_state, card_review, model_version, challenger_run | ⬜ | |
+| strategy_state, card_review, model_version, challenger_run | 🟡 | strategy_state (M8) and card_review (M9a) built; model_version and challenger_run with M9b |
 | config_version | ✅ | Written at ingestor startup |
 
 ### 6.2 Redis (§8.3)
@@ -306,7 +307,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 ### 7.2 LLM interface (§9.2)
 
-🔑 `app/llm/client.py`: one client (Anthropic SDK), structured JSON output validated with pydantic, per-task model / effort / timeout from `llm.tasks`, every call stored in `llm_call` and an `ok` answer reused for the same task + model + prompt version + input hash; `replay_only` answers only from the store. Grounding check in `app/llm/grounding.py`. Task built: `extract_event` (Claude Haiku 5.5, prompt v1). Not built: `link_entity`, `merge_facts`, `explain_card`, `flag_geo_risk`, `draft_card_review`, `suggest_aliases`, `extract_commentary`. OpenAI adapter not built. Training cutoffs for `pre_cutoff` are empty in config until filled from the model cards.
+🔑 `app/llm/client.py`: one client (Anthropic SDK), structured JSON output validated with pydantic, per-task model / effort / timeout from `llm.tasks`, every call stored in `llm_call` and an `ok` answer reused for the same task + model + prompt version + input hash; `replay_only` answers only from the store. Grounding check in `app/llm/grounding.py`. Task built: `extract_event` (Claude Haiku 5.5, prompt v1). Not built: `link_entity`, `merge_facts`, `explain_card`, `flag_geo_risk`, `suggest_aliases`, `extract_commentary`. OpenAI adapter not built. Training cutoffs for `pre_cutoff` are empty in config until filled from the model cards.
 
 ### 7.3 Dashboard (§5.6)
 
@@ -328,7 +329,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | §10.0 Latency budget and stage timestamps | 🟡 `published_at` / `fetched_at` and source lag recorded and shown; later stages ⬜ |
 | §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
 | §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; labelled eval set and `backfill_assumed` split ⬜ |
-| §10.3 Learning loop | ⬜ Build-phase item "start the labelled evaluation set and the filing-category map" not started |
+| §10.3 Learning loop | 🟡 Card reviews built (M9a); champion and challenger next. Build-phase item "start the labelled evaluation set and the filing-category map" not started |
 | Observability (Prometheus, Grafana, Langfuse) | ⬜ JSON logs only |
 | Correctness: indicators within ±0.5% of TradingView | ⬜ (no indicators yet) |
 
@@ -433,6 +434,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. Next: learning loop (M9: card reviews, challengers, config proposals, walk-forward fitting, eval set).
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a. Next: champion and challenger (M9b: config proposals tested on paired replays, approval and rollback, walk-forward re-fit), then the evaluation set.
 5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

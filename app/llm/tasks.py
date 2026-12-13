@@ -217,3 +217,44 @@ async def explain_card(llm: LlmClient, facts: dict) -> tuple[LlmResult, str | No
     if not why or not grounded(why, lines):
         return res, None, why or None
     return res, why, None
+
+
+# -- draft_card_review (HLD §10.3) ---------------------------------------------------------------------------
+
+REVIEW_CAUSES = [
+    "sentiment_wrong", "priced_in", "too_slow", "technical_failure",
+    "macro_shock", "execution", "normal_variance",
+]  # fmt: skip
+
+
+class ReviewDraft(BaseModel):
+    cause: str  # one of REVIEW_CAUSES (enforced by the schema's enum)
+    reason: str
+
+
+REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {"cause": {"type": "string", "enum": REVIEW_CAUSES}, "reason": {"type": "string"}},
+    "required": ["cause", "reason"],
+    "additionalProperties": False,
+}
+
+
+async def draft_card_review(
+    llm: LlmClient, facts: dict, suggestion: str
+) -> tuple[LlmResult, str | None, str | None, bool]:
+    """(result, cause, reason, grounded). The cause is kept even when the reason uses a number that is not
+    in the facts; such a reason is returned with grounded=False so it is shown as unchecked."""
+    payload = facts | {"rule_suggestion": suggestion}
+    lines = [f"{k}: {v}" for k, v in payload.items() if v not in (None, "", [])]
+    res = await llm.run(
+        "draft_card_review",
+        payload,
+        "<review>\n" + "\n".join(lines) + "\n</review>",
+        REVIEW_SCHEMA,
+        ReviewDraft,
+    )
+    if not res.ok or res.output is None:
+        return res, None, None, False
+    reason = " ".join(str(res.output["reason"]).split()) or None
+    return res, str(res.output["cause"]), reason, reason is None or grounded(reason, lines)

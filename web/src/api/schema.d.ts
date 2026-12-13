@@ -657,6 +657,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reviews */
+        get: operations["list_reviews_api_v1_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Confirm Review */
+        put: operations["confirm_review_api_v1_reviews__card_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Summary */
+        get: operations["review_summary_api_v1_reviews_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -931,6 +982,15 @@ export interface components {
             trading_day: string;
             /** Cards */
             cards: components["schemas"]["TradeCardOut"][];
+        };
+        /** CauseOut */
+        CauseOut: {
+            /** Key */
+            key: string;
+            /** Meaning */
+            meaning: string;
+            /** Feeds */
+            feeds: string;
         };
         /** Coverage */
         Coverage: {
@@ -1773,6 +1833,78 @@ export interface components {
              * @description What was reviewed and why cards resume
              */
             note: string;
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            card: components["schemas"]["TradeCardOut"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "loss" | "win";
+            /** Outcome */
+            outcome: string;
+            /** Theoretical R */
+            theoretical_r: number;
+            /** Facts */
+            facts: {
+                [key: string]: unknown;
+            };
+            /** Suggested */
+            suggested: string;
+            /** Llm Cause */
+            llm_cause: string | null;
+            /** Llm Reason */
+            llm_reason: string | null;
+            /** Llm Status */
+            llm_status: string;
+            /** Cause */
+            cause: string | null;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Causes */
+            causes: components["schemas"]["CauseOut"][];
+        };
+        /** ReviewSummary */
+        ReviewSummary: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Pending */
+            pending: number;
+            /** Loss */
+            loss: {
+                [key: string]: number;
+            };
+            /** Win */
+            win: {
+                [key: string]: number;
+            };
+            /** Causes */
+            causes: {
+                [key: string]: components["schemas"]["CauseOut"][];
+            };
+        };
+        /** ReviewUpdate */
+        ReviewUpdate: {
+            /** Cause */
+            cause: string;
+            /** Notes */
+            notes?: string | null;
         };
         /** SentimentContribution */
         SentimentContribution: {
@@ -3236,6 +3368,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReplayOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reviews_api_v1_reviews_get: {
+        parameters: {
+            query?: {
+                status?: string;
+                start?: string | null;
+                end?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_review_api_v1_reviews__card_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_summary_api_v1_reviews_summary_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSummary"];
                 };
             };
             /** @description Validation Error */

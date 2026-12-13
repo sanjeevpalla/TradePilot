@@ -589,6 +589,29 @@ class VetoConfig(_Strict):
         return v
 
 
+class ReviewConfig(_Strict):
+    """Card reviews (HLD §10.3): thresholds of the rule-based first guess, and the LLM draft budget."""
+
+    enabled: bool = True
+    poll_s: int = 60
+    timeout_s: float = (
+        60.0  # draft_card_review budget; the trader classifies without a draft when it runs out
+    )
+    batch: int = 5  # reviews drafted per pass
+    macro_move_pct: float = 0.5  # Nifty against the trade by this much during it: macro shock
+    execution_gap_r: float = 0.5  # entry slippage, or trader R below the plan's R, by this much: execution
+    too_slow_min: float = 30.0  # news to entry slower than this ...
+    too_slow_move_atr: float = 1.0  # ... with the stock already this far along: too slow
+    never_worked_r: float = 0.25  # best move under this: the news was read wrong
+    worked_then_failed_r: float = 1.0  # best move at least this, then the stop: technical failure
+
+
+class LearningConfig(_Strict):
+    """Learning loop (HLD §10.3): scheduled, out-of-sample, approved by the trader."""
+
+    reviews: ReviewConfig = Field(default_factory=ReviewConfig)
+
+
 class AppConfig(_Strict):
     timezone: str
     session: SessionConfig
@@ -618,6 +641,7 @@ class AppConfig(_Strict):
     delivery: DeliveryConfig = Field(default_factory=DeliveryConfig)
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
     replay: ReplayConfig = Field(default_factory=ReplayConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

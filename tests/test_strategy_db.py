@@ -17,6 +17,7 @@ from app.db.models import (
     Candidate,
     Candle,
     CardEvent,
+    CardReview,
     EventCluster,
     EventClusterVersion,
     Journal,
@@ -25,10 +26,13 @@ from app.db.models import (
     Replay,
     TradeCard,
 )
+from app.db.repos import learning as learning_repo
 from app.delivery.deliver import Notifier, deliver_new_cards
 from app.delivery.journal import sync_journal
 from app.delivery.tracking import price_candidates, track_cards
 from app.ingest.calendar import TradingCalendar
+from app.learning.reviews import WIN_CAUSES
+from app.learning.service import draft_reviews
 from app.strategy.pipeline import run_pipeline
 from tests.conftest import ROOT
 from tests.test_gatekeeper_db import sessions  # noqa: F401 (fixture)
@@ -224,3 +228,15 @@ async def _delivery(sm, cfg, t):
     async with sm() as s:
         cand = await s.get(Candidate, c.candidate_id)
         assert cand.theoretical_outcome == "target" and cand.tracked_at is not None
+    # card review (M9): the closed winner gets the light review, once, without the LLM
+    assert await draft_reviews(sm, cfg, None) == 1
+    assert await draft_reviews(sm, cfg, None) == 0
+    async with sm.begin() as s:
+        rv = await s.get(CardReview, c.id)
+        assert rv.kind == "win" and rv.suggested in WIN_CAUSES and rv.llm_status == "skipped"
+        assert rv.facts["symbol"] == SYM and rv.facts["targets_hit"] == f"{len(tps)} of {len(tps)}"
+        assert rv.reviewed_at is None
+        await learning_repo.confirm(s, c.id, "as_stated", "clean breakout", start)
+    async with sm() as s:
+        assert (await s.get(CardReview, c.id)).cause == "as_stated"
+        assert ("win", "as_stated", 1) in await learning_repo.cause_counts(s, DAY, DAY)

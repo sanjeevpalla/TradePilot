@@ -162,6 +162,16 @@ kill switch pauses new cards after a closed card when the last 20 average below 
 `POST|GET /replays`, `GET /replays/{id}`, `POST /replays/{id}/cancel`; `replay_id` on `/cards`,
 `/candidates`, `/pipeline/runs`.
 
+
+**Milestone 9a — Card reviews (HLD §10.3).** Every card that was entered and has closed gets a review in the
+pipeline-worker (`learning.reviews`). The facts are built from stored data only: the trade's best and worst
+move in R, minutes from news to card to entry, the Nifty move during the trade, the reaction state at the
+decision, and the trader's fill from the journal. A rule-based first guess picks the cause (execution, macro
+shock, priced in, too slow, sentiment wrong, technical failure, normal variance); for a losing card
+`draft_card_review` (Claude Opus 5.5) drafts the cause and a short reason, which must use only numbers from the
+facts. Winning cards get the light review (as stated, market drift, other reason) without the LLM. Nothing
+changes automatically: the trader confirms or corrects the cause on the Reviews tab. API:
+`GET /reviews?status=pending|done|all`, `PUT /reviews/{card_id}`, `GET /reviews/summary`.
 ## Run
 
 ```bash

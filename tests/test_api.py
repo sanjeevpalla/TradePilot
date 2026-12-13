@@ -193,6 +193,16 @@ async def test_login_and_read_endpoints(client):
     reg = (await client.get("/api/v1/regime", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert reg["label"] == "unknown" and reg["event_day"] is False
     assert (await client.get("/api/v1/events/999999999/reaction")).status_code == 404
+    # card reviews (M9)
+    assert isinstance(
+        (await client.get("/api/v1/reviews", params={"status": "all", "limit": 5})).json(), list
+    )
+    assert (await client.get("/api/v1/reviews", params={"status": "nope"})).status_code == 422
+    summ = (
+        await client.get("/api/v1/reviews/summary", params={"start": "2001-01-01", "end": "2001-01-31"})
+    ).json()
+    assert summ["pending"] == 0 and "normal_variance" in [c["key"] for c in summ["causes"]["loss"]]
+    assert (await client.put("/api/v1/reviews/999999999", json={"cause": "as_stated"})).status_code == 404
     old = await client.get("/api/v1/market/technicals/INFY", params={"as_of": "2001-01-01T05:00:00Z"})
     assert old.status_code == 404
 

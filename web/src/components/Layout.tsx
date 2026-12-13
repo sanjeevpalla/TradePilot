@@ -10,6 +10,7 @@ import { StatusChip } from "./StatusChip";
 const TABS = [
   { path: "/cards", label: "Cards" },
   { path: "/journal", label: "Journal" },
+  { path: "/reviews", label: "Reviews" },
   { path: "/metrics", label: "Metrics" },
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },

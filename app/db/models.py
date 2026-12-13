@@ -693,3 +693,34 @@ class StrategyState(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     rolling: Mapped[dict | None] = mapped_column(JSONB)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+# -- Milestone 9: learning loop (HLD §10.3) ------------------------------------------------------------------
+
+REVIEW_KINDS = ("loss", "win")
+
+
+class CardReview(Base):
+    """Root cause of a closed card: rule guess and LLM draft, then the trader's confirmed cause."""
+
+    __tablename__ = "card_review"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {REVIEW_KINDS}", name="ck_card_review_kind"),
+        Index("ix_card_review_pending", "reviewed_at"),
+    )
+
+    card_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("trade_card.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(4))
+    outcome: Mapped[str] = mapped_column(String(12))
+    theoretical_r: Mapped[float] = mapped_column(Float)
+    facts: Mapped[dict] = mapped_column(JSONB)
+    suggested: Mapped[str] = mapped_column(String(20))  # rule-based first guess
+    llm_cause: Mapped[str | None] = mapped_column(String(20))
+    llm_reason: Mapped[str | None] = mapped_column(Text)
+    llm_status: Mapped[str] = mapped_column(String(12))  # ok / unchecked / failed / off / skipped
+    cause: Mapped[str | None] = mapped_column(String(20))  # confirmed by the trader
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
