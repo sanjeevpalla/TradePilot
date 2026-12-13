@@ -31,6 +31,7 @@ from app.quant.service import technicals_as_of
 from app.reaction.service import reaction_as_of
 from app.research.service import sentiment_as_of
 from app.strategy.engine import DayState, Decision, TickerInput, decide, why_template
+from app.strategy.plan import battle_plan
 from app.strategy.vetoes import MarketState
 
 log = logging.getLogger("app.strategy")
@@ -74,9 +75,9 @@ async def market_state(session: AsyncSession, cfg: AppConfig, t: datetime, bias_
     return MarketState(t, bias_label, day.stops, day.loss_r, adx, rng)
 
 
-async def day_state(session: AsyncSession, day, t: datetime) -> DayState:
+async def day_state(session: AsyncSession, day, t: datetime, replay_id: int | None = None) -> DayState:
     st = DayState()
-    for c in await repo.cards_as_of(session, day, t):
+    for c in await repo.cards_as_of(session, day, t, replay_id):
         st.cards[c.direction] = st.cards.get(c.direction, 0) + 1
         st.carded.add(c.symbol)
         if c.status in repo.CLOSED_LOSS and c.status_at is not None and c.status_at <= t:
@@ -149,22 +150,29 @@ async def run_pipeline(
     *,
     scope: set[str] | None = None,
     redis: Redis | None = None,
+    replay_id: int | None = None,
+    paused: str | None = None,
 ) -> PipelineRun:
+    """``replay_id``: the run belongs to a replay (its rows are kept apart from live ones). ``paused``: the
+    kill switch is on; candidates are still evaluated and priced, but none becomes a card."""
     tz = ZoneInfo(cfg.timezone)
     today = t.astimezone(tz).date()
     t0 = _time.monotonic()
     async with sessions.begin() as s:
         run = await repo.add_run(s, ts=t, trading_day=today, trigger=trigger, config_version=config_version,
-                                 scope=sorted(scope) if scope else None, status="running")  # fmt: skip
+                                 scope=sorted(scope) if scope else None, status="running",
+                                 replay_id=replay_id)  # fmt: skip
     run_id = run.id
     try:
         async with sessions() as s:
             bias = await intel_repo.bias_as_of(s, today, t)
             regime = await regime_as_of(s, cfg, t)
-            day = await day_state(s, today, t)
+            day = await day_state(s, today, t, replay_id)
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
+            m.paused = paused
             inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
         decisions = decide(inputs, m, day, cfg.strategy, cfg.vetoes, tz)
+        ticks = {x.symbol: x.tick for x in inputs}
         market = {
             "bias_id": bias.id if bias else None,
             "bias_score": bias.score if bias else None,
@@ -177,21 +185,24 @@ async def run_pipeline(
         cards = []
         async with sessions.begin() as s:
             for d in decisions:
-                cand = await repo.add_candidate(s, **_candidate_row(d, run_id, t, today, regime.label))
+                row = _candidate_row(d, run_id, t, today, regime.label)
+                row |= {"replay_id": replay_id, "shadow": shadow(d, cfg, t, tz, ticks.get(d.symbol, 0.05))}
+                cand = await repo.add_candidate(s, **row)
                 if d.selected:
-                    cards.append(
-                        await repo.add_card(s, **_card_row(d, cand.id, t, today, bias, regime.label))
-                    )
+                    card = _card_row(d, cand.id, t, today, bias, regime.label) | {"replay_id": replay_id}
+                    if replay_id is not None:
+                        card["sent_at"] = t  # replays deliver nothing
+                    cards.append(await repo.add_card(s, **card))
             await repo.finish_run(
                 s, run_id, status="done", bias_label=bias.label if bias else None, regime=regime.label,
                 event_day=regime.event_day, market=market, candidates=len(decisions), cards=len(cards),
                 duration_ms=int((_time.monotonic() - t0) * 1000),
             )  # fmt: skip
-        if redis is not None:
+        if redis is not None and replay_id is None:
             for c in cards:
                 with contextlib.suppress(Exception):
                     await redis.xadd(CARDS_STREAM, {"card_id": c.id, "symbol": c.symbol}, maxlen=10_000)
-        for c in cards:
+        for c in cards if replay_id is None else []:
             log.info("trade card", extra={"card_id": c.id, "symbol": c.symbol, "direction": c.direction,
                                           "conviction": c.conviction, "alert": True})  # fmt: skip
     except Exception as e:
@@ -201,6 +212,18 @@ async def run_pipeline(
         raise
     async with sessions() as s:
         return await s.get(PipelineRun, run_id)  # type: ignore[return-value]
+
+
+def shadow(d: Decision, cfg: AppConfig, t: datetime, tz, tick: float) -> dict | None:
+    """Battle plans in both directions for every candidate with technicals, so baselines and alternative
+    scorers (HLD §10.2) can be priced on the same SL/TP logic, whatever the champion chose."""
+    if d.tech is None or d.price is None:
+        return None
+    plans = {str(k): _json(battle_plan(d.tech, k, d.price, t, cfg.strategy.plan, tz, tick)) for k in (1, -1)}
+    if not any(plans.values()):
+        return None
+    rvol = d.tech.rvol
+    return {"plans": plans, "rvol": None if rvol is None or rvol != rvol else rvol, "outcomes": {}}
 
 
 def _candidate_row(d: Decision, run_id: int, t: datetime, day, regime: str) -> dict:

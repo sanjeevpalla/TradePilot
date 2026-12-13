@@ -15,6 +15,11 @@ from app.db.models import Candidate, Candle, CorporateEvent, Instrument, Pipelin
 CLOSED_LOSS = ("sl",)
 
 
+def same_replay(col, replay_id: int | None):
+    """Live rows have no replay id; a replay reads only its own rows."""
+    return col.is_(None) if replay_id is None else col == replay_id
+
+
 async def add_run(session: AsyncSession, **values: Any) -> PipelineRun:
     row = PipelineRun(**values)
     session.add(row)
@@ -40,11 +45,17 @@ async def add_card(session: AsyncSession, **values: Any) -> TradeCard:
     return row
 
 
-async def cards_as_of(session: AsyncSession, day: date, t: datetime) -> list[TradeCard]:
-    """The day's cards approved by ``t``."""
+async def cards_as_of(
+    session: AsyncSession, day: date, t: datetime, replay_id: int | None = None
+) -> list[TradeCard]:
+    """The day's cards approved by ``t`` (live, or of one replay)."""
     stmt = (
         select(TradeCard)
-        .where(TradeCard.trading_day == day, TradeCard.approved_at <= ensure_utc(t))
+        .where(
+            TradeCard.trading_day == day,
+            TradeCard.approved_at <= ensure_utc(t),
+            same_replay(TradeCard.replay_id, replay_id),
+        )
         .order_by(TradeCard.approved_at)
     )
     return list((await session.scalars(stmt)).all())
@@ -96,9 +107,14 @@ async def avg_5m_value(
     return {r[0]: float(r[1]) for r in (await session.execute(stmt)).all() if r[1]}
 
 
-async def runs(session: AsyncSession, day: date, limit: int = 200) -> list[PipelineRun]:
+async def runs(
+    session: AsyncSession, day: date, limit: int = 200, replay_id: int | None = None
+) -> list[PipelineRun]:
     stmt = (
-        select(PipelineRun).where(PipelineRun.trading_day == day).order_by(PipelineRun.ts.desc()).limit(limit)
+        select(PipelineRun)
+        .where(PipelineRun.trading_day == day, same_replay(PipelineRun.replay_id, replay_id))
+        .order_by(PipelineRun.ts.desc())
+        .limit(limit)
     )
     return list((await session.scalars(stmt)).all())
 
@@ -110,8 +126,9 @@ async def candidates(
     status: str | None = None,
     symbol: str | None = None,
     limit: int = 500,
+    replay_id: int | None = None,
 ) -> list[Candidate]:
-    stmt = select(Candidate).where(Candidate.trading_day == day)
+    stmt = select(Candidate).where(Candidate.trading_day == day, same_replay(Candidate.replay_id, replay_id))
     if status:
         stmt = stmt.where(Candidate.status == status)
     if symbol:

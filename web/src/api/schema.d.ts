@@ -485,10 +485,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metrics/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Performance
+         * @description Expectancy, win rate, profit factor, drawdown after costs, by month, and the go-live gates.
+         */
+        get: operations["performance_api_v1_metrics_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metrics/baselines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Baselines
+         * @description Full system vs technical-only, sentiment-only, random and the alternative scorers, also by regime.
+         */
+        get: operations["baselines_api_v1_metrics_baselines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metrics/breakdowns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Breakdowns
+         * @description Cards by regime, evidence grade, reaction state, conviction, setup and market bias.
+         */
+        get: operations["breakdowns_api_v1_metrics_breakdowns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/metrics/vetoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vetoes
+         * @description Per veto: distinct setups rejected and the theoretical R after costs of what it rejected.
+         */
+        get: operations["vetoes_api_v1_metrics_vetoes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategy State */
+        get: operations["strategy_state_api_v1_strategy_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume
+         * @description Resume cards after a kill-switch pause, with a review note.
+         */
+        post: operations["resume_api_v1_strategy_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/replays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Replays */
+        get: operations["list_replays_api_v1_replays_get"];
+        put?: never;
+        /**
+         * Queue Replay
+         * @description Queue a replay of past days; the worker runs it after the close. Poll ``GET /replays/{id}``.
+         */
+        post: operations["queue_replay_api_v1_replays_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/replays/{replay_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Replay */
+        get: operations["get_replay_api_v1_replays__replay_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/replays/{replay_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Replay */
+        post: operations["cancel_replay_api_v1_replays__replay_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActualOut */
+        ActualOut: {
+            /**
+             * Taken
+             * @default 0
+             */
+            taken: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Closed
+             * @default 0
+             */
+            closed: number;
+            /** Avg R */
+            avg_r?: number | null;
+            /**
+             * Pnl
+             * @default 0
+             */
+            pnl: number;
+        };
         /** BackupStatus */
         BackupStatus: {
             /**
@@ -505,6 +702,36 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /**
+         * BaselinesReport
+         * @description Full system vs baselines and alternative scorers on the same candidates (HLD §10.2).
+         */
+        BaselinesReport: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Replay Id */
+            replay_id: number | null;
+            /** Candidates Priced */
+            candidates_priced: number;
+            /** Scorers */
+            scorers: {
+                [key: string]: components["schemas"]["PerfOut"];
+            };
+            /** By Regime */
+            by_regime: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PerfCell"];
+                };
+            };
+        };
         /** BiasToday */
         BiasToday: {
             /**
@@ -520,6 +747,27 @@ export interface components {
             latest: components["schemas"]["MarketBiasOut"] | null;
             /** Runs */
             runs: components["schemas"]["MarketBiasOut"][];
+        };
+        /** BreakdownsReport */
+        BreakdownsReport: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Replay Id */
+            replay_id: number | null;
+            /** Groups */
+            groups: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["PerfCell"];
+                };
+            };
         };
         /** BrokerLoginStart */
         BrokerLoginStart: {
@@ -929,6 +1177,17 @@ export interface components {
             /** At */
             at: string | null;
         };
+        /** GateOut */
+        GateOut: {
+            /** Name */
+            name: string;
+            /** Target */
+            target: string;
+            /** Value */
+            value: string;
+            /** Passed */
+            passed: boolean;
+        };
         /** GatekeeperStatus */
         GatekeeperStatus: {
             /**
@@ -1187,6 +1446,112 @@ export interface components {
             /** Next Before Id */
             next_before_id: number | null;
         };
+        /** PerfCell */
+        PerfCell: {
+            /** Trades */
+            trades: number;
+            /** Wins */
+            wins: number;
+            /** Losses */
+            losses: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Avg Win */
+            avg_win: number | null;
+            /** Avg Loss */
+            avg_loss: number | null;
+            /** Expectancy */
+            expectancy: number | null;
+            /** Gross Expectancy */
+            gross_expectancy: number | null;
+            /** Profit Factor */
+            profit_factor: number | null;
+            /** Total R */
+            total_r: number;
+            /** Max Drawdown */
+            max_drawdown: number;
+            /** Max Consecutive Losses */
+            max_consecutive_losses: number;
+            /**
+             * Equity
+             * @default []
+             */
+            equity: [
+                string,
+                number
+            ][];
+            /** Enough */
+            enough: boolean;
+        };
+        /**
+         * PerfOut
+         * @description Results in R after costs (Spec v2 §14.1); a trade is a card whose entry came.
+         */
+        PerfOut: {
+            /** Trades */
+            trades: number;
+            /** Wins */
+            wins: number;
+            /** Losses */
+            losses: number;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Avg Win */
+            avg_win: number | null;
+            /** Avg Loss */
+            avg_loss: number | null;
+            /** Expectancy */
+            expectancy: number | null;
+            /** Gross Expectancy */
+            gross_expectancy: number | null;
+            /** Profit Factor */
+            profit_factor: number | null;
+            /** Total R */
+            total_r: number;
+            /** Max Drawdown */
+            max_drawdown: number;
+            /** Max Consecutive Losses */
+            max_consecutive_losses: number;
+            /**
+             * Equity
+             * @default []
+             */
+            equity: [
+                string,
+                number
+            ][];
+        };
+        /** PerformanceReport */
+        PerformanceReport: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Replay Id */
+            replay_id: number | null;
+            /** Cards */
+            cards: number;
+            /** Entered */
+            entered: number;
+            /** Expired */
+            expired: number;
+            /** Open */
+            open: number;
+            performance: components["schemas"]["PerfOut"];
+            /** Months */
+            months: {
+                [key: string]: components["schemas"]["PerfOut"];
+            };
+            /** Gates */
+            gates: components["schemas"]["GateOut"][];
+            actual: components["schemas"]["ActualOut"] | null;
+        };
         /** PipelineRunOut */
         PipelineRunOut: {
             /** Id */
@@ -1318,6 +1683,65 @@ export interface components {
             /** Notes */
             notes: string[];
         };
+        /** ReplayIn */
+        ReplayIn: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** End */
+            end?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** ReplayOut */
+        ReplayOut: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Start Day
+             * Format: date
+             */
+            start_day: string;
+            /**
+             * End Day
+             * Format: date
+             */
+            end_day: string;
+            /** Config Version */
+            config_version: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Days Done */
+            days_done: number;
+            /** Days Total */
+            days_total: number;
+            /** Runs */
+            runs: number;
+            /** Cards */
+            cards: number;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error: string | null;
+        };
         /** ResearcherStatus */
         ResearcherStatus: {
             /**
@@ -1341,6 +1765,14 @@ export interface components {
             };
             /** Llm Mode */
             llm_mode: string;
+        };
+        /** ResumeIn */
+        ResumeIn: {
+            /**
+             * Note
+             * @description What was reviewed and why cards resume
+             */
+            note: string;
         };
         /** SentimentContribution */
         SentimentContribution: {
@@ -1405,6 +1837,23 @@ export interface components {
             items_today: number;
             /** Last Fetched At */
             last_fetched_at: string | null;
+        };
+        /** StrategyStateOut */
+        StrategyStateOut: {
+            /** Paused */
+            paused: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Since */
+            since: string | null;
+            /** Note */
+            note: string | null;
+            /** Rolling */
+            rolling: {
+                [key: string]: unknown;
+            };
+            /** Enabled */
+            enabled: boolean;
         };
         /** StrategyStatus */
         StrategyStatus: {
@@ -1617,6 +2066,23 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VetoValueOut */
+        VetoValueOut: {
+            /** N */
+            n: number;
+            /** Name */
+            name: string;
+            /** Rejections */
+            rejections: number;
+            /** Entered */
+            entered: number;
+            /** Total R */
+            total_r: number;
+            /** Avg R */
+            avg_r: number | null;
+            /** Review */
+            review: boolean;
         };
     };
     responses: never;
@@ -2142,6 +2608,8 @@ export interface operations {
             query?: {
                 /** @description Default: today (IST) */
                 day?: string | null;
+                /** @description A replay's cards instead of live ones */
+                replay_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -2239,6 +2707,7 @@ export interface operations {
                 status?: string | null;
                 symbol?: string | null;
                 limit?: number;
+                replay_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -2271,6 +2740,7 @@ export interface operations {
             query?: {
                 /** @description Default: today (IST) */
                 day?: string | null;
+                replay_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -2454,6 +2924,318 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrokerTradeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    performance_api_v1_metrics_performance_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+                /** @description A replay's results instead of live (paper) ones */
+                replay_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerformanceReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    baselines_api_v1_metrics_baselines_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+                /** @description A replay's results instead of live (paper) ones */
+                replay_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BaselinesReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    breakdowns_api_v1_metrics_breakdowns_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+                /** @description A replay's results instead of live (paper) ones */
+                replay_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BreakdownsReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vetoes_api_v1_metrics_vetoes_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+                /** @description A replay's results instead of live (paper) ones */
+                replay_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VetoValueOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_state_api_v1_strategy_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyStateOut"];
+                };
+            };
+        };
+    };
+    resume_api_v1_strategy_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyStateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_replays_api_v1_replays_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOut"][];
+                };
+            };
+        };
+    };
+    queue_replay_api_v1_replays_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_replay_api_v1_replays__replay_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                replay_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_replay_api_v1_replays__replay_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                replay_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOut"];
                 };
             };
             /** @description Validation Error */

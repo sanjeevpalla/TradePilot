@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 export interface CardEvent {
-  type: "new" | "status" | "ping";
+  type: "new" | "status" | "paused" | "ping";
   card_id?: number;
   symbol?: string;
   status?: string;
@@ -36,6 +36,7 @@ export function useCardEvents(onEvent?: (e: CardEvent) => void): boolean {
         qc.invalidateQueries({ queryKey: ["journal"] });
         qc.invalidateQueries({ queryKey: ["card-journal", e.card_id] });
         qc.invalidateQueries({ queryKey: ["health"] });
+        qc.invalidateQueries({ queryKey: ["strategy-state"] });
         onEvent?.(e);
       };
       ws.onclose = () => {

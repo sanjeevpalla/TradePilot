@@ -147,6 +147,49 @@ async def test_login_and_read_endpoints(client):
     assert (await client.put("/api/v1/cards/999999999/journal", json={"taken": True})).status_code == 404
     link = await client.post("/api/v1/journal/trades/kite/nope/link", json={"card_id": None})
     assert link.status_code == 404
+    rng = {"start": "2001-01-01", "end": "2001-01-31"}
+    perf = (await client.get("/api/v1/metrics/performance", params=rng)).json()
+    assert perf["cards"] == 0 and perf["performance"]["trades"] == 0 and len(perf["gates"]) == 6
+    assert not any(g["passed"] for g in perf["gates"])
+    base = (await client.get("/api/v1/metrics/baselines", params=rng)).json()
+    assert {"System (cards)", "Technical only", "Sentiment only", "Random"} <= set(base["scorers"])
+    assert (await client.get("/api/v1/metrics/vetoes", params=rng)).json() == []
+    assert "regime" in (await client.get("/api/v1/metrics/breakdowns", params=rng)).json()["groups"]
+    bad = await client.get("/api/v1/metrics/performance", params={"start": "2001-02-01", "end": "2001-01-01"})
+    assert bad.status_code == 422
+    ks = (await client.get("/api/v1/strategy/state")).json()
+    assert set(ks) >= {"paused", "rolling", "enabled"}
+    if not ks["paused"]:
+        assert (
+            await client.post("/api/v1/strategy/resume", json={"note": "reviewed it all"})
+        ).status_code == 409
+    assert (await client.post("/api/v1/strategy/resume", json={"note": "short"})).status_code == 422
+    assert (await client.post("/api/v1/replays", json={"start": "2999-01-01"})).status_code == 422
+    q = await client.post(
+        "/api/v1/replays", json={"start": "2001-01-01", "end": "2001-01-02", "note": "api test"}
+    )
+    assert (
+        q.status_code == 202
+        and q.json()["status"] == "queued"
+        and q.headers["location"].endswith(str(q.json()["job_id"]))
+    )
+    rid = q.json()["job_id"]
+    try:
+        assert (await client.get(f"/api/v1/replays/{rid}")).json()["start_day"] == "2001-01-01"
+        assert any(r["id"] == rid for r in (await client.get("/api/v1/replays")).json())
+        assert (await client.post(f"/api/v1/replays/{rid}/cancel")).json()["status"] == "cancelled"
+        assert (await client.post(f"/api/v1/replays/{rid}/cancel")).status_code == 409
+        assert (await client.get("/api/v1/cards", params={"day": "2001-01-01", "replay_id": rid})).json()[
+            "cards"
+        ] == []
+    finally:
+        from sqlalchemy import delete
+
+        from app.db.models import Replay
+
+        async with app.state.tp.sessions.begin() as s:
+            await s.execute(delete(Replay).where(Replay.id == rid))
+    assert (await client.get("/api/v1/replays/999999999")).status_code == 404
     reg = (await client.get("/api/v1/regime", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert reg["label"] == "unknown" and reg["event_day"] is False
     assert (await client.get("/api/v1/events/999999999/reaction")).status_code == 404

@@ -1,7 +1,7 @@
 """Pipeline-worker process role: ``python -m app.worker`` (HLD §3.3, §4).
 
-Runs the gatekeeper (milestone 4), the Researcher and the Global Analyst (milestone 5), and the strategy
-pipeline (milestone 6), and delivery: card lifecycle, Telegram, journal (milestone 7).
+Runs the gatekeeper (M4), the Researcher and the Global Analyst (M5), the strategy pipeline (M6), delivery:
+card lifecycle, Telegram, journal (M7), and queued replays (M8).
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from app.gatekeeper.worker import run_gatekeeper
 from app.ingest.calendar import TradingCalendar
 from app.intel.worker import run_global_analyst
 from app.nlp.client import NlpClient
+from app.replay.worker import run_replays
 from app.research.setup import build_llm, build_researcher, llm_mode
 from app.research.worker import run_researcher
 from app.strategy.worker import run_strategy
@@ -78,6 +79,9 @@ async def main() -> None:
         asyncio.create_task(
             run_delivery(sessions, cfg, settings, llm, notifier, calendar, SystemClock(), redis, stop),
             name="delivery",
+        ),
+        asyncio.create_task(
+            run_replays(sessions, cfg, loaded.version, calendar, SystemClock(), stop), name="replays"
         ),
     ]
     try:

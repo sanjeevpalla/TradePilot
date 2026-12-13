@@ -22,6 +22,7 @@ from app.db.models import (
     Journal,
     MarketBias,
     PipelineRun,
+    Replay,
     TradeCard,
 )
 from app.delivery.deliver import Notifier, deliver_new_cards
@@ -53,6 +54,7 @@ async def _cleanup(sm, cid=None):
         cands = select(Candidate.id).where(Candidate.run_id.in_(runs))
         await s.execute(delete(TradeCard).where(TradeCard.candidate_id.in_(cands)))
         await s.execute(delete(PipelineRun).where(PipelineRun.trading_day < date(2002, 1, 1)))
+        await s.execute(delete(Replay).where(Replay.start_day < date(2002, 1, 1)))
         old = datetime(2002, 1, 1, tzinfo=UTC)
         await s.execute(delete(BrokerTrade).where(BrokerTrade.trading_day < date(2002, 1, 1)))
         await s.execute(delete(Candle).where(Candle.symbol.in_([SYM, "NIFTY"]), Candle.ts < old))
@@ -62,69 +64,75 @@ async def _cleanup(sm, cid=None):
             await s.execute(delete(EventCluster).where(EventCluster.id == cid))
 
 
+async def seed(sessions, loaded) -> int:  # noqa: F811
+    """The synthetic day: stock and Nifty candles, a bullish bias, a graded stock cluster at 10:00."""
+    pub = datetime.combine(DAY, time(10, 0), IST)
+    stock = history() + day_bars(EVENT_DAY, rising(15), [1000] * 9 + [3000] * 6)
+    nifty = history(True) + day_bars(EVENT_DAY, zigzag(15, 20000.0))
+    async with sessions.begin() as s:
+        s.add_all(rows(SYM, stock) + rows("NIFTY", nifty))
+        s.add(
+            MarketBias(
+                ts=datetime.combine(DAY, time(8, 45), IST),
+                trading_day=DAY,
+                trigger="scheduled 08:45",
+                score=0.5,
+                label="bullish",
+                risk_off=False,
+                risk_off_reasons=[],
+                inputs={},
+                missing=[],
+                geo=None,
+                geo_available=False,
+                config_version=loaded.version,
+            )
+        )
+        avail = pub + timedelta(seconds=40)
+        c = EventCluster(
+            scope="stock",
+            symbols=[SYM],
+            first_seen=pub,
+            first_available_at=avail,
+            last_item_at=pub,
+            latest_version=1,
+            has_primary=True,
+        )
+        s.add(c)
+        await s.flush()
+        cid = c.id
+        s.add(
+            EventClusterVersion(
+                cluster_id=cid,
+                version=1,
+                available_at=avail,
+                headline="TEST_STRAT wins Rs 900 crore order",
+                event_type="order_win",
+                event_type_origin="rule",
+                direction=1,
+                materiality=0.9,
+                novelty=1.0,
+                credibility_max=1.0,
+                source_tier="exchange",
+                source_count=1,
+                item_count=1,
+                item_ids=[],
+                evidence={"directions": {SYM: 1}},
+                evidence_grade="A",
+                trigger_item_id=0,
+                stage="research",
+            )
+        )
+    return cid
+
+
 async def test_pipeline_run_stores_candidates_and_a_card(sessions):  # noqa: F811
     loaded = load_config(ROOT / "config" / "tradepilot.yaml")
     cfg = loaded.config
-    pub = datetime.combine(DAY, time(10, 0), IST)
     t = datetime.combine(DAY, time(10, 30, 5), IST)
-    stock = history() + day_bars(EVENT_DAY, rising(15), [1000] * 9 + [3000] * 6)
-    nifty = history(True) + day_bars(EVENT_DAY, zigzag(15, 20000.0))
     cid = None
     await _cleanup(sessions)
     try:
-        async with sessions.begin() as s:
-            s.add_all(rows(SYM, stock) + rows("NIFTY", nifty))
-            s.add(
-                MarketBias(
-                    ts=datetime.combine(DAY, time(8, 45), IST),
-                    trading_day=DAY,
-                    trigger="scheduled 08:45",
-                    score=0.5,
-                    label="bullish",
-                    risk_off=False,
-                    risk_off_reasons=[],
-                    inputs={},
-                    missing=[],
-                    geo=None,
-                    geo_available=False,
-                    config_version=loaded.version,
-                )
-            )
-            avail = pub + timedelta(seconds=40)
-            c = EventCluster(
-                scope="stock",
-                symbols=[SYM],
-                first_seen=pub,
-                first_available_at=avail,
-                last_item_at=pub,
-                latest_version=1,
-                has_primary=True,
-            )
-            s.add(c)
-            await s.flush()
-            cid = c.id
-            s.add(
-                EventClusterVersion(
-                    cluster_id=cid,
-                    version=1,
-                    available_at=avail,
-                    headline="TEST_STRAT wins Rs 900 crore order",
-                    event_type="order_win",
-                    event_type_origin="rule",
-                    direction=1,
-                    materiality=0.9,
-                    novelty=1.0,
-                    credibility_max=1.0,
-                    source_tier="exchange",
-                    source_count=1,
-                    item_count=1,
-                    item_ids=[],
-                    evidence={"directions": {SYM: 1}},
-                    evidence_grade="A",
-                    trigger_item_id=0,
-                    stage="research",
-                )
-            )
+        cid = await seed(sessions, loaded)
         cal = TradingCalendar()
         cal.load([])
         run = await run_pipeline(sessions, cfg, loaded.version, cal, t, "replay")

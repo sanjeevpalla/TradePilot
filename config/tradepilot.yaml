@@ -651,6 +651,39 @@ delivery:
   no_trade_day_at: "09:20"
   kite_login_check_at: "09:00"
 
+# Metrics, costs, gates and kill switch (Spec v2 §14, HLD §10.2).
+metrics:
+  costs:                     # Zerodha intraday equity; check against your broker's current charge sheet
+    brokerage_pct: 0.03      # per executed order, capped at Rs 20
+    brokerage_max: 20
+    stt_sell_pct: 0.025
+    exchange_pct: 0.00297
+    sebi_per_crore: 10
+    stamp_buy_pct: 0.003
+    gst_pct: 18
+    slippage_pct: 0.05       # each side
+  gates:                     # go-live (Spec v2 §14.3)
+    min_trades: 100
+    min_expectancy_r: 0.15
+    min_profit_factor: 1.3
+    max_drawdown_r: 8
+    positive_months: 2       # of the last 3
+    beat_technical_r: 0.05
+  kill_switch:
+    enabled: true
+    window: 20
+    max_drawdown_r: 8
+    consecutive_sl: 5
+  min_cell_trades: 30
+  veto_review_min: 50
+  veto_review_avg_r: 0.1
+  random_seed: 7
+
+# Replays of past days (Spec v2 §14.1): POST /api/v1/replays or `python -m app.replay run`.
+replay:
+  run_in_session: false      # queued replays wait for the close
+  poll_s: 10
+
 # Veto chain (Spec v2 §10), in order. Only 4 (directionless), 9 (derivative OI) and 10 (bias conflict) can
 # be switched off.
 vetoes:

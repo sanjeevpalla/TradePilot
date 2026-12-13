@@ -489,6 +489,55 @@ class DeliveryConfig(_Strict):
     _hhmm = field_validator("no_trade_day_at", "kite_login_check_at", mode="before")(_parse_hhmm)
 
 
+class CostsConfig(_Strict):
+    """Per-trade costs for intraday NSE equity (Spec v2 §14.1). Zerodha MIS rates; check them against your
+    broker's current charge sheet. Percentages are of the order value."""
+
+    brokerage_pct: float = 0.03  # per executed order ...
+    brokerage_max: float = 20.0  # ... capped at Rs 20
+    stt_sell_pct: float = 0.025  # sell side only
+    exchange_pct: float = 0.00297  # NSE transaction charge, both sides
+    sebi_per_crore: float = 10.0  # both sides
+    stamp_buy_pct: float = 0.003  # buy side only
+    gst_pct: float = 18.0  # on brokerage + exchange + SEBI
+    slippage_pct: float = 0.05  # each side, on top of the worst fill in the entry zone
+
+
+class GatesConfig(_Strict):
+    """Go-live gates (Spec v2 §14.3, HLD §10.2), on paper results after costs."""
+
+    min_trades: int = 100
+    min_expectancy_r: float = 0.15
+    min_profit_factor: float = 1.3
+    max_drawdown_r: float = 8.0
+    positive_months: int = 2  # of the last 3 months
+    beat_technical_r: float = 0.05  # full system minus technical-only expectancy
+
+
+class KillSwitchConfig(_Strict):
+    """Pause new cards (HLD §10.2); resumed only by the trader with a review note."""
+
+    enabled: bool = True
+    window: int = 20  # rolling expectancy over the last N closed cards (needs N of them)
+    max_drawdown_r: float = 8.0  # from the equity peak
+    consecutive_sl: int = 5  # across days
+
+
+class MetricsConfig(_Strict):
+    costs: CostsConfig = Field(default_factory=CostsConfig)
+    gates: GatesConfig = Field(default_factory=GatesConfig)
+    kill_switch: KillSwitchConfig = Field(default_factory=KillSwitchConfig)
+    min_cell_trades: int = 30  # breakdown cells with fewer trades are shown, not used for decisions
+    veto_review_min: int = 50  # a veto is reviewed when its rejections (>= this many) ...
+    veto_review_avg_r: float = 0.1  # ... average above this theoretical R
+    random_seed: int = 7  # random baseline, reproducible
+
+
+class ReplayConfig(_Strict):
+    run_in_session: bool = False  # queued replays wait for the market to close (CPU stays with live)
+    poll_s: float = 10.0
+
+
 class StrategyConfig(_Strict):
     """Ranking, selection, conviction and sizing (Spec v2 §9; HLD §5.4)."""
 
@@ -567,6 +616,8 @@ class AppConfig(_Strict):
     strategy: StrategyConfig = Field(default_factory=StrategyConfig)
     vetoes: VetoConfig = Field(default_factory=VetoConfig)
     delivery: DeliveryConfig = Field(default_factory=DeliveryConfig)
+    metrics: MetricsConfig = Field(default_factory=MetricsConfig)
+    replay: ReplayConfig = Field(default_factory=ReplayConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

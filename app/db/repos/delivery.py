@@ -6,23 +6,30 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
 from app.db.models import BrokerTrade, Candidate, Candle, CardEvent, EventClusterVersion, Journal, TradeCard
+from app.db.repos.strategy import same_replay
 
 FINAL = ("tp2", "sl", "break_even", "expired", "force_exit")
 
 
-async def open_cards(session: AsyncSession, day: date) -> list[TradeCard]:
-    stmt = select(TradeCard).where(TradeCard.trading_day == day, TradeCard.status.not_in(FINAL))
+async def open_cards(session: AsyncSession, day: date, replay_id: int | None = None) -> list[TradeCard]:
+    stmt = select(TradeCard).where(
+        TradeCard.trading_day == day,
+        TradeCard.status.not_in(FINAL),
+        same_replay(TradeCard.replay_id, replay_id),
+    )
     return list((await session.scalars(stmt.order_by(TradeCard.approved_at))).all())
 
 
 async def unsent_cards(session: AsyncSession, day: date) -> list[TradeCard]:
-    stmt = select(TradeCard).where(TradeCard.trading_day == day, TradeCard.sent_at.is_(None))
+    stmt = select(TradeCard).where(
+        TradeCard.trading_day == day, TradeCard.sent_at.is_(None), TradeCard.replay_id.is_(None)
+    )
     return list((await session.scalars(stmt.order_by(TradeCard.approved_at))).all())
 
 
@@ -69,23 +76,27 @@ async def update_card(session: AsyncSession, card_id: int, **values: Any) -> Non
     await session.execute(update(TradeCard).where(TradeCard.id == card_id).values(**values))
 
 
-async def untracked_candidates(session: AsyncSession, day: date) -> list[Candidate]:
+async def untracked_candidates(
+    session: AsyncSession, day: date, replay_id: int | None = None
+) -> list[Candidate]:
     """Candidates of the day with a battle plan whose theoretical outcome is not priced yet."""
     stmt = select(Candidate).where(
         Candidate.trading_day == day,
-        func.jsonb_typeof(Candidate.plan) == "object",
+        or_(func.jsonb_typeof(Candidate.plan) == "object", func.jsonb_typeof(Candidate.shadow) == "object"),
         Candidate.tracked_at.is_(None),
+        same_replay(Candidate.replay_id, replay_id),
     )
     return list((await session.scalars(stmt.order_by(Candidate.symbol, Candidate.ts))).all())
 
 
-async def set_candidate_outcome(session: AsyncSession, cand_id: int, outcome: str, r: float | None,
-                                at: datetime) -> None:  # fmt: skip
-    await session.execute(
-        update(Candidate)
-        .where(Candidate.id == cand_id)
-        .values(theoretical_outcome=outcome, theoretical_r=r, tracked_at=at)
-    )
+async def set_candidate_outcome(
+    session: AsyncSession, cand_id: int, outcome: str | None, r: float | None, at: datetime,
+    shadow: dict | None = None,
+) -> None:  # fmt: skip
+    values: dict[str, Any] = {"theoretical_outcome": outcome, "theoretical_r": r, "tracked_at": at}
+    if shadow is not None:
+        values["shadow"] = shadow
+    await session.execute(update(Candidate).where(Candidate.id == cand_id).values(**values))
 
 
 async def headline(session: AsyncSession, cluster_id: int | None, version: int | None) -> str | None:
@@ -143,7 +154,9 @@ async def link_trade(session: AsyncSession, broker: str, trade_id: str, card_id:
 
 
 async def cards_between(session: AsyncSession, start: date, end: date) -> list[TradeCard]:
-    stmt = select(TradeCard).where(TradeCard.trading_day >= start, TradeCard.trading_day <= end)
+    stmt = select(TradeCard).where(
+        TradeCard.trading_day >= start, TradeCard.trading_day <= end, TradeCard.replay_id.is_(None)
+    )
     return list((await session.scalars(stmt.order_by(TradeCard.approved_at.desc()))).all())
 
 

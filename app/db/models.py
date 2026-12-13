@@ -506,6 +506,7 @@ class PipelineRun(Base):
     cards: Mapped[int] = mapped_column(Integer, server_default="0")
     error: Mapped[str | None] = mapped_column(Text)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
+    replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
 
 
 class Candidate(Base):
@@ -541,6 +542,8 @@ class Candidate(Base):
     theoretical_outcome: Mapped[str | None] = mapped_column(String(10))
     theoretical_r: Mapped[float | None] = mapped_column(Float)
     tracked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
+    shadow: Mapped[dict | None] = mapped_column(JSONB)  # plans both ways + outcomes (baselines)
 
 
 class TradeCard(Base):
@@ -588,6 +591,7 @@ class TradeCard(Base):
     exit_price: Mapped[float | None] = mapped_column(Float)
     theoretical_r: Mapped[float | None] = mapped_column(Float)
     why_draft: Mapped[str | None] = mapped_column(Text)
+    replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
 
 
 # -- Milestone 7: delivery (HLD §5.6, §7.3) -----------------------------------------------------------------
@@ -650,3 +654,41 @@ class BrokerTrade(Base):
     card_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("trade_card.id", ondelete="SET NULL"))
     match: Mapped[str] = mapped_column(String(8), server_default="none")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# -- Milestone 8: replay and metrics (HLD §10.2) -------------------------------------------------------------
+
+
+class Replay(Base):
+    """A pipeline replay over past days (Spec v2 §14.1): its runs, candidates and cards carry its id."""
+
+    __tablename__ = "replay"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    start_day: Mapped[date] = mapped_column(Date)
+    end_day: Mapped[date] = mapped_column(Date)
+    config_version: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    days_done: Mapped[int] = mapped_column(Integer, server_default="0")
+    days_total: Mapped[int] = mapped_column(Integer, server_default="0")
+    runs: Mapped[int] = mapped_column(Integer, server_default="0")
+    cards: Mapped[int] = mapped_column(Integer, server_default="0")
+    summary: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class StrategyState(Base):
+    """Kill switch history (HLD §10.2): the latest row is the current state."""
+
+    __tablename__ = "strategy_state"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paused: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str | None] = mapped_column(Text)
+    rolling: Mapped[dict | None] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(Text)

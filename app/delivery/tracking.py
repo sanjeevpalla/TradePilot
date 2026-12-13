@@ -58,13 +58,13 @@ def _card_values(tr: Track) -> dict:
 
 
 async def track_cards(
-    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day, t: datetime
+    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day, t: datetime, replay_id: int | None = None
 ) -> list[Change]:
     """Advance every open card of ``day`` to ``t``; returns the new status changes, oldest first."""
     delay = cfg.market_data.candle_available_delay_s
     changes: list[Change] = []
     async with sessions.begin() as s:
-        for c in await repo.open_cards(s, day):
+        for c in await repo.open_cards(s, day, replay_id):
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
             tr = track(card_levels(c), bars, t, cfg.delivery.tp1_fraction)
             if not tr.events:
@@ -77,29 +77,43 @@ async def track_cards(
     return sorted(changes, key=lambda x: x.ts)
 
 
+def _outcome(lv: Levels, bars: list, t: datetime, frac: float) -> tuple[str, float | None] | None:
+    if not bars:
+        return "no_data", None
+    tr = track(lv, bars, t, frac)
+    return (tr.status, tr.r_multiple) if tr.final else None
+
+
 async def price_candidates(
-    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day, t: datetime
+    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day, t: datetime, replay_id: int | None = None
 ) -> int:
-    """Theoretical outcome of each candidate with a plan whose trading window is over by ``t``."""
+    """Theoretical outcome of each candidate's plan, and of its shadow plans in both directions, once the
+    trading window is over by ``t`` (veto counterfactuals and baselines, HLD §10.2)."""
     delay = cfg.market_data.candle_available_delay_s
+    frac = cfg.delivery.tp1_fraction
     n = 0
     async with sessions.begin() as s:
         cache: dict[str, list] = {}
-        for cand in await repo.untracked_candidates(s, day):
-            lv = plan_levels(cand.direction, cand.plan or {})
-            if t < lv.force_exit_at:
+        for cand in await repo.untracked_candidates(s, day, replay_id):
+            plans = {k: v for k, v in ((cand.shadow or {}).get("plans") or {}).items() if v}
+            main = cand.plan if isinstance(cand.plan, dict) else None
+            any_plan = main or next(iter(plans.values()), None)
+            if any_plan is None or t < datetime.fromisoformat(any_plan["force_exit_at"]):
                 continue  # still tradable: priced after the forced exit
             if cand.symbol not in cache:
                 cache[cand.symbol] = await repo.minute_bars(s, cand.symbol, cand.ts, t, delay)
             bars = [b for b in cache[cand.symbol] if b.ts >= cand.ts]
-            if not bars:
-                await repo.set_candidate_outcome(s, cand.id, "no_data", None, t)
-                n += 1
-                continue
-            tr = track(lv, bars, t, cfg.delivery.tp1_fraction)
-            if not tr.final:
-                continue
-            await repo.set_candidate_outcome(s, cand.id, tr.status, tr.r_multiple, t)
+            status, r = None, None
+            if main:
+                out = _outcome(plan_levels(cand.direction, main), bars, t, frac)
+                if out is None:
+                    continue
+                status, r = out
+            shadow = None
+            if plans:
+                outs = {k: _outcome(plan_levels(int(k), v), bars, t, frac) for k, v in plans.items()}
+                shadow = dict(cand.shadow or {}) | {"outcomes": {k: list(o) for k, o in outs.items() if o}}
+            await repo.set_candidate_outcome(s, cand.id, status, r, t, shadow=shadow)
             n += 1
     return n
 

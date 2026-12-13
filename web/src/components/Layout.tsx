@@ -10,6 +10,7 @@ import { StatusChip } from "./StatusChip";
 const TABS = [
   { path: "/cards", label: "Cards" },
   { path: "/journal", label: "Journal" },
+  { path: "/metrics", label: "Metrics" },
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },
   { path: "/events", label: "Events" },
@@ -17,7 +18,7 @@ const TABS = [
   { path: "/market", label: "Market" },
 ];
 // Screens of later milestones (HLD §5.6), shown so the roadmap is visible.
-const LATER = ["Metrics", "Reviews"];
+const LATER = ["Reviews"];
 
 function IstClock() {
   const [now, setNow] = useState(() => new Date());

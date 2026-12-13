@@ -541,3 +541,124 @@ class TradeLink(BaseModel):
     """Link a fill to a card, or ``card_id`` null to mark it a manual trade outside TradePilot."""
 
     card_id: int | None
+
+
+# -- Milestone 8: metrics, kill switch, replays ----------------------------------------------------------
+
+
+class PerfOut(BaseModel):
+    """Results in R after costs (Spec v2 §14.1); a trade is a card whose entry came."""
+
+    trades: int
+    wins: int
+    losses: int
+    win_rate: float | None
+    avg_win: float | None
+    avg_loss: float | None
+    expectancy: float | None
+    gross_expectancy: float | None  # before costs and slippage
+    profit_factor: float | None
+    total_r: float
+    max_drawdown: float
+    max_consecutive_losses: int
+    equity: list[tuple[str, float]] = []  # (day, cumulative R) after each trade
+
+
+class PerfCell(PerfOut):
+    enough: bool  # at least metrics.min_cell_trades trades: usable for decisions
+
+
+class GateOut(BaseModel):
+    name: str
+    target: str
+    value: str
+    passed: bool
+
+
+class ActualOut(BaseModel):
+    taken: int = 0
+    skipped: int = 0
+    closed: int = 0
+    avg_r: float | None = None
+    pnl: float = 0.0
+
+
+class PerformanceReport(BaseModel):
+    start: date
+    end: date
+    replay_id: int | None
+    cards: int
+    entered: int
+    expired: int
+    open: int
+    performance: PerfOut
+    months: dict[str, PerfOut]
+    gates: list[GateOut]
+    actual: ActualOut | None
+
+
+class BaselinesReport(BaseModel):
+    """Full system vs baselines and alternative scorers on the same candidates (HLD §10.2)."""
+
+    start: date
+    end: date
+    replay_id: int | None
+    candidates_priced: int
+    scorers: dict[str, PerfOut]
+    by_regime: dict[str, dict[str, PerfCell]]
+
+
+class BreakdownsReport(BaseModel):
+    start: date
+    end: date
+    replay_id: int | None
+    groups: dict[str, dict[str, PerfCell]]  # regime / evidence_grade / reaction_state / conviction / ...
+
+
+class VetoValueOut(BaseModel):
+    n: int
+    name: str
+    rejections: int
+    entered: int
+    total_r: float
+    avg_r: float | None
+    review: bool  # rejected setups average above the threshold: the veto may be blocking winners
+
+
+class StrategyStateOut(BaseModel):
+    paused: bool
+    reason: str | None
+    since: datetime | None
+    note: str | None
+    rolling: dict
+    enabled: bool
+
+
+class ResumeIn(BaseModel):
+    note: str = Field(
+        ..., min_length=10, max_length=4000, description="What was reviewed and why cards resume"
+    )
+
+
+class ReplayIn(BaseModel):
+    start: date
+    end: date | None = None
+    note: str | None = Field(None, max_length=500)
+
+
+class ReplayOut(BaseModel):
+    id: int
+    created_at: datetime
+    start_day: date
+    end_day: date
+    config_version: str
+    note: str | None
+    status: Literal["queued", "running", "done", "failed", "cancelled"]
+    started_at: datetime | None
+    finished_at: datetime | None
+    days_done: int
+    days_total: int
+    runs: int
+    cards: int
+    summary: dict | None
+    error: str | None

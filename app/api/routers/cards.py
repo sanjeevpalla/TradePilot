@@ -18,12 +18,13 @@ router = APIRouter(tags=["cards"], dependencies=[Depends(require_user)])
 @router.get("/cards", response_model=CardsToday)
 async def cards(
     day: date | None = Query(None, description="Default: today (IST)"),
+    replay_id: int | None = Query(None, description="A replay's cards instead of live ones"),
     st: AppState = Depends(state),
     session: AsyncSession = Depends(db),
 ) -> CardsToday:
     now = st.clock.now()
     d = day or day_of(st.cfg, now)
-    rows = await repo.cards_as_of(session, d, now)
+    rows = await repo.cards_as_of(session, d, now, replay_id)
     return CardsToday(
         trading_day=d, cards=[TradeCardOut.model_validate(c, from_attributes=True) for c in rows]
     )
@@ -57,13 +58,14 @@ async def candidates(
     status: str | None = Query(None, pattern="^(card|vetoed|not_selected|no_technicals)$"),
     symbol: str | None = Query(None, max_length=32),
     limit: int = Query(300, ge=1, le=2000),
+    replay_id: int | None = Query(None),
     st: AppState = Depends(state),
     session: AsyncSession = Depends(db),
 ) -> list[CandidateOut]:
     """Every evaluated candidate, newest run first, with the reason it stopped and every veto result."""
     d = day or day_of(st.cfg, st.clock.now())
     rows = await repo.candidates(
-        session, d, status=status, symbol=symbol.upper() if symbol else None, limit=limit
+        session, d, status=status, symbol=symbol.upper() if symbol else None, limit=limit, replay_id=replay_id
     )
     return [CandidateOut.model_validate(c, from_attributes=True) for c in rows]
 
@@ -71,8 +73,10 @@ async def candidates(
 @router.get("/pipeline/runs", response_model=list[PipelineRunOut])
 async def runs(
     day: date | None = Query(None, description="Default: today (IST)"),
+    replay_id: int | None = Query(None),
     st: AppState = Depends(state),
     session: AsyncSession = Depends(db),
 ) -> list[PipelineRunOut]:
     d = day or day_of(st.cfg, st.clock.now())
-    return [PipelineRunOut.model_validate(r, from_attributes=True) for r in await repo.runs(session, d)]
+    rows = await repo.runs(session, d, replay_id=replay_id)
+    return [PipelineRunOut.model_validate(r, from_attributes=True) for r in rows]

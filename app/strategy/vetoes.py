@@ -41,6 +41,7 @@ class MarketState:
     loss_r_today: float
     nifty_adx5: float | None
     first_hour_range_pct: float | None
+    paused: str | None = None  # kill switch (HLD §10.2): no new card while set; the reason
 
 
 @dataclass

@@ -141,6 +141,25 @@ set `TP_TELEGRAM_BOT_TOKEN` and `TP_TELEGRAM_CHAT_ID` in `.env`. API: `GET /jour
 SL and targets, its lifecycle, Taken / Skipped and notes; the Journal tab; the "If taken" column on
 candidates; a Delivery tile on the System page.
 
+**Milestone 8 — Replay, metrics and the kill switch (Spec v2 §14, HLD §10.2).** A replay re-runs recorded
+days through the same pipeline, point in time: a run at every 5-minute close and a scoped run when a stock
+cluster's assessment became available, using only news fetched by that minute and the current config. Its
+runs, candidates and cards carry a `replay_id` and never mix with live ones; cards are tracked and every
+candidate priced as live. Queue one from the Metrics tab or `POST /api/v1/replays` (`202` + job id; it runs
+after the close), or run it now: `docker compose exec worker python -m app.replay run --start 2026-12-14
+--end 2026-12-18`. Every result is in R after 0.05% slippage a side and Zerodha intraday charges
+(`metrics.costs`; check them against your broker). The Metrics tab shows expectancy, win rate, profit factor,
+drawdown, the equity curve, months and the go-live gates (≥ 100 trades, > +0.15 R, PF > 1.3, drawdown < 8 R,
+2 of 3 months positive, beats technical-only by 0.05 R); the system against technical-only, sentiment-only,
+random and the alternative scorers (every candidate has battle plans in both directions priced after 15:15;
+baselines skip vetoes and rank the news universe only); cards by regime, evidence grade, reaction,
+conviction; and what each veto rejected, flagged when its rejections average above +0.1 R over 50. The
+kill switch pauses new cards after a closed card when the last 20 average below 0 R, the drawdown passes
+8 R or 5 stops come in a row; it sends Telegram and needs a review note to resume. API:
+`GET /metrics/performance|baselines|breakdowns|vetoes`, `GET /strategy/state`, `POST /strategy/resume`,
+`POST|GET /replays`, `GET /replays/{id}`, `POST /replays/{id}/cancel`; `replay_id` on `/cards`,
+`/candidates`, `/pipeline/runs`.
+
 ## Run
 
 ```bash

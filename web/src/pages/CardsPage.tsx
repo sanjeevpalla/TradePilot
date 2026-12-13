@@ -155,11 +155,21 @@ export function CardsPage() {
     queryFn: async () => unwrap(await api.GET("/api/v1/candidates", { params: { query: { limit: 1000 } } })),
     refetchInterval: 30_000,
   });
+  const ks = useQuery({
+    queryKey: ["strategy-state"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/strategy/state")),
+    refetchInterval: 60_000,
+  });
   const all = cands.data ?? [];
   const shown = filter === "all" ? all : all.filter((c, i) => all.findIndex((x) => x.symbol === c.symbol) === i);
 
   return (
     <Stack spacing={2}>
+      {ks.data?.paused && (
+        <Alert severity="error">
+          New cards are paused by the kill switch: {ks.data.reason}. Review and resume on the Metrics page.
+        </Alert>
+      )}
       <BiasPanel />
       {cards.error && <Alert severity="error">{cards.error.message}</Alert>}
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>

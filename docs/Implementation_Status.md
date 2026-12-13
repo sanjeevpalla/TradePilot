@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-13 (milestone 7: delivery, card lifecycle, Telegram, journal) |
+| **As of** | 2026-12-13 (milestone 8: replay, metrics, baselines, kill switch) |
 | **Phase** | Build, weeks 1–8 (HLD §10.3 schedule): data recording; pipeline build started |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 219 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check clean |
+| **Checks** | 229 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check clean |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -26,10 +26,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | Strategy (§5.4) and vetoes (§5.5) | 🔑 | All 11 vetoes in code and tested; live cards need Kite candles. Not recorded yet: price band (V7) and bid-ask spread (V6) pass with a note; `adv_cr` is empty so V6 traded value passes with a note |
 | Delivery: cards, tracker, notifier, journal sync (§5.6) | ⬜ | |
 | Dashboard (§5.6) | 🟡 | Login, System (Gatekeeper and Researcher tiles), News, Events, Sentiment, Market pages; broker login buttons |
-| Orchestration (§6) | ✅ | Plain async steps instead of LangGraph (the graph is linear); `pipeline_run` is the checkpoint; Redis lock, coalesced triggers; replay via `python -m app.strategy run --as-of` |
+| Orchestration (§6) | ✅ | Plain async steps instead of LangGraph (the graph is linear); `pipeline_run` is the checkpoint; Redis lock, coalesced triggers; replay of whole days via `python -m app.replay` or `POST /replays` (M8) |
 | REST API (§9.1) | 🟡 | Conventions done; 1 of the HLD's 30 endpoints (`/health`) plus foundation and events endpoints |
 | LLM interface (§9.2) | 🔑 | Client, `llm_call` store with reuse, grounding check, `extract_event`; waiting for `TP_ANTHROPIC_API_KEY`. Other 7 tasks ⬜ |
-| Non-functional: latency, observability, edge validation, learning (§10) | ⬜ | JSON logs only |
+| Non-functional: latency, observability, edge validation, learning (§10) | 🟡 | Edge validation (baselines, scorers, veto counterfactuals, kill switch, gates) ✅ M8; latency metrics, eval set, learning loop ⬜ |
 | Failure handling (§11) | 🟡 | Ingestion rules done; card-pausing rules wait for the pipeline |
 | Security (§12) | 🟡 | Secrets, read-only Kite, encrypted tokens, auth done; HTTPS and prompt-injection rules later |
 | Deployment (§13) | 🟡 | Compose stack running locally; nightly local backups ✅; off-site copy, cloud recorder, CI not built |
@@ -53,6 +53,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 5d | Reaction, Regime | (this commit) | `app/reaction`: per (cluster, ticker) features (pre-drift, abnormal return vs Nifty and sector, RVOL since the news, gap, RS, VWAP, all in ATR) and state priced_in / confirming / contradicting / unreacted, `late` per Spec v2 §7.5; `app/intel/regime.py`: risk_off / high_vol / trending / range / unknown + event_day; `GET /events/{id}/reaction`, `GET /regime`; computed point in time on read, stored on candidates from M6 |
 | 6 | Strategy, vetoes, cards | (this commit) | `app/strategy`: Score 0.6·S + 0.4·T (late halves S), selector (minimums, grade C dropped, stopped-out and already-carded stocks skipped, N per side), battle plan (pullback / breakout, SL, TP1, TP2 levels or 2R cap, 45-min validity, 15:15 exit), sizer (risk %, MIS margin, 1% of 5-min traded value), conviction (§9.2, grade cap), 11 vetoes with overrides for 4/9/10 only; pipeline run on candle close and new stock news under a Redis lock; `pipeline_run`, `candidate` (every ticker, all veto results, reaction, regime), `trade_card` (migration 0009); Cards tab; LangGraph replaced by plain steps (linear graph, `pipeline_run` as checkpoint) |
 | 7 | Delivery | (this commit) | `app/delivery`: pure tracker (`track`), lifecycle service and counterfactuals, `explain_card` prompt v1 (grounded, 8 s), Telegram notifier with once-only keys and alert transitions, Kite `/trades` read-only and the fill matcher, delivery loop in the worker; migration 0010 (`card_event`, `journal`, `broker_trade`, card and candidate outcome columns); `/ws/cards`, journal endpoints, delivery in `/health`; Journal tab, card chart with levels, live updates |
+| 8 | Replay and metrics | (this commit) | `app/replay`: whole-day replays point in time (5-min closes + news assessment times), kept apart by `replay_id`, tracked and priced, queued via `POST /replays` and run after the close; `app/metrics`: Zerodha costs + 0.05% slippage in R, performance, months, go-live gates, baselines and scorers on shadow plans priced both ways, breakdowns, veto value, kill switch (`strategy_state`, pause on rolling expectancy / drawdown / 5 SL, resume with a note); migration 0011; Metrics tab |
 
 ---
 
@@ -220,7 +221,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Values never revised back in time | ✅ | Macro values are immutable once stored |
 | Universe, ban list, surveillance read as of date | ✅ | Dated tables |
 | Append-only cluster versions | ✅ | `event_cluster_version`; read with `gatekeeper.service.clusters_as_of(t)` |
-| PIT leak test (planted future item) | ⬜ | Needs the pipeline and replay |
+| PIT leak test (planted future item) | 🟡 | Replay test checks a day is rebuilt from point-in-time triggers; a planted-future-item test ⬜ |
 | `pre_cutoff` LLM flag | ⬜ | |
 
 ---
@@ -293,14 +294,14 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Single-user session cookie (HMAC-signed, HttpOnly, SameSite=Strict, login throttle) | ✅ |
 | HTTPS | ⬜ Phase 1 serves http on 127.0.0.1 only; `TP_COOKIE_SECURE` ready |
 | OpenAPI → generated TypeScript types | ✅ |
-| `202` + job ID, WebSocket push | 🟡 WebSocket push (`/ws/cards`) ✅; `202` + job ID with replays (M8) |
+| `202` + job ID, WebSocket push | ✅ `/ws/cards`; `POST /replays` returns `202` + `job_id` |
 
 | HLD endpoint | Status |
 |---|---|
 | `GET /health` | ✅ Sources, datasets, feed, broker sessions, session tier |
-| All other §9.1 endpoints (bias, watchlist, cards, candidates, metrics ×7, strategy, journal, reviews, proposals, config, replays, `/ws/cards`) | 🟡 bias, cards, candidates, journal, `/ws/cards` ✅; watchlist, metrics, strategy, reviews, proposals, config, replays ⬜ |
+| All other §9.1 endpoints (bias, watchlist, cards, candidates, metrics ×7, strategy, journal, reviews, proposals, config, replays, `/ws/cards`) | 🟡 bias, cards, candidates, journal, `/ws/cards`, metrics (performance, baselines, breakdowns incl. regimes, vetoes), strategy state/resume, replays ✅; watchlist, metrics latency / alpha-decay / evidence, reviews, proposals, config ⬜ |
 
-Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`. Milestone 4: `GET /events`, `GET /events/{id}`; `/health` reports the gatekeeper. Milestone 5a: `GET /sentiment` (point-in-time `as_of`); `/health` reports the Researcher and LLM mode. Milestone 5b: `GET /market/technicals/{symbol}`. Milestone 5c: `GET /bias/today`; `/health` reports the Global Analyst. Milestone 5d: `GET /events/{id}/reaction`, `GET /regime`. Milestone 6: `GET /cards`, `GET /cards/{id}`, `POST /cards/{id}/seen`, `GET /candidates`, `GET /pipeline/runs`; `/health` reports the strategy pipeline. Milestone 7: `GET /journal`, `GET|PUT /cards/{id}/journal`, `GET /journal/trades`, `POST /journal/trades/{broker}/{trade_id}/link`, `/ws/cards`; `/health` reports delivery.
+Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`. Milestone 4: `GET /events`, `GET /events/{id}`; `/health` reports the gatekeeper. Milestone 5a: `GET /sentiment` (point-in-time `as_of`); `/health` reports the Researcher and LLM mode. Milestone 5b: `GET /market/technicals/{symbol}`. Milestone 5c: `GET /bias/today`; `/health` reports the Global Analyst. Milestone 5d: `GET /events/{id}/reaction`, `GET /regime`. Milestone 6: `GET /cards`, `GET /cards/{id}`, `POST /cards/{id}/seen`, `GET /candidates`, `GET /pipeline/runs`; `/health` reports the strategy pipeline. Milestone 8: `GET /metrics/performance|baselines|breakdowns|vetoes`, `GET /strategy/state`, `POST /strategy/resume`, `POST /replays` (202), `GET /replays`, `GET /replays/{id}`, `POST /replays/{id}/cancel`; `replay_id` on `/cards`, `/candidates`, `/pipeline/runs`. Milestone 7: `GET /journal`, `GET|PUT /cards/{id}/journal`, `GET /journal/trades`, `POST /journal/trades/{broker}/{trade_id}/link`, `/ws/cards`; `/health` reports delivery.
 
 ### 7.2 LLM interface (§9.2)
 
@@ -315,7 +316,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | News: live feed, filters, timestamp quality and source lag | ✅ |
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
 | Events: one row per cluster, filters, drawer with versions and items | ✅ |
-| Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | ⬜ (tabs shown disabled) |
+| Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards with chart levels, candidates, journal, metrics (gates, equity, baselines, breakdowns, vetoes, replays), kill switch ✅; watchlist, reviews, proposals ⬜ |
 
 ---
 
@@ -325,7 +326,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 |---|---|
 | §10.0 Latency budget and stage timestamps | 🟡 `published_at` / `fetched_at` and source lag recorded and shown; later stages ⬜ |
 | §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
-| §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | ⬜ |
+| §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; labelled eval set and `backfill_assumed` split ⬜ |
 | §10.3 Learning loop | ⬜ Build-phase item "start the labelled evaluation set and the filing-category map" not started |
 | Observability (Prometheus, Grafana, Langfuse) | ⬜ JSON logs only |
 | Correctness: indicators within ±0.5% of TradingView | ⬜ (no indicators yet) |
@@ -346,7 +347,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | News source down | ✅ | Stale after 3 failures; others continue |
 | All news sources stale > 10 min | ⬜ | Needs card pausing |
 | Item without a usable timestamp | 🟡 | Stored as `inferred` with `published_at = fetched_at` ✅; 5%-per-day alert ⬜ |
-| LLM failures, market bias missing, pipeline crash, kill switch, journal sync | ⬜ | |
+| LLM failures, market bias missing, pipeline crash, kill switch, journal sync | 🟡 | Template "Why" on LLM failure, failed runs stored, kill switch pause + Telegram, journal sync errors logged ✅; full §11 matrix ⬜ |
 | Database unavailable | 🟡 | Collectors record a failed poll and retry; feeds that keep recent items lose nothing; card stop n/a yet |
 | Clock drift | ⬜ | |
 | Power loss, internet down, reboot (phase 1) | 🟡 | Every source fills its own gap from what it stored (README "If the PC loses power or network"): filings 30 days, RSS via sitemaps / Google News, deals history, missed trading days' candles from Kite, option-chain gaps rebuilt from Kite, archives 10 days, NSDL archive, Yahoo bars, GDELT files. Ingestor run log and **Recorder uptime** on the System page. Not recoverable on one PC: GIFT Nifty, option IV, ASM/GSM daily changes, RBI beyond feed depth. UPS / NUT integration ⬜ |
@@ -431,6 +432,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7. Next: replay and metrics (M8).
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. Next: learning loop (M9: card reviews, challengers, config proposals, walk-forward fitting, eval set).
 5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

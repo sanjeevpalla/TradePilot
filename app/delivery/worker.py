@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import logging
 import time as _time
 from datetime import datetime, timedelta
@@ -23,14 +24,16 @@ from app.core.clock import Clock
 from app.core.config import AppConfig, Settings
 from app.db.repos import intel as intel_repo
 from app.delivery import alerts
-from app.delivery.deliver import Notifier, announce_changes, deliver_new_cards
+from app.delivery.deliver import Notifier, announce_changes, deliver_new_cards, publish
 from app.delivery.journal import sync_journal
+from app.delivery.tracker import FINAL
 from app.delivery.tracking import price_candidates, track_cards
 from app.ingest import service as ingest
 from app.ingest.calendar import TradingCalendar
 from app.ingest.kite import KiteError, KiteRest
 from app.ingest.sessions import SessionStore, TokenCipher
 from app.llm.client import LlmClient
+from app.metrics.service import evaluate_kill_switch
 
 log = logging.getLogger("app.delivery")
 
@@ -92,6 +95,15 @@ async def check_alerts(
         await notifier.once(f"no_trade:{local.date()}", text, 86_400)
 
 
+async def kill_switch(sessions, cfg: AppConfig, notifier: Notifier, redis: Redis, now: datetime) -> None:
+    async with sessions.begin() as s:
+        reason = await evaluate_kill_switch(s, cfg, now)
+    if reason:
+        text = f"⏸ <b>Cards paused</b> (kill switch): {html.escape(reason)}. Review, then resume on Metrics."
+        await notifier.once(f"pause:{now:%Y%m%d%H%M}", text, 86_400)
+        await publish(redis, type="paused", reason=reason)
+
+
 async def _kite_rows(
     cfg: AppConfig, settings: Settings, store: SessionStore, now: datetime
 ) -> list[dict] | None:
@@ -146,9 +158,10 @@ async def run_delivery(
             if trading:
                 await deliver_new_cards(sessions, cfg, llm, notifier, redis, day, now)
                 if minute or track_t.due():
-                    await announce_changes(
-                        sessions, await track_cards(sessions, cfg, day, now), notifier, redis
-                    )
+                    changes = await track_cards(sessions, cfg, day, now)
+                    await announce_changes(sessions, changes, notifier, redis)
+                    if any(c.status in FINAL for c in changes):
+                        await kill_switch(sessions, cfg, notifier, redis, now)
                 close = datetime.combine(day, cfg.strategy.plan.force_exit, tz) + timedelta(minutes=5)
                 if priced_day != day and now >= close:
                     n = await price_candidates(sessions, cfg, day, now)

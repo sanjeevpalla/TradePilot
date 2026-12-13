@@ -188,6 +188,9 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     if d.size.qty < 1:
         d.status, d.reason = "vetoed", f"size: quantity 0 (capped by {d.size.capped_by})"
         return
+    if market.paused:
+        d.status, d.reason = "vetoed", f"kill switch: cards paused ({market.paused})"
+        return
     d.status, d.reason = "card", ""
     day.cards[d.direction] = day.cards.get(d.direction, 0) + 1
     day.carded.add(d.symbol)

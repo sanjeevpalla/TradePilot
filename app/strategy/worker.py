@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock
 from app.core.config import AppConfig
 from app.ingest.calendar import TradingCalendar
+from app.metrics.service import pause_reason
 from app.strategy.pipeline import run_pipeline
 
 log = logging.getLogger("app.strategy")
@@ -78,8 +79,10 @@ async def run_strategy(
         trigger, run_scope = ("candle_close", None) if full else ("new_cluster", set(scope))
         full, scope = False, set()
         try:
+            async with sessions() as s:
+                paused = await pause_reason(s)
             run = await run_pipeline(sessions, cfg, config_version, calendar, clock.now(), trigger,
-                                     scope=run_scope, redis=redis)  # fmt: skip
+                                     scope=run_scope, redis=redis, paused=paused)  # fmt: skip
             info = {"run_id": run.id, "trigger": trigger, "candidates": run.candidates, "cards": run.cards}
             log.info("pipeline run", extra=info | {"ms": run.duration_ms})
         except Exception:
