@@ -702,3 +702,76 @@ class ReviewSummary(BaseModel):
     loss: dict[str, int]  # confirmed cause -> cards
     win: dict[str, int]
     causes: dict[str, list[CauseOut]]  # kind -> taxonomy
+
+
+class LearnableOut(BaseModel):
+    key: str
+    min: float
+    max: float
+    meaning: str
+    base: float  # in the config file
+    value: float  # what runs now (file + champion)
+
+
+class ModelVersionOut(BaseModel):
+    id: int
+    kind: str
+    overrides: dict
+    base_version: str
+    status: Literal["challenger", "champion", "retired", "rejected"]
+    source: str
+    reason: str
+    trained_from: date | None
+    trained_to: date | None
+    eval_metrics: dict | None
+    created_at: datetime
+    decided_at: datetime | None
+    decided_note: str | None
+
+
+class ChallengerRunOut(BaseModel):
+    id: int
+    challenger_id: int
+    champion_id: int | None
+    start_day: date
+    end_day: date
+    champion_replay_id: int | None
+    challenger_replay_id: int | None
+    status: str
+    champion_metrics: dict | None
+    challenger_metrics: dict | None
+    delta_r: float | None
+    eligible: bool | None
+    reasons: list[str] | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ProposalOut(BaseModel):
+    model: ModelVersionOut
+    run: ChallengerRunOut | None  # the latest paired replay
+
+
+class LearnedConfigOut(BaseModel):
+    base_version: str
+    effective_version: str
+    champion: ModelVersionOut | None
+    learnable: list[LearnableOut]
+
+
+class ProposalIn(BaseModel):
+    changes: dict[str, float] = Field(description="Dotted learnable key -> new value")
+    reason: str = Field(min_length=3, max_length=2000)
+    start: date | None = None
+    end: date | None = None
+
+
+class DecisionIn(BaseModel):
+    note: str = Field(min_length=3, max_length=2000)
+
+
+class RestoreIn(BaseModel):
+    model_version_id: int | None = Field(
+        None, description="A former champion; null runs the config file as is"
+    )
+    note: str = Field(min_length=3, max_length=2000)

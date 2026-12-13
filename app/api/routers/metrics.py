@@ -21,6 +21,7 @@ from app.api.schemas import (
 )
 from app.db.repos import metrics as repo
 from app.intel.service import day_of
+from app.learning.challenger import effective, ensure_version
 from app.metrics import service
 
 router = APIRouter(tags=["metrics"], dependencies=[Depends(require_user)])
@@ -107,8 +108,10 @@ async def queue_replay(body: ReplayIn, st: AppState = Depends(state), session: A
     today = day_of(st.cfg, st.clock.now())
     if body.start > end or end > today or (end - body.start).days > MAX_DAYS:
         raise HTTPException(422, f"start <= end <= today, at most {MAX_DAYS} days")
-    rp = await repo.add_replay(session, start_day=body.start, end_day=end, config_version=st.loaded.version,
-                               note=body.note, status="queued")  # fmt: skip
+    eff = await effective(session, st.cfg, st.loaded.version)  # replays run the current champion
+    version = await ensure_version(session, st.loaded, eff.overrides)
+    rp = await repo.add_replay(session, start_day=body.start, end_day=end, config_version=version,
+                               note=body.note, status="queued", overrides=eff.overrides or None)  # fmt: skip
     await session.commit()
     await session.refresh(rp)
     out = ReplayOut.model_validate(rp, from_attributes=True)

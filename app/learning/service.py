@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import AppConfig
+from app.core.clock import Clock
+from app.core.config import AppConfig, LoadedConfig
 from app.db.models import Candidate, Journal, TradeCard
 from app.db.repos import delivery as delivery_repo
 from app.db.repos import learning as repo
+from app.db.repos import metrics as metrics_repo
+from app.ingest.calendar import TradingCalendar
+from app.learning.challenger import effective, propose, settle
+from app.learning.refit import walk_forward
 from app.learning.reviews import CardInfo, Fill, facts, kind_of, measure, suggest
 from app.llm.client import LlmClient
 from app.llm.tasks import draft_card_review
+from app.metrics.service import to_cand
 
 log = logging.getLogger("app.learning")
 NIFTY = "NIFTY"
@@ -82,20 +90,91 @@ async def draft_reviews(
     return len(cards)
 
 
-async def run_reviews(
-    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, llm: LlmClient | None, stop: asyncio.Event
-) -> None:
-    """Background loop in the pipeline-worker: reviews are not time-critical, so they never block delivery."""
+REFIT_KEY = "learning:refit:last"
+REFIT_EVERY = timedelta(days=90)  # quarterly (HLD §10.3)
+
+
+async def run_refit(sessions: async_sessionmaker[AsyncSession], loaded: LoadedConfig, now: datetime,
+                    *, force: bool = False) -> dict:  # fmt: skip
+    """Walk-forward re-fit on every priced live candidate; queues a challenger when it finds a better set."""
+    cfg = loaded.config
+    rc, cc = cfg.learning.refit, cfg.learning.challenger
+    async with sessions() as s:
+        cards = len(await metrics_repo.closed_live_cards(s))
+        report: dict = {"at": now.isoformat(), "closed_cards": cards, "proposal": None}
+        if cards < rc.min_cards and not force:
+            return report | {"reason": f"{cards} closed paper cards, the first re-fit needs {rc.min_cards}"}
+        eff = await effective(s, cfg, loaded.version)
+        rows = await metrics_repo.priced_candidates(s, date(2000, 1, 1), now.date(), None)
+    cands = [to_cand(c) for c in rows]
+    report |= {"candidates": len(cands)}
+    report |= walk_forward(cands, rc, cfg.metrics.costs, eff.cfg.strategy, cc.min_delta_r)
+    if report["proposal"]:
+        test = report["test_month"]
+        start = date.fromisoformat(f"{test}-01")
+        end = max(c.day for c in cands)
+        fit_months = report["final_fit"]["months"]
+        trained = (date.fromisoformat(f"{fit_months[0]}-01"), start - timedelta(days=1))
+        reason = f"Quarterly re-fit: {report['reason']}; fitted on {fit_months[0]} to {fit_months[-1]}"
+        async with sessions.begin() as s:
+            mv, run_id = await propose(s, loaded, report["proposal"], reason, "refit", start, end,
+                                       trained=trained, report=report)  # fmt: skip
+        report |= {"model_version_id": mv.id, "challenger_run_id": run_id}
+    log.info("re-fit", extra={k: report.get(k) for k in ("closed_cards", "candidates", "reason", "delta_r")})
+    return report
+
+
+async def last_refit(redis: Redis | None) -> dict | None:
+    if redis is None:
+        return None
+    with contextlib.suppress(Exception):
+        raw = await redis.get(REFIT_KEY)
+        return json.loads(raw) if raw else None
+    return None
+
+
+async def save_refit(redis: Redis | None, report: dict) -> None:
+    if redis is not None:
+        with contextlib.suppress(Exception):
+            await redis.set(REFIT_KEY, json.dumps(report, default=str))
+
+
+async def run_learning(
+    sessions: async_sessionmaker[AsyncSession], loaded: LoadedConfig, llm: LlmClient | None,
+    calendar: TradingCalendar, clock: Clock, redis: Redis | None, stop: asyncio.Event,
+) -> None:  # fmt: skip
+    """Background loop in the pipeline-worker: card reviews, judging finished challengers, the quarterly
+    re-fit (outside market hours). None of it is time-critical, so it never blocks delivery."""
+    cfg = loaded.config
     rc = cfg.learning.reviews
-    if not rc.enabled:
-        return
+    tz = ZoneInfo(cfg.timezone)
     while not stop.is_set():
+        now = clock.now()
         try:
-            await draft_reviews(sessions, cfg, llm)
+            if rc.enabled:
+                await draft_reviews(sessions, cfg, llm)
+            await settle(sessions, cfg, now)
+            local = now.astimezone(tz)
+            in_session = calendar.is_trading_day(local.date()) and (
+                cfg.session.market_open <= local.time() <= cfg.session.market_close
+            )
+            if cfg.learning.refit.enabled and not in_session:
+                last = await last_refit(redis)
+                due = last is None or now - datetime.fromisoformat(last["at"]) >= REFIT_EVERY
+                if due and redis is not None:
+                    await save_refit(redis, await run_refit(sessions, loaded, now))
         except Exception:
-            log.exception("card reviews pass failed")
+            log.exception("learning pass failed")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=rc.poll_s)
 
 
-__all__ = ["draft_one", "draft_reviews", "review_inputs", "run_reviews"]
+__all__ = [
+    "draft_one",
+    "draft_reviews",
+    "last_refit",
+    "review_inputs",
+    "run_learning",
+    "run_refit",
+    "save_refit",
+]

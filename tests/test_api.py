@@ -203,6 +203,19 @@ async def test_login_and_read_endpoints(client):
     ).json()
     assert summ["pending"] == 0 and "normal_variance" in [c["key"] for c in summ["causes"]["loss"]]
     assert (await client.put("/api/v1/reviews/999999999", json={"cause": "as_stated"})).status_code == 404
+    # champion and challenger (M9b): read-only and rejected calls only; nothing is proposed here
+    learned = (await client.get("/api/v1/config/learned")).json()
+    keys = {x["key"]: x for x in learned["learnable"]}
+    assert keys["strategy.s_weight"]["base"] == 0.6 and "strategy.risk_pct" not in keys
+    bad = await client.post("/api/v1/proposals", json={"changes": {"strategy.capital": 1}, "reason": "nope"})
+    assert bad.status_code == 422 and "not learnable" in bad.json()["detail"]
+    assert isinstance((await client.get("/api/v1/proposals", params={"status": "all"})).json(), list)
+    assert isinstance((await client.get("/api/v1/refit")).json(), dict)
+    note = {"note": "api test"}
+    assert (await client.post("/api/v1/proposals/999999999/approve", json=note)).status_code == 404
+    assert (await client.post("/api/v1/proposals/999999999/reject", json=note)).status_code == 404
+    gone = await client.post("/api/v1/config/restore", json={"model_version_id": 999999999, "note": "x y z"})
+    assert gone.status_code == 404
     old = await client.get("/api/v1/market/technicals/INFY", params={"as_of": "2001-01-01T05:00:00Z"})
     assert old.status_code == 404
 

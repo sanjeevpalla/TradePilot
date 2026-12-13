@@ -172,6 +172,20 @@ shock, priced in, too slow, sentiment wrong, technical failure, normal variance)
 facts. Winning cards get the light review (as stated, market drift, other reason) without the LLM. Nothing
 changes automatically: the trader confirms or corrects the cause on the Reviews tab. API:
 `GET /reviews?status=pending|done|all`, `PUT /reviews/{card_id}`, `GET /reviews/summary`.
+
+**Milestone 9b — Champion and challenger (HLD §10.3).** The YAML file stays the base; an approved change is
+a set of learned overrides stored with its version (`model_version`), and the pipeline runs the file plus
+the champion's overrides, picked up at the next run (its config version is a hash of both). Only a
+whitelist can be learned: S/T weights and minimums, conviction cut-offs, stop and entry-zone ATR multiples,
+card validity, priced-in and reaction thresholds, RSI and directionless vetoes. Risk, sizing, the kill
+switch, session times and the target ladder never are. A proposal (manual from the Proposals tab, or from
+the quarterly walk-forward re-fit) is replayed next to the champion on the same recorded days after the
+close (`challenger_run`, two replays) and becomes eligible only if its expectancy after costs beats the
+champion's by 0.05R on at least 30 entered cards with no deeper drawdown. Only the trader approves; any
+former champion, or the plain file, can be restored with one action. The re-fit re-scores every priced
+candidate with other S/T weights and minimums, fitting on 4 months and testing on the next, and waits for
+100 closed paper cards. API: `GET /config/learned`, `GET|POST /proposals`, `POST /proposals/{id}/approve`,
+`POST /proposals/{id}/reject`, `POST /config/restore`, `GET|POST /refit`.
 ## Run
 
 ```bash

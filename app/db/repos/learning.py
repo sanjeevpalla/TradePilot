@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import CardReview, TradeCard
+from app.db.models import CardReview, ChallengerRun, ModelVersion, TradeCard
 
 REVIEWED = ("target", "sl", "break_even", "trail_stop", "force_exit")  # entered and closed
 
@@ -75,3 +75,51 @@ async def cause_counts(session: AsyncSession, start: date, end: date) -> list[tu
         .group_by(CardReview.kind, cause)
     )
     return [(k, c, int(n)) for k, c, n in (await session.execute(stmt)).all()]
+
+
+# -- champion and challenger -------------------------------------------------------------------------------
+
+
+async def champion(session: AsyncSession, kind: str = "config") -> ModelVersion | None:
+    stmt = select(ModelVersion).where(ModelVersion.kind == kind, ModelVersion.status == "champion")
+    return await session.scalar(stmt)
+
+
+async def add_model(session: AsyncSession, **values: Any) -> ModelVersion:
+    row = ModelVersion(**values)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def models(
+    session: AsyncSession, statuses: tuple[str, ...] | None = None, limit: int = 100
+) -> list[ModelVersion]:
+    stmt = select(ModelVersion)
+    if statuses:
+        stmt = stmt.where(ModelVersion.status.in_(statuses))
+    return list((await session.scalars(stmt.order_by(ModelVersion.id.desc()).limit(limit))).all())
+
+
+async def add_run(session: AsyncSession, **values: Any) -> ChallengerRun:
+    row = ChallengerRun(**values)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def runs_for(session: AsyncSession, challenger_ids: list[int]) -> list[ChallengerRun]:
+    if not challenger_ids:
+        return []
+    stmt = select(ChallengerRun).where(ChallengerRun.challenger_id.in_(challenger_ids))
+    return list((await session.scalars(stmt.order_by(ChallengerRun.id.desc()))).all())
+
+
+async def running_runs(session: AsyncSession) -> list[ChallengerRun]:
+    stmt = select(ChallengerRun).where(ChallengerRun.status == "running").order_by(ChallengerRun.id)
+    return list((await session.scalars(stmt)).all())
+
+
+async def latest_run(session: AsyncSession, challenger_id: int) -> ChallengerRun | None:
+    stmt = select(ChallengerRun).where(ChallengerRun.challenger_id == challenger_id)
+    return await session.scalar(stmt.order_by(ChallengerRun.id.desc()).limit(1))

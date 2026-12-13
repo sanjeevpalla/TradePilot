@@ -24,6 +24,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -680,6 +681,7 @@ class Replay(Base):
     cards: Mapped[int] = mapped_column(Integer, server_default="0")
     summary: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
+    overrides: Mapped[dict | None] = mapped_column(JSONB)  # learned overrides it ran with (M9b)
 
 
 class StrategyState(Base):
@@ -724,3 +726,59 @@ class CardReview(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+MODEL_STATUSES = ("challenger", "champion", "retired", "rejected")
+
+
+class ModelVersion(Base):
+    """A proposed or approved change (HLD §10.3). v1 kind: config (learned overrides over the YAML file).
+    At most one champion; with none, the file itself is the champion."""
+
+    __tablename__ = "model_version"
+    __table_args__ = (
+        CheckConstraint(f"status IN {MODEL_STATUSES}", name="ck_model_version_status"),
+        Index("uq_model_version_champion", "kind", unique=True, postgresql_where=text("status = 'champion'")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(12), server_default="config")
+    overrides: Mapped[dict] = mapped_column(JSONB)
+    base_version: Mapped[str] = mapped_column(String(32))  # file config it was proposed against
+    status: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str] = mapped_column(String(8))  # manual / refit
+    reason: Mapped[str] = mapped_column(Text)
+    trained_from: Mapped[date | None] = mapped_column(Date)
+    trained_to: Mapped[date | None] = mapped_column(Date)
+    eval_metrics: Mapped[dict | None] = mapped_column(JSONB)  # refit report
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_note: Mapped[str | None] = mapped_column(Text)
+
+
+class ChallengerRun(Base):
+    """A challenger against the champion on the same recorded days: two replays, compared after costs."""
+
+    __tablename__ = "challenger_run"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    challenger_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("model_version.id", ondelete="CASCADE"))
+    champion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("model_version.id", ondelete="SET NULL")
+    )
+    start_day: Mapped[date] = mapped_column(Date)
+    end_day: Mapped[date] = mapped_column(Date)
+    champion_replay_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("replay.id", ondelete="SET NULL")
+    )
+    challenger_replay_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("replay.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(10))  # running / done / failed
+    champion_metrics: Mapped[dict | None] = mapped_column(JSONB)
+    challenger_metrics: Mapped[dict | None] = mapped_column(JSONB)
+    delta_r: Mapped[float | None] = mapped_column(Float)  # challenger minus champion expectancy
+    eligible: Mapped[bool | None] = mapped_column(Boolean)
+    reasons: Mapped[list | None] = mapped_column(JSONB)  # why it is (not) eligible
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

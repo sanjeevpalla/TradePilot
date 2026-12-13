@@ -708,6 +708,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config/learned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Learned Config
+         * @description What the pipeline runs with: the config file plus the approved champion's overrides.
+         */
+        get: operations["learned_config_api_v1_config_learned_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Proposals
+         * @description Challengers with their paired-replay results (``all``: every version, newest first).
+         */
+        get: operations["proposals_api_v1_proposals_get"];
+        put?: never;
+        /**
+         * Create Proposal
+         * @description A manual challenger: the champion plus ``changes``, replayed next to it after the close.
+         */
+        post: operations["create_proposal_api_v1_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals/{model_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Promote an eligible challenger: it becomes the champion at the next pipeline run.
+         */
+        post: operations["approve_api_v1_proposals__model_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals/{model_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject */
+        post: operations["reject_api_v1_proposals__model_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore
+         * @description Roll back to a former champion, or to the config file as is.
+         */
+        post: operations["restore_api_v1_config_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Refit Report
+         * @description The last walk-forward re-fit report (quarterly, after the close), or {} before the first.
+         */
+        get: operations["refit_report_api_v1_refit_get"];
+        put?: never;
+        /**
+         * Refit Now
+         * @description Run the walk-forward re-fit now. ``force`` skips the minimum-cards gate (the report says so).
+         */
+        post: operations["refit_now_api_v1_refit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -992,6 +1117,52 @@ export interface components {
             /** Feeds */
             feeds: string;
         };
+        /** ChallengerRunOut */
+        ChallengerRunOut: {
+            /** Id */
+            id: number;
+            /** Challenger Id */
+            challenger_id: number;
+            /** Champion Id */
+            champion_id: number | null;
+            /**
+             * Start Day
+             * Format: date
+             */
+            start_day: string;
+            /**
+             * End Day
+             * Format: date
+             */
+            end_day: string;
+            /** Champion Replay Id */
+            champion_replay_id: number | null;
+            /** Challenger Replay Id */
+            challenger_replay_id: number | null;
+            /** Status */
+            status: string;
+            /** Champion Metrics */
+            champion_metrics: {
+                [key: string]: unknown;
+            } | null;
+            /** Challenger Metrics */
+            challenger_metrics: {
+                [key: string]: unknown;
+            } | null;
+            /** Delta R */
+            delta_r: number | null;
+            /** Eligible */
+            eligible: boolean | null;
+            /** Reasons */
+            reasons: string[] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
         /** Coverage */
         Coverage: {
             /**
@@ -1037,6 +1208,11 @@ export interface components {
             computed_at: string;
             /** Tables */
             tables: components["schemas"]["DatasetTable"][];
+        };
+        /** DecisionIn */
+        DecisionIn: {
+            /** Note */
+            note: string;
         };
         /** DeliveryStatus */
         DeliveryStatus: {
@@ -1399,6 +1575,31 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** LearnableOut */
+        LearnableOut: {
+            /** Key */
+            key: string;
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+            /** Meaning */
+            meaning: string;
+            /** Base */
+            base: number;
+            /** Value */
+            value: number;
+        };
+        /** LearnedConfigOut */
+        LearnedConfigOut: {
+            /** Base Version */
+            base_version: string;
+            /** Effective Version */
+            effective_version: string;
+            champion: components["schemas"]["ModelVersionOut"] | null;
+            /** Learnable */
+            learnable: components["schemas"]["LearnableOut"][];
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -1455,6 +1656,45 @@ export interface components {
         Me: {
             /** Authenticated */
             authenticated: boolean;
+        };
+        /** ModelVersionOut */
+        ModelVersionOut: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Overrides */
+            overrides: {
+                [key: string]: unknown;
+            };
+            /** Base Version */
+            base_version: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "challenger" | "champion" | "retired" | "rejected";
+            /** Source */
+            source: string;
+            /** Reason */
+            reason: string;
+            /** Trained From */
+            trained_from: string | null;
+            /** Trained To */
+            trained_to: string | null;
+            /** Eval Metrics */
+            eval_metrics: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided Note */
+            decided_note: string | null;
         };
         /** NewsOut */
         NewsOut: {
@@ -1642,6 +1882,27 @@ export interface components {
             /** Duration Ms */
             duration_ms: number | null;
         };
+        /** ProposalIn */
+        ProposalIn: {
+            /**
+             * Changes
+             * @description Dotted learnable key -> new value
+             */
+            changes: {
+                [key: string]: number;
+            };
+            /** Reason */
+            reason: string;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+        };
+        /** ProposalOut */
+        ProposalOut: {
+            model: components["schemas"]["ModelVersionOut"];
+            run: components["schemas"]["ChallengerRunOut"] | null;
+        };
         /**
          * ReactionOut
          * @description Market reaction to an event for one ticker (HLD §5.3.2). ATR units: 5-minute unless named daily.
@@ -1825,6 +2086,16 @@ export interface components {
             };
             /** Llm Mode */
             llm_mode: string;
+        };
+        /** RestoreIn */
+        RestoreIn: {
+            /**
+             * Model Version Id
+             * @description A former champion; null runs the config file as is
+             */
+            model_version_id?: number | null;
+            /** Note */
+            note: string;
         };
         /** ResumeIn */
         ResumeIn: {
@@ -3471,6 +3742,248 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    learned_config_api_v1_config_learned_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnedConfigOut"];
+                };
+            };
+        };
+    };
+    proposals_api_v1_proposals_get: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_proposal_api_v1_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_v1_proposals__model_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_api_v1_proposals__model_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_api_v1_config_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnedConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refit_report_api_v1_refit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    refit_now_api_v1_refit_post: {
+        parameters: {
+            query?: {
+                force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

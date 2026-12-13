@@ -25,7 +25,7 @@ from app.gatekeeper.setup import build_gatekeeper
 from app.gatekeeper.worker import run_gatekeeper
 from app.ingest.calendar import TradingCalendar
 from app.intel.worker import run_global_analyst
-from app.learning.service import run_reviews
+from app.learning.service import run_learning
 from app.nlp.client import NlpClient
 from app.replay.worker import run_replays
 from app.research.setup import build_llm, build_researcher, llm_mode
@@ -84,7 +84,9 @@ async def main() -> None:
         asyncio.create_task(
             run_replays(sessions, cfg, loaded.version, calendar, SystemClock(), stop), name="replays"
         ),
-        asyncio.create_task(run_reviews(sessions, cfg, llm, stop), name="reviews"),
+        asyncio.create_task(
+            run_learning(sessions, loaded, llm, calendar, SystemClock(), redis, stop), name="learning"
+        ),
     ]
     try:
         await stop.wait()

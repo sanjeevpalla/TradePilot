@@ -606,10 +606,33 @@ class ReviewConfig(_Strict):
     worked_then_failed_r: float = 1.0  # best move at least this, then the stop: technical failure
 
 
+class ChallengerConfig(_Strict):
+    """Champion and challenger (HLD §10.3): both replayed on the same recorded days, compared after costs."""
+
+    default_days: int = 20  # trading days replayed when a proposal names no period
+    min_delta_r: float = 0.05  # challenger expectancy must beat the champion's by this much
+    min_trades: int = 30  # entered cards the challenger needs in the period to be judged
+
+
+class RefitConfig(_Strict):
+    """Walk-forward re-fit of weights and thresholds on all priced candidates (HLD §10.3), quarterly."""
+
+    enabled: bool = True
+    min_cards: int = 100  # live paper cards closed before the first re-fit
+    fit_months: int = 4  # fit on this many months, test on the next one
+    min_fit_trades: int = 20  # picks a parameter set needs in a fit window
+    min_test_trades: int = 30  # out-of-sample picks over all test months
+    s_weight: list[float] = Field(default_factory=lambda: [0.4, 0.5, 0.6, 0.7, 0.8])
+    s_min: list[float] = Field(default_factory=lambda: [0.2, 0.25, 0.3, 0.35, 0.4])
+    t_min: list[float] = Field(default_factory=lambda: [0.1, 0.15, 0.2, 0.25, 0.3])
+
+
 class LearningConfig(_Strict):
     """Learning loop (HLD §10.3): scheduled, out-of-sample, approved by the trader."""
 
     reviews: ReviewConfig = Field(default_factory=ReviewConfig)
+    challenger: ChallengerConfig = Field(default_factory=ChallengerConfig)
+    refit: RefitConfig = Field(default_factory=RefitConfig)
 
 
 class AppConfig(_Strict):

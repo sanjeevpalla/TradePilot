@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock
 from app.core.config import AppConfig
 from app.ingest.calendar import TradingCalendar
+from app.learning.challenger import effective
 from app.metrics.service import pause_reason
 from app.strategy.pipeline import run_pipeline
 
@@ -81,7 +82,8 @@ async def run_strategy(
         try:
             async with sessions() as s:
                 paused = await pause_reason(s)
-            run = await run_pipeline(sessions, cfg, config_version, calendar, clock.now(), trigger,
+                eff = await effective(s, cfg, config_version)  # the approved champion, from the next run on
+            run = await run_pipeline(sessions, eff.cfg, eff.version, calendar, clock.now(), trigger,
                                      scope=run_scope, redis=redis, paused=paused)  # fmt: skip
             info = {"run_id": run.id, "trigger": trigger, "candidates": run.candidates, "cards": run.cards}
             log.info("pipeline run", extra=info | {"ms": run.duration_ms})

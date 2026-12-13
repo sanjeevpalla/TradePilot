@@ -12,6 +12,7 @@ from app.core.clock import Clock
 from app.core.config import AppConfig
 from app.db.repos import metrics as repo
 from app.ingest.calendar import TradingCalendar
+from app.learning.overrides import apply
 from app.replay.engine import reset, run_replay
 from app.strategy.worker import in_session
 
@@ -29,13 +30,14 @@ async def requeue_interrupted(sessions: async_sessionmaker[AsyncSession], clock:
         log.info("replay requeued", extra={"replay_id": rp.id})
 
 
-async def claim(sessions: async_sessionmaker[AsyncSession], clock: Clock) -> int | None:
+async def claim(sessions: async_sessionmaker[AsyncSession], clock: Clock) -> tuple[int, dict, str] | None:
+    """(replay id, learned overrides it runs with, its config version), or None when the queue is empty."""
     async with sessions.begin() as s:
         rp = await repo.next_queued(s)
         if rp is None:
             return None
         rp.status, rp.started_at = "running", clock.now()
-        return rp.id
+        return rp.id, dict(rp.overrides or {}), rp.config_version
 
 
 async def run_replays(
@@ -56,11 +58,20 @@ async def run_replays(
         if not cfg.replay.run_in_session and in_session(cfg, calendar, clock):
             continue
         try:
-            rid = await claim(sessions, clock)
-            if rid is None:
+            claimed = await claim(sessions, clock)
+            if claimed is None:
                 continue
-            log.info("replay started", extra={"replay_id": rid})
-            status = await run_replay(sessions, cfg, config_version, calendar, rid, clock.now)
+            rid, overrides, version = claimed
+            log.info("replay started", extra={"replay_id": rid, "overrides": overrides})
+            try:
+                run_cfg = apply(cfg, overrides)
+            except ValueError as e:
+                async with sessions.begin() as s:
+                    await repo.update_replay(s, rid, status="failed", finished_at=clock.now(),
+                                             error=f"overrides do not apply: {e}"[:2000])  # fmt: skip
+                continue
+            run_version = version if overrides else config_version
+            status = await run_replay(sessions, run_cfg, run_version, calendar, rid, clock.now)
             log.info("replay finished", extra={"replay_id": rid, "status": status})
         except Exception:
             log.exception("replay loop failed")
