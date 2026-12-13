@@ -51,7 +51,7 @@ function Row({ e }: { e: Schemas["JournalEntry"] }) {
             <Box sx={{ pb: 2 }}>
               <Typography variant="body2" sx={{ mt: 1 }}>{c.why}</Typography>
               <Typography variant="caption" sx={{ opacity: 0.75 }}>
-                Entry {c.entry_low} – {c.entry_high} · SL {c.sl} · TP1 {c.tp1} · TP2 {c.tp2} ({c.tp2_basis}) · qty {c.qty}
+                Entry {c.entry_low} – {c.entry_high} · SL {c.sl} · targets {c.targets.join(" / ")} ({c.targets_basis}) · qty {c.qty}
               </Typography>
               <CardDetail c={c} />
             </Box>

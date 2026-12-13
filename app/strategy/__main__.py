@@ -60,7 +60,7 @@ async def main(argv: list[str] | None = None) -> None:
             side = "LONG" if c.direction > 0 else "SHORT"
             print(
                 f"CARD {c.id} {c.symbol} {side} {c.setup} {c.conviction}: entry {c.entry_low}-{c.entry_high} "
-                f"SL {c.sl} TP1 {c.tp1} TP2 {c.tp2} ({c.tp2_basis}) qty {c.qty} risk Rs {c.risk_amount:,.0f}"
+                f"SL {c.sl} targets {c.targets} ({c.targets_basis}) qty {c.qty} risk Rs {c.risk_amount:,.0f}"
             )
             print(f"    {c.why}")
         seen: set[str] = set()

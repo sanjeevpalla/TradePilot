@@ -10,8 +10,11 @@ from app.delivery.tracker import Levels, track
 from tests.test_reaction import IST, B
 
 T0 = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
-LONG = Levels(1, 99.0, 100.0, 98.0, 102.0, 104.0, T0 + timedelta(minutes=45), T0.replace(hour=15, minute=15))
-SHORT = Levels(-1, 100.0, 101.0, 102.0, 98.0, 96.0, LONG.valid_until, LONG.force_exit_at)
+# R = 2 from the worst fill 100: targets at 2R, 2.5R and 3R
+LONG = Levels(
+    1, 99.0, 100.0, 98.0, (104.0, 105.0, 106.0), T0 + timedelta(minutes=45), T0.replace(hour=15, minute=15)
+)
+SHORT = Levels(-1, 100.0, 101.0, 102.0, (96.0, 95.0, 94.0), LONG.valid_until, LONG.force_exit_at)
 
 
 def bars(*hl: tuple[float, float], start: datetime = T0) -> list[B]:
@@ -25,22 +28,37 @@ def now_after(bs) -> datetime:
     return bs[-1].ts + timedelta(minutes=1)
 
 
-def test_full_winner_books_half_at_tp1():
-    bs = bars((100.5, 101), (99.8, 100.4), (100.5, 102.2), (101, 104.1))
+def test_full_ladder_books_equal_parts():
+    bs = bars((100.5, 101), (99.8, 100.4), (100.5, 104.2), (104.5, 105.1), (104.6, 106.1))
     tr = track(LONG, bs, now_after(bs))
-    assert [e[1] for e in tr.events] == ["triggered", "tp1", "tp2"]
-    assert tr.status == "tp2" and tr.r_multiple == pytest.approx(0.5 * 1 + 0.5 * 2)  # R = 2
+    assert [e[1] for e in tr.events] == ["triggered", "tp1", "tp2", "tp3", "target"]
+    assert tr.status == "target" and tr.targets_hit == 3 and tr.exit_orders == 3
+    assert tr.r_multiple == pytest.approx(2.5)
 
 
-def test_stop_before_tp1_and_break_even_after():
+def test_stop_before_tp1_break_even_and_trailing_stop():
     bs = bars((99.5, 100.2), (97.9, 99.0))
-    assert track(LONG, bs, now_after(bs)).r_multiple == -1.0
-    bs = bars((99.5, 100.2), (100.5, 102.1), (99.9, 101.0))
     tr = track(LONG, bs, now_after(bs))
-    assert tr.status == "break_even" and tr.r_multiple == pytest.approx(0.5)
+    assert tr.status == "sl" and tr.r_multiple == -1.0 and tr.exit_orders == 1
+    bs = bars((99.5, 100.2), (100.5, 104.1), (99.9, 103.0))  # TP1, then back to entry
+    tr = track(LONG, bs, now_after(bs))
+    assert (
+        tr.status == "break_even" and tr.r_multiple == pytest.approx(2 / 3, abs=1e-3) and tr.exit_orders == 2
+    )
+    bs = bars((99.5, 100.2), (100.5, 105.1), (103.9, 104.5))  # TP1 + TP2, then back to TP1
+    tr = track(LONG, bs, now_after(bs))
+    assert tr.status == "trail_stop" and tr.targets_hit == 2
+    assert tr.r_multiple == pytest.approx((2 + 2.5 + 2) / 3, abs=1e-3)
     # both stop and TP1 inside one candle: the stop is assumed first
-    bs = bars((99.5, 100.2), (97.5, 102.5))
+    bs = bars((99.5, 100.2), (97.5, 104.5))
     assert track(LONG, bs, now_after(bs)).status == "sl"
+
+
+def test_single_target_closes_whole():
+    one = Levels(1, 99.0, 100.0, 98.0, (104.0,), LONG.valid_until, LONG.force_exit_at)
+    bs = bars((99.5, 100.2), (100.5, 104.1))
+    tr = track(one, bs, now_after(bs))
+    assert tr.status == "target" and tr.r_multiple == pytest.approx(2.0) and tr.exit_orders == 1
 
 
 def test_expiry_and_untriggered_states():
@@ -53,7 +71,7 @@ def test_expiry_and_untriggered_states():
 
 def test_force_exit_at_1515():
     end = T0.replace(hour=15, minute=15)
-    late = Levels(1, 99.0, 100.0, 98.0, 102.0, 104.0, T0.replace(hour=15, minute=0), end)
+    late = Levels(1, 99.0, 100.0, 98.0, (104.0,), T0.replace(hour=15, minute=0), end)
     start = T0.replace(hour=14, minute=50)
     bs = bars(*[(99.5, 100.5)] + [(100.2, 100.8)] * 30, start=start)
     tr = track(late, bs, now_after(bs))
@@ -62,7 +80,7 @@ def test_force_exit_at_1515():
 
 
 def test_short_mirror():
-    bs = bars((100.6, 101.2), (97.9, 100.5), (95.9, 98.0))
+    bs = bars((100.6, 101.2), (95.9, 100.5), (93.9, 97.0))
     tr = track(SHORT, bs, now_after(bs))
-    assert [e[1] for e in tr.events] == ["triggered", "tp1", "tp2"]
-    assert tr.r_multiple == pytest.approx(0.5 * 1 + 0.5 * 2)  # R = 2 from the worst fill 100
+    assert [e[1] for e in tr.events] == ["triggered", "tp1", "tp2", "tp3", "target"]
+    assert tr.r_multiple == pytest.approx(2.5)  # from the worst fill 100

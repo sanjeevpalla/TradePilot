@@ -465,8 +465,9 @@ class PlanConfig(_Strict):
     sl_atr: float = 1.5  # SL = worst entry - 1.5 ATR, or the swing low - 0.1 ATR if tighter
     swing_buffer_atr: float = 0.1
     max_sl_pct: float = 1.2  # veto 11: SL farther than this % of price
-    tp2_min_r: float = 1.5
-    tp2_cap_r: float = 2.0  # no level >= 1.5R: TP2 = 2R and conviction one step lower
+    tp1_r: float = 2.0  # first target, in R from the worst fill
+    tp_step_r: float = 0.5  # each next target this much further
+    max_targets: int = Field(6, ge=1, le=9)  # the ladder stops at the next chart level, or after this many
     breakout_rvol: float = 1.5
     breakout_zone_atr: float = 0.2  # breakout entry zone: OR high to OR high + this ATR
     valid_min: int = 45
@@ -478,7 +479,6 @@ class PlanConfig(_Strict):
 class DeliveryConfig(_Strict):
     """Card delivery and lifecycle (HLD §5.6, §7.3)."""
 
-    tp1_fraction: float = 0.5  # share booked at TP1; the stop then moves to entry
     explain_timeout_s: float = 8.0  # LLM "Why" budget; the template stays when it runs out
     journal_sync_s: int = 60  # Kite orders / trades read every this many seconds in session
     match_window_min: int = 90  # a fill matches a card from approval to this many minutes after

@@ -33,7 +33,7 @@ def test_charges_zerodha_intraday():
 
 def test_net_r_after_slippage_and_costs():
     # R = 10 per share, 100 shares: Rs 1000 risk
-    win = net_r(C, Trade(1, 1000, 10, 100, 2.0, "tp2"))
+    win = net_r(C, Trade(1, 1000, 10, 100, 2.0, "target"))
     slip = 0.0005 * (1000 + 1020) / 10
     assert 2.0 - slip - 0.2 < win < 2.0 - slip  # costs ~ Rs 140 = 0.14 R
     assert net_r(C, Trade(1, 1000, 10, 100, -1.0, "sl")) < -1.0
@@ -42,7 +42,7 @@ def test_net_r_after_slippage_and_costs():
 
 
 def o(day: int, r: float, key: str = "") -> Outcome:
-    return Outcome(D0 + timedelta(days=day), "X", 1, r, "tp2" if r > 0 else "sl", key)
+    return Outcome(D0 + timedelta(days=day), "X", 1, r, "target" if r > 0 else "sl", key)
 
 
 def test_perf_drawdown_profit_factor_and_months():
@@ -70,15 +70,20 @@ def test_gates():
 
 
 def plan(direction: int, entry: float = 100.0) -> dict:
-    return {"entry_low": entry - 1, "entry_high": entry, "r": 2.0, "sl": entry - 2, "tp1": entry + 2,
-            "tp2": entry + 4}  # fmt: skip
+    return {
+        "entry_low": entry - 1,
+        "entry_high": entry,
+        "r": 2.0,
+        "sl": entry - 2,
+        "targets": [entry + 4, entry + 5],
+    }
 
 
 def cand(
     sym: str, minute: int, s: float, t: float, *, react="confirming", rvol=1.0, day=D0, out=None, grade="A"
 ):
     ts = datetime.combine(day, time(10, minute), IST)
-    outs = out or {1: ("tp2", 1.5), -1: ("sl", -1.0)}
+    outs = out or {1: ("target", 1.5), -1: ("sl", -1.0)}
     return Cand(ts, day, sym, s, t, 0.6 * s + 0.4 * t, grade, react, "trending", rvol,
                 {1: plan(1), -1: plan(-1)}, outs)  # fmt: skip
 
@@ -101,7 +106,7 @@ def test_baseline_selection_and_scorers():
     assert [(p.cand.symbol, p.direction) for p in fade] == [("C", 1)]
     # outcome after costs, in the chosen direction
     out = outcome_of(Pick(cs[0], 1), C, SC)
-    assert out is not None and out.status == "tp2" and 1.3 < out.r < 1.5 and out.gross_r == 1.5
+    assert out is not None and out.status == "target" and 1.3 < out.r < 1.5 and out.gross_r == 1.5
     assert outcome_of(Pick(cand("E", 0, 0.5, 0.3, out={1: ("expired", 0.0)}), 1), C, SC) is None
 
 
@@ -114,7 +119,9 @@ def test_random_baseline_is_reproducible():
 
 
 def test_veto_value_counts_a_setup_once():
-    rows = [Rejected(D0, "A", 1, 3, "liquidity", "tp2", 2.0, plan(1)) for _ in range(5)]  # 5 runs, one setup
+    rows = [
+        Rejected(D0, "A", 1, 3, "liquidity", "target", 2.0, plan(1)) for _ in range(5)
+    ]  # 5 runs, one setup
     rows += [Rejected(D0, "B", 1, 3, "liquidity", "expired", 0.0, plan(1))]
     rows += [Rejected(D0, "C", -1, 7, "time", None, None, None)]
     v = {x.n: x for x in veto_value(rows, C, SC, review_min=1, review_avg=0.1)}
@@ -125,15 +132,15 @@ def test_veto_value_counts_a_setup_once():
 
 def test_kill_switch_triggers():
     k = KillSwitchConfig()
-    win, loss = Closed(1.0, "tp2"), Closed(-1.0, "sl")
+    win, loss = Closed(1.0, "target"), Closed(-1.0, "sl")
     assert should_pause([win] * 10, k)[0] is None
     assert "in a row" in should_pause([win, loss, loss, loss, loss, loss], k)[0]
-    reason, m = should_pause([Closed(0.2, "tp2"), Closed(-0.5, "force_exit")] * 10, k)
+    reason, m = should_pause([Closed(0.2, "target"), Closed(-0.5, "force_exit")] * 10, k)
     assert reason and "rolling expectancy" in reason and m["window"] == 20
     assert (
         should_pause([Closed(-0.5, "force_exit")] * 5, k)[0] is None
     )  # fewer than 20: no expectancy trigger
-    reason, _ = should_pause([Closed(5, "tp2")] + [Closed(-1, "sl"), Closed(-1, "force_exit")] * 5, k)
+    reason, _ = should_pause([Closed(5, "target")] + [Closed(-1, "sl"), Closed(-1, "force_exit")] * 5, k)
     assert reason and "drawdown" in reason
     assert should_pause([loss] * 6, KillSwitchConfig(enabled=False))[0] is None
 

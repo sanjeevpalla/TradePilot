@@ -195,9 +195,8 @@ def v11_plan(m, k, vc, sc, tz) -> VetoResult:
         return _r(11, "reject", "no battle plan (no ATR)")
     if p.sl_pct > sc.plan.max_sl_pct:
         return _r(11, "reject", f"stop {p.sl_pct:.2f}% away > {sc.plan.max_sl_pct}%", sl_pct=p.sl_pct)
-    reward = abs(p.tp2 - (p.entry_high if k.direction > 0 else p.entry_low)) / p.r
-    if reward < sc.plan.tp2_min_r - 1e-9:
-        return _r(11, "reject", f"TP2 only {reward:.2f}R away", tp2_r=round(reward, 2))
+    if p.blocked_by:
+        return _r(11, "reject", f"{p.blocked_by} blocks TP1 at {sc.plan.tp1_r:g}R", blocked_by=p.blocked_by)
     return _r(11)
 
 

@@ -152,7 +152,11 @@ async def test_pipeline_run_stores_candidates_and_a_card(sessions):  # noqa: F81
             assert cand.selected, cand.reason
             if cand.selected:
                 card = (await s.scalars(select(TradeCard).where(TradeCard.candidate_id == cand.id))).one()
-                assert card.direction == 1 and card.qty > 0 and card.sl < card.entry_low < card.tp1 < card.tp2
+                assert (
+                    card.direction == 1
+                    and card.qty > 0
+                    and card.sl < card.entry_low < card.targets[0] <= card.targets[-1]
+                )
                 assert card.valid_until == t + timedelta(minutes=45)
                 assert len(cand.veto_results) == 11
                 assert card.why_source == "template" and "S +0.49" in card.why
@@ -170,7 +174,9 @@ async def _delivery(sm, cfg, t):
         c = (await s.scalars(select(TradeCard).where(TradeCard.symbol == SYM))).one()
     start = t.replace(second=0) + timedelta(minutes=1)
     mid = (c.entry_low + c.entry_high) / 2
-    hl = [(c.entry_low, c.entry_high), (mid, c.tp1 + 0.01), (c.tp1, c.tp2 + 0.01)]
+    tps, n = c.targets, len(c.targets)
+    hl = [(c.entry_low, c.entry_high), (mid, tps[0] + 0.01), (tps[0], tps[-1] + 0.01)]
+    hits = [f"tp{i}" for i in range(1, n + 1)]
     async with sm.begin() as s:
         s.add_all(
             Candle(symbol=SYM, interval="1m", ts=start + timedelta(minutes=i), o=(lo + hi) / 2, h=hi, l=lo,
@@ -181,36 +187,35 @@ async def _delivery(sm, cfg, t):
     ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=1, seconds=3))
     assert [x.status for x in ch] == ["triggered"]
     ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=4))
-    assert [x.status for x in ch] == ["tp1", "tp2"]
+    assert [x.status for x in ch] == [*hits, "target"]
     assert await track_cards(sm, cfg, DAY, start + timedelta(minutes=5)) == []  # final: nothing more
     async with sm() as s:
         c = await s.get(TradeCard, c.id)
-        assert c.status == "tp2" and c.exit_price == c.tp2 and c.triggered_at == start
-        assert c.theoretical_r == pytest.approx(
-            0.5 * (c.tp1 - c.entry_high) / c.r + 0.5 * (c.tp2 - c.entry_high) / c.r, abs=1e-3
-        )
+        assert c.status == "target" and c.exit_price == tps[-1] and c.triggered_at == start
+        assert c.targets_hit == n
+        assert c.theoretical_r == pytest.approx(sum((x - c.entry_high) / c.r for x in tps) / n, abs=1e-3)
         evs = (await s.scalars(select(CardEvent.status).where(CardEvent.card_id == c.id))).all()
-        assert sorted(evs) == ["tp1", "tp2", "triggered"]
+        assert sorted(evs) == sorted([*hits, "target", "triggered"])
     # delivery: no LLM, no Telegram: the template "Why" stays, the card is marked sent once
     sent = await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t)
     assert sent == [c.id]
     assert await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t) == []
-    # journal: a Kite buy in the zone and a sell at TP2
+    # journal: a Kite buy in the zone and a sell at the last target
     ist = start.astimezone(IST)
     kite = [
         {"trade_id": "T1", "order_id": "O1", "exchange": "NSE", "tradingsymbol": SYM, "product": "MIS",
          "average_price": c.entry_high, "quantity": c.qty, "transaction_type": "BUY",
          "fill_timestamp": f"{ist:%Y-%m-%d %H:%M}:20"},
         {"trade_id": "T2", "order_id": "O2", "exchange": "NSE", "tradingsymbol": SYM, "product": "MIS",
-         "average_price": c.tp2, "quantity": c.qty, "transaction_type": "SELL",
+         "average_price": tps[-1], "quantity": c.qty, "transaction_type": "SELL",
          "fill_timestamp": f"{(ist + timedelta(minutes=3)):%Y-%m-%d %H:%M}:10"},
     ]  # fmt: skip
     out = await sync_journal(sm, kite, DAY, start + timedelta(minutes=5), cfg.delivery.match_window_min)
     assert out == {"fills": 2, "new": 2, "matched": 2}
     async with sm() as s:
         j = await s.get(Journal, c.id)
-        assert j.taken and j.entry_qty == c.qty and j.exit_reason == "tp2"
-        assert j.r_multiple == pytest.approx((c.tp2 - c.entry_high) / c.r, abs=1e-3)
+        assert j.taken and j.entry_qty == c.qty and j.exit_reason == "target"
+        assert j.r_multiple == pytest.approx((tps[-1] - c.entry_high) / c.r, abs=1e-3)
     again = await sync_journal(sm, kite, DAY, start + timedelta(minutes=6), cfg.delivery.match_window_min)
     assert again == {"fills": 2, "new": 0, "matched": 0}
     # counterfactuals after the forced exit
@@ -218,4 +223,4 @@ async def _delivery(sm, cfg, t):
     assert n >= 1
     async with sm() as s:
         cand = await s.get(Candidate, c.candidate_id)
-        assert cand.theoretical_outcome == "tp2" and cand.tracked_at is not None
+        assert cand.theoretical_outcome == "target" and cand.tracked_at is not None

@@ -1973,12 +1973,12 @@ export interface components {
             entry_high: number;
             /** Sl */
             sl: number;
-            /** Tp1 */
-            tp1: number;
-            /** Tp2 */
-            tp2: number;
-            /** Tp2 Basis */
-            tp2_basis: string;
+            /** Targets */
+            targets: number[];
+            /** Targets Basis */
+            targets_basis: string;
+            /** Targets Hit */
+            targets_hit: number;
             /** R */
             r: number;
             /** Qty */

@@ -22,7 +22,8 @@ T0 = datetime(2026, 12, 14, 10, 30, 2, tzinfo=IST)
 def card(**kw) -> TradeCard:
     base = dict(
         id=7, candidate_id=1, trading_day=T0.date(), symbol="ABC", direction=1, setup="pullback",
-        entry_low=99.0, entry_high=100.0, sl=98.0, tp1=102.0, tp2=104.0, tp2_basis="PDH", r=2.0, qty=250,
+        entry_low=99.0, entry_high=100.0, sl=98.0, targets=[104.0, 105.0, 106.0], targets_basis="PDH at 3.2R",
+        targets_hit=0, r=2.0, qty=250,
         risk_amount=500.0, risk_pct=0.75, conviction="Medium", evidence_grade="A", s=0.49, t=0.31,
         score=0.42, late=False, bias_label="bullish", regime="trending", reaction_state="confirming",
         why="ABC wins order; price above VWAP (S +0.49, T +0.31).", why_source="template", cluster_id=None,
@@ -160,7 +161,7 @@ async def test_telegram_send_and_notifier_once():
     assert not await n.once("card:7", "again")  # once only
     assert len(sent) == 1 and sent[0]["chat_id"] == "42" and sent[0]["parse_mode"] == "HTML"
     text = sent[0]["text"]
-    assert "<b>ABC · LONG</b>" in text and "Entry <b>99 – 100</b>" in text and "TP2 104 (PDH, 2.0R)" in text
+    assert "<b>ABC · LONG</b>" in text and "Entry <b>99 – 100</b>" in text and "TP1 104 (2.0R)" in text
     assert "flat by 15:15" in text
     await tg.aclose()
     off = Notifier(Telegram("", ""), None)
@@ -178,9 +179,18 @@ async def test_telegram_failure_allows_retry():
 
 def test_status_text():
     c = card(theoretical_r=1.5)
-    assert status_text(c, "tp2", 104.0) == "<b>ABC LONG</b>: TP2 hit: target reached at 104 · +1.50R"
+    assert status_text(c, "target", 106.0) == "<b>ABC LONG</b>: last target hit: fully booked at 106 · +1.50R"
+    assert status_text(c, "tp1", 104.0) == "<b>ABC LONG</b>: TP1 hit: part booked, move SL to entry at 104"
+    assert status_text(c, "tp2", 105.0).endswith("TP2 hit: part booked, move SL to TP1 at 105")
+    assert status_text(c, "trail_stop", 104.0).endswith("previous target at 104 · +1.50R")
     assert "entry zone reached at 100" in status_text(c, "triggered", 100.0)
     assert status_text(c, "expired", 100.0).endswith("expired: entry not reached in time")
+
+
+def test_card_text_lists_the_ladder():
+    text = card_text(card())
+    assert "TP1 104 (2.0R) · TP2 105 (2.5R) · TP3 106 (3.0R)" in text
+    assert "Ladder ends at PDH at 3.2R · book ~83 at each TP · SL trails up" in text
 
 
 class FakeLlm:

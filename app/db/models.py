@@ -483,7 +483,8 @@ class MarketBias(Base):
 
 # -- Milestone 6: strategy layer (HLD §5.4-5.5, §8.2) ------------------------------------------------------
 
-CARD_STATUSES = ("new", "triggered", "tp1", "tp2", "sl", "break_even", "expired", "force_exit")
+CARD_STATUSES = ("new", "triggered", *(f"tp{i}" for i in range(1, 10)),
+                 "target", "sl", "break_even", "trail_stop", "expired", "force_exit")  # fmt: skip
 
 
 class PipelineRun(Base):
@@ -539,7 +540,7 @@ class Candidate(Base):
     conviction: Mapped[str | None] = mapped_column(String(6))
     price: Mapped[float | None] = mapped_column(Float)
     selected: Mapped[bool] = mapped_column(Boolean)
-    theoretical_outcome: Mapped[str | None] = mapped_column(String(10))
+    theoretical_outcome: Mapped[str | None] = mapped_column(String(12))
     theoretical_r: Mapped[float | None] = mapped_column(Float)
     tracked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
@@ -560,9 +561,9 @@ class TradeCard(Base):
     entry_low: Mapped[float] = mapped_column(Float)
     entry_high: Mapped[float] = mapped_column(Float)
     sl: Mapped[float] = mapped_column(Float)
-    tp1: Mapped[float] = mapped_column(Float)
-    tp2: Mapped[float] = mapped_column(Float)
-    tp2_basis: Mapped[str] = mapped_column(String(12))
+    targets: Mapped[list[float]] = mapped_column(ARRAY(Float))  # TP1 (2R), then every 0.5R; equal parts
+    targets_basis: Mapped[str] = mapped_column(String(24))  # what ended the ladder: "R2 at 3.2R" / "max 6"
+    targets_hit: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     r: Mapped[float] = mapped_column(Float)
     qty: Mapped[int] = mapped_column(Integer)
     risk_amount: Mapped[float] = mapped_column(Float)

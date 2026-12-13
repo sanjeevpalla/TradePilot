@@ -74,9 +74,9 @@ def test_pullback_plan_long(cfg):
     assert p.setup == "pullback" and (p.entry_low, p.entry_high) == (999.0, 1000.0)
     # worst fill 1000; 1000 - 1.5 ATR = 994; swing low 996 - 0.4 = 995.6 is tighter
     assert p.sl == 995.6 and p.r == pytest.approx(4.4)
-    assert p.tp1 == pytest.approx(1004.4)
-    # pivot 998.33: R1 1011.67, PDH 1015, CPR top 998.33 (too close): the nearest beyond 1.5R is R1
-    assert p.tp2 == 1011.65 and p.tp2_basis == "R1" and not p.tp2_capped
+    # ladder 2R, 2.5R, ...: 1008.8, 1011, 1013.2; pivot 998.33: R1 1011.67 is the first level ahead (CPR top
+    # 1000 is behind the price), past TP1, so the ladder stops at the last step before it
+    assert p.targets == [1008.8, 1011.0] and p.targets_basis == "R1 at 2.7R" and p.blocked_by is None
     assert p.valid_until == T + timedelta(minutes=45)
 
 
@@ -90,14 +90,21 @@ def test_breakout_plan_and_short_mirror(cfg):
     assert s.sl == pytest.approx(1001.0) and s.r == pytest.approx(
         6.0
     )  # 995 + 1.5 ATR; swing 1003.4 is looser
-    assert s.tp1 == pytest.approx(989.0)
-    assert s.tp2_basis == "PDL" and s.tp2 == 985.0  # S1 975 is farther, CPR bottom too close
+    # TP1 at 2R = 983, but PDL 985 sits before it: veto 11 rejects this one
+    assert s.blocked_by == "PDL at 1.7R" and s.targets == [983.0] and s.targets_basis == "S1 at 2.2R"
 
 
-def test_tp2_cap_and_validity_end(cfg):
+def test_open_ladder_and_validity_end(cfg):
     p = battle_plan(tech(levels=None), 1, 1002.0, T.replace(hour=14, minute=50), cfg.strategy.plan, IST)
-    assert p.tp2_capped and p.tp2_basis == "2R cap" and p.tp2 == pytest.approx(1008.8)
+    assert p.targets_basis == "max 6" and p.targets == [1008.8, 1011.0, 1013.2, 1015.4, 1017.6, 1019.8]
     assert p.valid_until == T.replace(hour=15, minute=15)  # never past the forced exit
+
+
+def test_level_before_tp1_is_rejected(cfg):
+    k = ticker(cfg)
+    k = replace(k, plan=replace(k.plan, blocked_by="R1 at 1.4R"))
+    res = chain(cfg, k=k)
+    assert last(res) == (11, "reject") and res[-1].reason == "R1 at 1.4R blocks TP1 at 2R"
 
 
 def test_position_size(cfg):
@@ -176,15 +183,12 @@ def test_modifiers_and_overrides(cfg):
 
 def test_conviction_rules():
     sc = StrategyConfig()
-    kw = dict(
-        bias_label="bullish", direction=1, clean=True, late=False, tp2_capped=False, bias_conflict=False
-    )
+    kw = dict(bias_label="bullish", direction=1, clean=True, late=False, bias_conflict=False)
     assert conviction_for(0.7, sc, grade="A", **kw) == "High"
     assert conviction_for(0.7, sc, grade="B", **kw) == "Medium"  # grade B caps at Medium
     assert conviction_for(0.7, sc, grade="A", **(kw | {"bias_label": "neutral"})) == "Medium"
     assert conviction_for(0.5, sc, grade="A", **kw) == "Medium"
     assert conviction_for(0.35, sc, grade="A", **kw) == "Low"
-    assert conviction_for(0.7, sc, grade="A", **(kw | {"tp2_capped": True})) == "Medium"
     assert conviction_for(0.7, sc, grade="A", **(kw | {"late": True})) == "Low"
     assert conviction_for(0.7, sc, grade="A", **(kw | {"clean": False})) == "Medium"
 
@@ -245,6 +249,7 @@ def test_late_halves_s_and_short_side(cfg):
             rsi=40.0,
             oi_state="short_buildup",
             swing_high=1003.0,
+            levels=daily_levels(1020.0, 970.0, 1000.0),  # S1 973.33 leaves room past TP1 983
             score=TechScore(-0.6, {}),
         ),
         adv_cr=500.0,

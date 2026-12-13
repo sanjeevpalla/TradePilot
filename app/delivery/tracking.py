@@ -30,7 +30,9 @@ class Change:
 
 
 def card_levels(c: TradeCard) -> Levels:
-    return Levels(c.direction, c.entry_low, c.entry_high, c.sl, c.tp1, c.tp2, c.valid_until, c.force_exit_at)
+    return Levels(
+        c.direction, c.entry_low, c.entry_high, c.sl, tuple(c.targets), c.valid_until, c.force_exit_at
+    )
 
 
 def plan_levels(direction: int, plan: dict) -> Levels:
@@ -39,8 +41,7 @@ def plan_levels(direction: int, plan: dict) -> Levels:
         float(plan["entry_low"]),
         float(plan["entry_high"]),
         float(plan["sl"]),
-        float(plan["tp1"]),
-        float(plan["tp2"]),
+        tuple(float(x) for x in (plan.get("targets") or [plan["tp1"], plan["tp2"]])),
         datetime.fromisoformat(plan["valid_until"]),
         datetime.fromisoformat(plan["force_exit_at"]),
     )
@@ -54,6 +55,7 @@ def _card_values(tr: Track) -> dict:
         v["triggered_at"] = tr.triggered_at
     if tr.final:
         v |= {"closed_at": tr.closed_at, "exit_price": tr.exit_price, "theoretical_r": tr.r_multiple}
+    v["targets_hit"] = tr.targets_hit
     return v
 
 
@@ -66,7 +68,7 @@ async def track_cards(
     async with sessions.begin() as s:
         for c in await repo.open_cards(s, day, replay_id):
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
-            tr = track(card_levels(c), bars, t, cfg.delivery.tp1_fraction)
+            tr = track(card_levels(c), bars, t)
             if not tr.events:
                 continue
             new = set(await repo.add_events(s, c.id, tr.events))
@@ -77,11 +79,12 @@ async def track_cards(
     return sorted(changes, key=lambda x: x.ts)
 
 
-def _outcome(lv: Levels, bars: list, t: datetime, frac: float) -> tuple[str, float | None] | None:
+def _outcome(lv: Levels, bars: list, t: datetime) -> tuple[str, float | None, int] | None:
+    """(final status, theoretical R, exit orders), or None while still open."""
     if not bars:
-        return "no_data", None
-    tr = track(lv, bars, t, frac)
-    return (tr.status, tr.r_multiple) if tr.final else None
+        return "no_data", None, 0
+    tr = track(lv, bars, t)
+    return (tr.status, tr.r_multiple, tr.exit_orders) if tr.final else None
 
 
 async def price_candidates(
@@ -90,7 +93,6 @@ async def price_candidates(
     """Theoretical outcome of each candidate's plan, and of its shadow plans in both directions, once the
     trading window is over by ``t`` (veto counterfactuals and baselines, HLD §10.2)."""
     delay = cfg.market_data.candle_available_delay_s
-    frac = cfg.delivery.tp1_fraction
     n = 0
     async with sessions.begin() as s:
         cache: dict[str, list] = {}
@@ -105,13 +107,13 @@ async def price_candidates(
             bars = [b for b in cache[cand.symbol] if b.ts >= cand.ts]
             status, r = None, None
             if main:
-                out = _outcome(plan_levels(cand.direction, main), bars, t, frac)
+                out = _outcome(plan_levels(cand.direction, main), bars, t)
                 if out is None:
                     continue
-                status, r = out
+                status, r, _ = out
             shadow = None
             if plans:
-                outs = {k: _outcome(plan_levels(int(k), v), bars, t, frac) for k, v in plans.items()}
+                outs = {k: _outcome(plan_levels(int(k), v), bars, t) for k, v in plans.items()}
                 shadow = dict(cand.shadow or {}) | {"outcomes": {k: list(o) for k, o in outs.items() if o}}
             await repo.set_candidate_outcome(s, cand.id, status, r, t, shadow=shadow)
             n += 1

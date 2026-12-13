@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from app.core.config import CostsConfig, StrategyConfig
-from app.metrics.costs import NO_TRADE, Trade, default_qty, net_r
+from app.metrics.costs import NO_TRADE, Trade, default_qty, estimated_hits, exit_count, net_r
 from app.metrics.stats import Outcome
 
 
@@ -35,7 +35,7 @@ class Cand:
     regime: str | None
     rvol: float | None
     plans: dict[int, dict] = field(default_factory=dict)
-    outcomes: dict[int, tuple[str, float | None]] = field(default_factory=dict)
+    outcomes: dict[int, tuple[str, float | None, int]] = field(default_factory=dict)  # (status, R, exits)
 
 
 Rule = Callable[[Cand], tuple[int, float] | None]  # -> (direction, rank: higher is better) or None
@@ -142,7 +142,7 @@ def outcome_of(p: Pick, costs: CostsConfig, sc: StrategyConfig, key: str = "") -
     entry = float(plan["entry_high"] if p.direction > 0 else plan["entry_low"])
     r = float(plan["r"])
     qty = default_qty(sc.capital, sc.risk_pct["Medium"], r)
-    net = net_r(costs, Trade(p.direction, entry, r, qty, float(o[1]), o[0]))
+    net = net_r(costs, Trade(p.direction, entry, r, qty, float(o[1]), o[0], o[2] if len(o) > 2 else 1))
     return Outcome(p.cand.day, p.cand.symbol, p.direction, net, o[0], key, float(o[1]))
 
 
@@ -184,8 +184,9 @@ def veto_value(rows: Sequence[Rejected], costs: CostsConfig, sc: StrategyConfig,
             continue
         entry = float(x.plan["entry_high"] if x.direction > 0 else x.plan["entry_low"])
         r = float(x.plan["r"])
+        hits = estimated_hits(x.outcome, len(x.plan.get("targets") or [0, 0]))
         net = net_r(costs, Trade(x.direction, entry, r, default_qty(sc.capital, sc.risk_pct["Medium"], r),
-                                 x.gross_r, x.outcome))  # fmt: skip
+                                 x.gross_r, x.outcome, exit_count(x.outcome, hits)))  # fmt: skip
         v.entered += 1
         v.total_r = round(v.total_r + net, 4)
     for v in out.values():

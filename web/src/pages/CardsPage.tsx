@@ -71,10 +71,16 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
       <Stack direction="row" spacing={4} useFlexGap sx={{ mt: 2, flexWrap: "wrap" }}>
         <Level label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`} sub={`valid until ${fmtIst(c.valid_until)}`} />
         <Level label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} color="error.main" />
-        <Level label="TP1" value={inr(c.tp1)} sub={`${rr(c.tp1)}, then SL to entry`} color="success.main" />
-        <Level label="TP2" value={inr(c.tp2)} sub={`${c.tp2_basis}, ${rr(c.tp2)}`} color="success.main" />
+        {c.targets.map((x, i) => (
+          <Level key={i} label={`TP${i + 1}${i < c.targets_hit ? " ✓" : ""}`} value={inr(x)}
+            sub={`${rr(x)}, then SL to ${i === 0 ? "entry" : `TP${i}`}`} color="success.main" />
+        ))}
         <Level label="Quantity" value={`${c.qty.toLocaleString("en-IN")}`} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
       </Stack>
+      <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.75 }}>
+        Book an equal part (~{Math.floor(c.qty / c.targets.length).toLocaleString("en-IN")} shares) at each target ·
+        ladder ends at {c.targets_basis} · after each target the stop moves up
+      </Typography>
       <Typography variant="caption" sx={{ display: "block", mt: 1.5, opacity: 0.75 }}>
         S {c.s.toFixed(2)} · T {c.t.toFixed(2)} · Score {c.score.toFixed(2)} · bias {c.bias_label ?? "n/a"} · regime{" "}
         {c.regime ?? "n/a"} · reaction {c.reaction_state ?? "n/a"} · issued {fmtIst(c.approved_at)} · flat by{" "}

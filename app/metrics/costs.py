@@ -3,8 +3,9 @@
 The theoretical result already uses the worst fill in the entry zone. On top: slippage of
 ``slippage_pct`` on each side, and the charges of every executed order (brokerage per order, STT on the
 sell side, exchange and SEBI charges on both, stamp duty on the buy side, GST on brokerage + exchange +
-SEBI). Exits: two orders when half was booked at TP1, else one. The average exit price is the one that
-gives the gross R, so ``net_r`` is exact for one exit and close for two.
+SEBI). Exits: one order per target booked plus one for what was left (equal parts on the target ladder).
+The average exit price is the one that gives the gross R, so ``net_r`` is exact for one exit and close
+for several.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ from dataclasses import dataclass
 
 from app.core.config import CostsConfig
 
-SPLIT_EXIT = ("tp2", "break_even")  # half at TP1, the rest later: two exit orders
 NO_TRADE = ("expired", "no_data", "new")
 
 
@@ -25,6 +25,17 @@ class Trade:
     qty: int
     gross_r: float
     status: str
+    exits: int = 1  # exit orders
+
+
+def exit_count(status: str, targets_hit: int) -> int:
+    """Exit orders of a closed trade: one per target booked, plus one for the rest unless all were booked."""
+    return max(1, targets_hit + (0 if status == "target" else 1))
+
+
+def estimated_hits(status: str, n_targets: int) -> int:
+    """Targets hit when only the final status is known (the least the status implies)."""
+    return {"target": n_targets, "trail_stop": 2, "break_even": 1}.get(status, 0)
 
 
 def charges(
@@ -51,7 +62,7 @@ def net_r(c: CostsConfig, t: Trade) -> float:
         return 0.0
     exit_avg = t.entry + t.direction * t.gross_r * t.r
     slip_r = c.slippage_pct / 100 * (t.entry + exit_avg) / t.r
-    cost = charges(c, t.direction, t.entry, exit_avg, t.qty, 2 if t.status in SPLIT_EXIT else 1)
+    cost = charges(c, t.direction, t.entry, exit_avg, t.qty, max(1, t.exits))
     return round(t.gross_r - slip_r - cost / (t.qty * t.r), 4)
 
 
@@ -60,4 +71,4 @@ def default_qty(capital: float, risk_pct: float, r: float) -> int:
     return max(1, int(capital * risk_pct / 100 // r)) if r > 0 else 0
 
 
-__all__ = ["NO_TRADE", "Trade", "charges", "default_qty", "net_r"]
+__all__ = ["NO_TRADE", "Trade", "charges", "default_qty", "estimated_hits", "exit_count", "net_r"]

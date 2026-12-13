@@ -402,9 +402,9 @@ class TradeCardOut(BaseModel):
     entry_low: float
     entry_high: float
     sl: float
-    tp1: float
-    tp2: float
-    tp2_basis: str
+    targets: list[float]
+    targets_basis: str
+    targets_hit: int
     r: float
     qty: int
     risk_amount: float

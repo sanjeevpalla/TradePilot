@@ -634,8 +634,9 @@ strategy:
     sl_atr: 1.5
     swing_buffer_atr: 0.1
     max_sl_pct: 1.2
-    tp2_min_r: 1.5
-    tp2_cap_r: 2.0
+    tp1_r: 2.0              # TP1 at 2R from the worst fill
+    tp_step_r: 0.5          # TP2 2.5R, TP3 3R, ... equal parts booked at each, SL trails one target behind
+    max_targets: 6          # the ladder ends below the next PDH / R1 / R2 / CPR level, or after 6 (4.5R)
     breakout_rvol: 1.5
     breakout_zone_atr: 0.2
     valid_min: 45
@@ -643,7 +644,6 @@ strategy:
 
 # Delivery (HLD §5.6, §7.3): card lifecycle, the LLM "Why", Telegram and the Kite journal (read-only).
 delivery:
-  tp1_fraction: 0.5          # booked at TP1, then SL to entry
   explain_timeout_s: 8       # LLM "Why" budget; the template stays when it runs out
   journal_sync_s: 60         # Kite orders / trades read every minute in session
   match_window_min: 90       # a fill matches a card from approval to 90 min after

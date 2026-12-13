@@ -110,8 +110,9 @@ runs the pipeline at every 5-minute candle close (whole universe) and as soon as
 (its tickers only), one run at a time. Every ticker with news sentiment becomes a candidate: Score =
 0.6·S + 0.4·T (S halved when the move is already "late"); Long needs S ≥ +0.30 and T ≥ +0.20 (Short the
 mirror), grade C evidence is dropped, and the best per side goes through the battle plan (pullback to
-EMA9/VWAP or opening-range breakout, SL, TP1 = 1R, TP2 = nearest PDH/R1/CPR at ≥ 1.5R or a 2R cap, valid
-45 min, flat by 15:15) and the 11 vetoes in order. The first to pass becomes a card (1 Long and 1 Short a
+EMA9/VWAP or opening-range breakout, SL, a target ladder: TP1 at 2R, then one every 0.5R up to the
+first PDH/R1/R2/CPR level past TP1 (at most 6), valid 45 min, flat by 15:15; veto 11 rejects the plan
+when such a level sits before TP1) and the 11 vetoes in order. The first to pass becomes a card (1 Long and 1 Short a
 day by default), sized from `strategy.capital` × risk % ÷ R and capped by MIS margin and liquidity;
 conviction follows Spec v2 §9.2 and is capped at Medium unless the evidence is grade A. Every candidate is
 stored with its reason, reaction, regime, technicals, plan and all veto results. **Set
@@ -124,8 +125,9 @@ Dashboard: the Cards tab (now the home page) with today's cards and every candid
 pipeline run, outside its lock, every new card gets an LLM "Why" (`explain_card`, 8 s budget; any number
 not in the card's facts rejects it and the template stays), goes to Telegram and is pushed to the
 dashboard over `/ws/cards`. Every minute the worker replays each open card over closed 1-minute candles:
-New → Triggered (entry zone touched within 45 min) → TP1 (half booked, SL to entry) → TP2, or SL,
-Break-even, Expired, 15:15 exit; the stop is assumed first when SL and a target fall in the same minute,
+New → Triggered (entry zone touched within 45 min) → TP1, TP2, ... (an equal part booked at each; the SL
+moves to entry after TP1, then to the previous target) → Target (all booked), or SL, Break-even, Trailing
+stop, Expired, 15:15 exit; the stop is assumed first when SL and a target fall in the same minute,
 and R is from the worst fill in the zone. Each change is stored once (`card_event`), sent to Telegram and
 pushed live. After 15:15 every candidate that had a plan but was not issued is priced the same way, so the
 metrics can show what each veto cost or saved. Telegram also gets system alerts on a transition (source

@@ -243,8 +243,9 @@ def _card_row(d: Decision, cand_id: int, t: datetime, day, bias, regime: str) ->
     assert p is not None and z is not None and d.conviction and d.t is not None and d.score is not None
     return dict(
         candidate_id=cand_id, trading_day=day, symbol=d.symbol, direction=d.direction, setup=p.setup,
-        entry_low=p.entry_low, entry_high=p.entry_high, sl=p.sl, tp1=p.tp1, tp2=p.tp2, tp2_basis=p.tp2_basis,
-        r=p.r, qty=z.qty, risk_amount=z.risk_amount, risk_pct=z.risk_pct, conviction=d.conviction,
+        entry_low=p.entry_low, entry_high=p.entry_high, sl=p.sl,
+        targets=p.targets, targets_basis=p.targets_basis, r=p.r,
+        qty=z.qty, risk_amount=z.risk_amount, risk_pct=z.risk_pct, conviction=d.conviction,
         evidence_grade=d.evidence_grade, s=d.s, t=d.t, score=d.score, late=d.late,
         bias_label=bias.label if bias else None, regime=regime,
         reaction_state=d.reaction.state if d.reaction else None, why=why_template(d), why_source="template",

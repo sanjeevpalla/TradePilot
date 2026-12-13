@@ -2,6 +2,13 @@
 
 R is measured from the worst fill in the entry zone (the top of the zone for a Long), so the risk on the
 card is the most the trader can lose at the stop, whatever the fill inside the zone.
+
+Targets are a ladder in R: TP1 at ``tp1_r`` (2R), then one every ``tp_step_r`` (0.5R). The ladder ends at
+the last step below the next chart level (PDH, R1, R2, CPR top for a Long) beyond TP1, or after
+``max_targets``. An equal part of the position is booked at each target and the stop trails one step
+behind (to entry after TP1, to the previous target after each next one). A level between the price and
+TP1 blocks the trade (``blocked_by``; veto 11 rejects it). Levels the price has already crossed are
+behind it and do not count.
 """
 
 from __future__ import annotations
@@ -21,10 +28,9 @@ class Plan:
     entry_low: float
     entry_high: float
     sl: float
-    tp1: float
-    tp2: float
-    tp2_basis: str  # PDH / R1 / CPR top / 2R cap (Short: PDL / S1 / CPR bottom)
-    tp2_capped: bool  # no level at >= 1.5R: TP2 = 2R and conviction one step lower
+    targets: list[float]  # TP1, TP2, ... in order; an equal part of the position at each
+    targets_basis: str  # what ended the ladder: "R2 at 3.2R" or "max 6"
+    blocked_by: str | None  # a level between the price and TP1, e.g. "PDH at 1.4R"
     r: float  # per share, from the worst fill
     sl_pct: float  # R as % of the worst fill
     valid_until: datetime
@@ -71,9 +77,7 @@ def battle_plan(
             sl = max(sl, tech.swing_low - cfg.swing_buffer_atr * atr)  # the tighter stop
         sl = tick_round(sl, tick, "down")
         r = worst - sl
-        levels = [("PDH", lv.pdh), ("R1", lv.r1), ("CPR top", max(lv.tc, lv.bc))] if lv else []
-        far = [(name, x) for name, x in levels if x >= worst + cfg.tp2_min_r * r]
-        pick = min(far, key=lambda nx: nx[1]) if far else None
+        levels = [("PDH", lv.pdh), ("R1", lv.r1), ("R2", lv.r2), ("CPR top", max(lv.tc, lv.bc))] if lv else []
     else:
         worst = lo
         sl = worst + cfg.sl_atr * atr
@@ -81,20 +85,39 @@ def battle_plan(
             sl = min(sl, tech.swing_high + cfg.swing_buffer_atr * atr)
         sl = tick_round(sl, tick, "up")
         r = sl - worst
-        levels = [("PDL", lv.pdl), ("S1", lv.s1), ("CPR bottom", min(lv.tc, lv.bc))] if lv else []
-        far = [(name, x) for name, x in levels if x <= worst - cfg.tp2_min_r * r]
-        pick = max(far, key=lambda nx: nx[1]) if far else None
+        levels = (
+            [("PDL", lv.pdl), ("S1", lv.s1), ("S2", lv.s2), ("CPR bottom", min(lv.tc, lv.bc))] if lv else []
+        )
     if r <= 0:
         return None
-    tp1 = tick_round(worst + direction * r, tick)
-    if pick:
-        tp2, basis, capped = tick_round(pick[1], tick), pick[0], False
-    else:
-        tp2, basis, capped = tick_round(worst + direction * cfg.tp2_cap_r * r, tick), "2R cap", True
+    targets, basis, blocked = ladder(direction, worst, r, price, levels, cfg, tick)
     local = t.astimezone(tz)
     force = datetime.combine(local.date(), cfg.force_exit, tz)
-    return Plan(setup, lo, hi, sl, tp1, tp2, basis, capped, round(r, 4), round(r / worst * 100, 3),
+    return Plan(setup, lo, hi, sl, targets, basis, blocked, round(r, 4), round(r / worst * 100, 3),
                 min(t + timedelta(minutes=cfg.valid_min), force), force)  # fmt: skip
+
+
+def ladder(
+    direction: int, worst: float, r: float, price: float, levels: list[tuple[str, float]], cfg: PlanConfig,
+    tick: float,
+) -> tuple[list[float], str, str | None]:  # fmt: skip
+    """(targets, what ended the ladder, the level blocking TP1 or None)."""
+    d = direction
+    steps = [cfg.tp1_r + i * cfg.tp_step_r for i in range(cfg.max_targets)]
+    prices = [worst + d * k * r for k in steps]
+    ref = max(worst, price) if d > 0 else min(worst, price)  # levels already crossed are behind the price
+    ahead = sorted(((n, x) for n, x in levels if d * (x - ref) > tick / 2), key=lambda nx: d * nx[1])
+    first = ahead[0] if ahead else None
+    blocked = None
+    if first is not None and d * (first[1] - prices[0]) < -tick / 2:
+        blocked = f"{first[0]} at {d * (first[1] - worst) / r:.1f}R"
+    beyond = next((nx for nx in ahead if d * (nx[1] - prices[0]) >= -tick / 2), None)
+    if beyond is None:
+        n, basis = len(steps), f"max {len(steps)}"
+    else:
+        n = max(1, sum(1 for p in prices if d * (beyond[1] - p) >= -tick / 2))
+        basis = f"{beyond[0]} at {d * (beyond[1] - worst) / r:.1f}R"
+    return [tick_round(p, tick) for p in prices[:n]], basis, blocked
 
 
 @dataclass

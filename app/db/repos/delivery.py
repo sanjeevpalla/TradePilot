@@ -14,7 +14,7 @@ from app.core.clock import ensure_utc
 from app.db.models import BrokerTrade, Candidate, Candle, CardEvent, EventClusterVersion, Journal, TradeCard
 from app.db.repos.strategy import same_replay
 
-FINAL = ("tp2", "sl", "break_even", "expired", "force_exit")
+FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "force_exit")
 
 
 async def open_cards(session: AsyncSession, day: date, replay_id: int | None = None) -> list[TradeCard]:

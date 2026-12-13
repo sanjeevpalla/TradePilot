@@ -9,17 +9,29 @@ import { fmtIst } from "../format";
 import { DOWN, UP } from "../theme";
 import { CandleChart, type Level } from "./CandleChart";
 
-export const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error" | "warning"> = {
-  new: "default", triggered: "info", tp1: "success", tp2: "success", sl: "error", break_even: "default",
+const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error" | "warning"> = {
+  new: "default", triggered: "info", target: "success", trail_stop: "success", sl: "error", break_even: "default",
   expired: "default", force_exit: "warning",
 };
-export const CARD_STATUS_TEXT: Record<string, string> = {
-  new: "waiting for entry", triggered: "in the entry zone", tp1: "TP1 hit · SL at entry", tp2: "TP2 hit",
-  sl: "stopped out", break_even: "break-even after TP1", expired: "expired (no entry)", force_exit: "15:15 exit",
+const CARD_STATUS_TEXT: Record<string, string> = {
+  new: "waiting for entry", triggered: "in the entry zone", target: "all targets hit", sl: "stopped out",
+  break_even: "break-even after TP1", trail_stop: "trailing stop after TP2+", expired: "expired (no entry)",
+  force_exit: "15:15 exit",
 };
+const TP = /^tp(\d)$/;
+
+export function cardStatusText(status: string): string {
+  const m = TP.exec(status);
+  if (m) {
+    const k = Number(m[1]);
+    return `TP${k} hit · SL at ${k === 1 ? "entry" : `TP${k - 1}`}`;
+  }
+  return CARD_STATUS_TEXT[status] ?? status;
+}
 
 export function CardStatusChip({ status }: { status: string }) {
-  return <Chip size="small" color={CARD_STATUS_COLOR[status] ?? "default"} label={CARD_STATUS_TEXT[status] ?? status} />;
+  const color = TP.test(status) ? "success" : (CARD_STATUS_COLOR[status] ?? "default");
+  return <Chip size="small" color={color} label={cardStatusText(status)} />;
 }
 
 export const fmtR = (r: number | null | undefined) => (r == null ? "–" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
@@ -41,8 +53,7 @@ function CardChart({ c }: { c: Schemas["TradeCardOut"] }) {
     { price: c.entry_high, color: "#58a6ff", title: "entry", dashed: true },
     { price: c.entry_low, color: "#58a6ff", title: "entry", dashed: true },
     { price: c.sl, color: DOWN, title: "SL" },
-    { price: c.tp1, color: UP, title: "TP1", dashed: true },
-    { price: c.tp2, color: UP, title: "TP2" },
+    ...c.targets.map((x, i) => ({ price: x, color: UP, title: `TP${i + 1}`, dashed: i < c.targets.length - 1 })),
   ], [c]);
   if (q.error) return <Alert severity="error">{q.error.message}</Alert>;
   if (!q.isLoading && bars.length === 0)
@@ -79,7 +90,7 @@ export function CardDetail({ c }: { c: Schemas["TradeCardOut"] }) {
             <Typography variant="body2">{fmtIst(c.approved_at)} · issued</Typography>
             {(j.data?.events ?? []).map((e) => (
               <Typography key={e.status} variant="body2">
-                {fmtIst(e.ts)} · {CARD_STATUS_TEXT[e.status] ?? e.status}{e.price != null && ` at ${e.price}`}
+                {fmtIst(e.ts)} · {cardStatusText(e.status)}{e.price != null && ` at ${e.price}`}
               </Typography>
             ))}
             {c.theoretical_r != null && (

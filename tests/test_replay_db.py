@@ -60,7 +60,7 @@ async def test_replay_of_a_day_is_point_in_time_and_kept_apart(sessions):  # noq
             with_plans = [c for c in priced if c.shadow]
             assert with_plans and all(c.tracked_at is not None for c in with_plans)
             assert {tuple(v) for c in with_plans for v in c.shadow["outcomes"].values()} == {
-                ("no_data", None)
+                ("no_data", None, 0)
             }
             # metrics read the replay apart from live
             perf = await metrics.performance(s, cfg, DAY, DAY, rid)

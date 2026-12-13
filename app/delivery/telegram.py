@@ -19,13 +19,22 @@ IST = ZoneInfo("Asia/Kolkata")
 
 STATUS_TEXT = {
     "triggered": "entry zone reached",
-    "tp1": "TP1 hit: move SL to entry",
-    "tp2": "TP2 hit: target reached",
+    "target": "last target hit: fully booked",
     "sl": "stop-loss hit",
-    "break_even": "back to entry after TP1: out at break-even",
+    "break_even": "back to entry after TP1: rest out at break-even",
+    "trail_stop": "trailing stop hit: rest out at the previous target",
     "expired": "expired: entry not reached in time",
     "force_exit": "15:15 forced exit",
 }
+CLOSED = ("target", "sl", "break_even", "trail_stop", "force_exit")
+
+
+def describe(status: str) -> str:
+    if status.startswith("tp") and status[2:].isdigit():
+        k = int(status[2:])
+        to = "entry" if k == 1 else f"TP{k - 1}"
+        return f"TP{k} hit: part booked, move SL to {to}"
+    return STATUS_TEXT.get(status, status)
 
 
 def _n(x: float) -> str:
@@ -36,14 +45,17 @@ def card_text(c: TradeCard) -> str:
     side = "LONG" if c.direction > 0 else "SHORT"
     setup = "Breakout" if c.setup == "breakout" else "Pullback to EMA9 / VWAP"
     worst = c.entry_high if c.direction > 0 else c.entry_low
-    tp2_r = abs(c.tp2 - worst) / c.r
+    ladder = " · ".join(f"TP{i} {_n(x)} ({abs(x - worst) / c.r:.1f}R)" for i, x in enumerate(c.targets, 1))
+    n = len(c.targets)
+    part = f"{c.qty // n}" if c.qty % n == 0 else f"~{c.qty / n:.0f}"
     late = " · LATE" if c.late else ""
     return "\n".join([
         f"<b>{html.escape(c.symbol)} · {side}</b> · {html.escape(c.conviction)} conviction{late}",
         f"{setup} · grade {c.evidence_grade or '-'}",
         html.escape(c.why),
         f"Entry <b>{_n(c.entry_low)} – {_n(c.entry_high)}</b> · SL <b>{_n(c.sl)}</b>",
-        f"TP1 {_n(c.tp1)} (1R) · TP2 {_n(c.tp2)} ({html.escape(c.tp2_basis)}, {tp2_r:.1f}R)",
+        ladder,
+        f"Ladder ends at {html.escape(c.targets_basis)} · book {part} at each TP · SL trails up",
         f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)",
         f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "
         f"{c.force_exit_at.astimezone(IST):%H:%M} IST",
@@ -54,10 +66,10 @@ def card_text(c: TradeCard) -> str:
 
 def status_text(c: TradeCard, status: str, price: float | None) -> str:
     at = f" at {_n(price)}" if price is not None and status not in ("expired",) else ""
-    closed = status in ("tp2", "sl", "break_even", "force_exit")
+    closed = status in CLOSED
     r = f" · {c.theoretical_r:+.2f}R" if c.theoretical_r is not None and closed else ""
     side = "LONG" if c.direction > 0 else "SHORT"
-    return f"<b>{html.escape(c.symbol)} {side}</b>: {STATUS_TEXT.get(status, status)}{at}{r}"
+    return f"<b>{html.escape(c.symbol)} {side}</b>: {describe(status)}{at}{r}"
 
 
 class Telegram:

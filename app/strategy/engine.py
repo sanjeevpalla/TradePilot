@@ -81,7 +81,7 @@ def step(conviction: str, n: int) -> str:
 
 def conviction_for(
     score: float, sc: StrategyConfig, *, bias_label: str | None, direction: int, clean: bool, late: bool,
-    tp2_capped: bool, bias_conflict: bool, grade: str | None,
+    bias_conflict: bool, grade: str | None,
 ) -> str:  # fmt: skip
     """Spec v2 §9.2, then capped by the evidence grade (HLD §5.3.1)."""
     a = abs(score)
@@ -95,8 +95,6 @@ def conviction_for(
     if bias_label in (None, "neutral") and c == "High":
         c = "Medium"
     if bias_conflict:
-        c = step(c, -1)
-    if tp2_capped:
         c = step(c, -1)
     if late:
         c = "Low"
@@ -173,7 +171,7 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     assert d.plan is not None
     d.conviction = conviction_for(
         d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not mods, late=d.late,
-        tp2_capped=d.plan.tp2_capped, bias_conflict=10 in mods, grade=d.evidence_grade,
+        bias_conflict=10 in mods, grade=d.evidence_grade,
     )  # fmt: skip
     reduced = 4 in mods
     if reduced and d.conviction != "High":

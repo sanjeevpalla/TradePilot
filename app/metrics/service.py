@@ -18,7 +18,7 @@ from app.db.models import Candidate, TradeCard
 from app.db.repos import delivery as delivery_repo
 from app.db.repos import metrics as repo
 from app.metrics.baselines import Cand, Rejected, outcome_of, random_picks, rules, select, veto_value
-from app.metrics.costs import NO_TRADE, Trade, net_r
+from app.metrics.costs import NO_TRADE, Trade, exit_count, net_r
 from app.metrics.killswitch import Closed, rolling, should_pause
 from app.metrics.stats import Outcome, breakdown, by_month, gates, perf
 
@@ -31,7 +31,10 @@ def card_net_r(cfg: AppConfig, c: TradeCard) -> float | None:
     if c.theoretical_r is None or c.status in NO_TRADE:
         return None
     entry = c.entry_high if c.direction > 0 else c.entry_low
-    return net_r(cfg.metrics.costs, Trade(c.direction, entry, c.r, c.qty, c.theoretical_r, c.status))
+    return net_r(
+        cfg.metrics.costs,
+        Trade(c.direction, entry, c.r, c.qty, c.theoretical_r, c.status, exit_count(c.status, c.targets_hit)),
+    )
 
 
 def card_outcomes(cfg: AppConfig, cards: list[TradeCard], key: str | None = None) -> list[Outcome]:
@@ -48,7 +51,11 @@ def card_outcomes(cfg: AppConfig, cards: list[TradeCard], key: str | None = None
 def to_cand(c: Candidate) -> Cand:
     sh = c.shadow or {}
     plans = {int(k): v for k, v in (sh.get("plans") or {}).items() if v}
-    outs = {int(k): (v[0], v[1]) for k, v in (sh.get("outcomes") or {}).items() if v}
+    outs = {
+        int(k): (v[0], v[1], int(v[2]) if len(v) > 2 else 1)
+        for k, v in (sh.get("outcomes") or {}).items()
+        if v
+    }
     return Cand(c.ts, c.trading_day, c.symbol, c.s, c.t, c.score, c.evidence_grade,
                 (c.reaction or {}).get("state"), c.regime, sh.get("rvol"), plans, outs)  # fmt: skip
 
