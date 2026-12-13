@@ -171,7 +171,9 @@ async def run_pipeline(
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
             m.paused = paused
             inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
-        decisions = decide(inputs, m, day, cfg.strategy, cfg.vetoes, tz)
+        decisions = decide(
+            inputs, m, day, cfg.strategy, cfg.vetoes, tz, late_s_multiplier=cfg.reaction.late_s_multiplier
+        )
         ticks = {x.symbol: x.tick for x in inputs}
         market = {
             "bias_id": bias.id if bias else None,

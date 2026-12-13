@@ -110,12 +110,14 @@ def decide(
     sc: StrategyConfig,
     vc: VetoConfig,
     tz: ZoneInfo,
+    *,
+    late_s_multiplier: float = 0.5,  # reaction.late_s_multiplier (Spec v2 §7.5)
 ) -> list[Decision]:
     out: list[Decision] = []
     ranked: list[Decision] = []
     for x in inputs:
         late = bool(x.reaction and x.reaction.late)
-        s = x.s_raw * (0.5 if late else 1.0)
+        s = x.s_raw * (late_s_multiplier if late else 1.0)
         grade = x.strongest.evidence_grade if x.strongest else None
         sign = (s > 0) - (s < 0)
         d = Decision(x.symbol, sign, round(s, 4), x.s_raw, None, None, late, grade, "not_selected", "",
@@ -136,6 +138,8 @@ def decide(
             d.reason = f"T {d.t:+.2f} does not confirm (needs {'≥ +' if sign > 0 else '≤ -'}{sc.t_min})"
         elif grade == "C":
             d.reason = "evidence grade C"
+        elif x.strongest is not None and x.strongest.event_type in sc.excluded_event_types:
+            d.reason = f"event type {x.strongest.event_type} excluded (too fast to enter by hand)"
         elif x.symbol in day.stopped:
             d.reason = "stopped out on this stock today"
         elif x.symbol in day.carded:

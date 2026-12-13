@@ -36,7 +36,7 @@ from app.llm.client import LlmClient
 from app.llm.grounding import grounded
 from app.llm.tasks import DIRECTION, EventReading, Report, extract_event
 from app.nlp.client import EmbedderUnavailable, SentimentModel
-from app.research.evidence import EvidenceInput, grade
+from app.research.evidence import CalibrationTable, EvidenceInput, agreement_key, grade
 
 log = logging.getLogger("app.research")
 
@@ -86,6 +86,15 @@ class Researcher:
         self._include_test = include_test
         self._maxlen = stream_maxlen
         self.stats: Counter[str] = Counter()
+        self.calibration: CalibrationTable | None = None  # reloaded by the worker from evidence_calibration
+        self.calibration_refresh_s = cfg.evaluation.refresh_s
+
+    async def refresh_calibration(self) -> None:
+        """Reload the latest evidence calibration table (built from the labelled set, HLD §5.3.1)."""
+        from app.evaluation.service import load_calibration
+
+        async with self._sessions() as s:
+            self.calibration = await load_calibration(s, self._cfg.evaluation.min_cell_items)
 
     async def run_batch(self) -> int:
         async with self._sessions() as s:
@@ -281,9 +290,17 @@ class Researcher:
                 model_agreement=agreement,
                 facts_dropped=dropped,
                 material_fact_failed=material_failed,
+                event_type_origin=origin,
             ),
+            self.calibration,
         )
         ev["direction_accuracy"] = acc
+        hit = (
+            self.calibration.lookup(base.source_tier, origin, agreement_key(agreement))
+            if self.calibration
+            else None
+        )
+        ev["accuracy_source"] = f"calibrated {hit[1]}" if hit else "provisional"
 
         pre_cutoff = False
         if reading is not None and llm_info:

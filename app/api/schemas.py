@@ -775,3 +775,81 @@ class RestoreIn(BaseModel):
         None, description="A former champion; null runs the config file as is"
     )
     note: str = Field(min_length=3, max_length=2000)
+
+
+# -- Milestone 10: evaluation set, calibration, alpha decay -------------------------------------------------
+
+
+class EvalExcerpt(BaseModel):
+    publisher: str | None
+    headline: str
+    url: str | None
+    text: str
+
+
+class EvalQueueItem(BaseModel):
+    cluster_id: int
+    version: int
+    symbol: str
+    symbols: list[str]
+    headline: str
+    source_tier: str
+    first_seen: datetime
+    items: list[EvalExcerpt]
+
+
+class EventTypeOut(BaseModel):
+    key: str
+    description: str
+
+
+class LabelIn(BaseModel):
+    cluster_id: int
+    version: int
+    symbol: str
+    direction: Literal[-1, 0, 1]
+    event_type: str
+    materiality: Literal["low", "medium", "high"]
+    true_symbol: str | None = Field(None, description="The listed company the news is about; null: none")
+    notes: str | None = Field(None, max_length=2000)
+
+
+class LabelFix(BaseModel):
+    direction: Literal[-1, 0, 1]
+    event_type: str
+    materiality: Literal["low", "medium", "high"]
+    true_symbol: str | None = None
+
+
+class EvalLabelOut(BaseModel):
+    id: int
+    cluster_id: int
+    version: int
+    symbol: str
+    headline: str
+    source_tier: str
+    direction: int
+    event_type: str
+    materiality: str
+    true_symbol: str | None
+    notes: str | None
+    labelled_at: datetime
+    needs_second_pass: bool
+    second_pass_at: datetime | None
+    changed_in_second_pass: bool
+
+
+class SystemReading(BaseModel):
+    direction: int | None
+    llm_direction: int | None
+    finbert_direction: int | None
+    event_type: str
+    event_type_origin: str
+    model_agreement: str
+    evidence_grade: str | None
+    entity_confidence: str | None
+
+
+class LabelResult(BaseModel):
+    label: EvalLabelOut
+    system: SystemReading

@@ -186,6 +186,20 @@ former champion, or the plain file, can be restored with one action. The re-fit 
 candidate with other S/T weights and minimums, fitting on 4 months and testing on the next, and waits for
 100 closed paper cards. API: `GET /config/learned`, `GET|POST /proposals`, `POST /proposals/{id}/approve`,
 `POST /proposals/{id}/reject`, `POST /config/restore`, `GET|POST /refit`.
+
+**Milestone 10 — Evaluation set, evidence calibration and alpha decay (HLD §10.0, §10.2, §5.3.1).** The
+Evaluation tab serves researched news blind, mixed across source tiers and event types: the trader labels
+the direction for the stock, the event type, the materiality and the listed company it is really about,
+and only then sees what the system read. Labels that differ from the system go to a second pass. The report
+measures direction (positive vs negative), event type and entity accuracy against the targets (75%, 80%,
+95%), LLM and FinBERT apart. Outside market hours the learning loop rebuilds `evidence_calibration` from the
+labels (per source tier × event-type origin × model agreement, falling back to coarser cells below 30
+labels), and the Researcher grades evidence from it instead of the provisional per-tier values. After each
+month ends it runs the alpha-decay study: for every event type, how much of the 60-minute move (net of
+Nifty) is left after an entry delay of 30 s to 15 min, judged at the trader's own p75 delay from the
+journal. Types that are too fast can be listed in `strategy.excluded_event_types`. API: `/eval/queue`,
+`/eval/labels`, `/eval/second-pass`, `/eval/report`, `/eval/calibration`, `/eval/export`, `/eval/alpha-decay`.
+
 ## Run
 
 ```bash

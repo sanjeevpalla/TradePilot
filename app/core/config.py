@@ -554,6 +554,8 @@ class StrategyConfig(_Strict):
     medium_at: float = 0.45
     max_stops: int = 2  # veto 2: stop-losses in a day
     max_loss_r: float = 2.0  # veto 2: loss in R in a day
+    # Event types that move too fast for a manual entry (alpha-decay study, HLD §10.0): never carded
+    excluded_event_types: list[str] = Field(default_factory=list)
     plan: PlanConfig = Field(default_factory=PlanConfig)
 
 
@@ -635,6 +637,31 @@ class LearningConfig(_Strict):
     refit: RefitConfig = Field(default_factory=RefitConfig)
 
 
+class AlphaDecayConfig(_Strict):
+    """Monthly alpha-decay study (HLD §10.0): the move left for a trade entered after each delay."""
+
+    enabled: bool = True
+    delays_s: list[int] = Field(default_factory=lambda: [30, 60, 120, 300, 900])
+    horizon_min: int = 60  # the move is measured to this many minutes after publication (15:15 at most)
+    min_events: int = 30  # cells with fewer events are shown, not used to exclude an event type
+    too_fast_share: float = 0.5  # less than this share of the move left at the p75 delay: too fast
+    assumed_total_delay_s: int = 300  # publication to entry fill until enough journal fills exist
+    min_fills: int = 20  # journal fills before the measured p75 replaces the assumed delay
+
+
+class EvaluationConfig(_Strict):
+    """Labelled evaluation set and evidence calibration (HLD §10.2, §5.3.1)."""
+
+    direction_target: float = 0.75  # positive vs negative, neutral labels excluded
+    event_type_target: float = 0.80
+    entity_target: float = 0.95
+    min_cell_items: int = 30  # calibration cells smaller than this fall back to a coarser cell
+    queue_days: int = 30  # the labelling queue samples clusters from the last N days
+    monthly_goal: int = 50  # labels a month (the set grows from live clusters)
+    refresh_s: int = 600  # the Researcher reloads the calibration table this often
+    alpha_decay: AlphaDecayConfig = Field(default_factory=AlphaDecayConfig)
+
+
 class AppConfig(_Strict):
     timezone: str
     session: SessionConfig
@@ -665,6 +692,7 @@ class AppConfig(_Strict):
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
     replay: ReplayConfig = Field(default_factory=ReplayConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
+    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

@@ -216,6 +216,15 @@ async def test_login_and_read_endpoints(client):
     assert (await client.post("/api/v1/proposals/999999999/reject", json=note)).status_code == 404
     gone = await client.post("/api/v1/config/restore", json={"model_version_id": 999999999, "note": "x y z"})
     assert gone.status_code == 404
+    # evaluation set and alpha decay (M10): read-only and rejected calls only
+    assert "order_win" in [x["key"] for x in (await client.get("/api/v1/eval/event-types")).json()]
+    assert isinstance((await client.get("/api/v1/eval/queue", params={"n": 3})).json(), list)
+    assert "metrics" in (await client.get("/api/v1/eval/report")).json()
+    assert (await client.get("/api/v1/eval/alpha-decay", params={"month": "2026-13"})).status_code == 422
+    assert "too_fast" in (await client.get("/api/v1/eval/alpha-decay")).json()
+    lbl = {"cluster_id": 999999999, "version": 1, "symbol": "X", "direction": 1, "event_type": "order_win",
+           "materiality": "low"}  # fmt: skip
+    assert (await client.post("/api/v1/eval/labels", json=lbl)).status_code == 404
     old = await client.get("/api/v1/market/technicals/INFY", params={"as_of": "2001-01-01T05:00:00Z"})
     assert old.status_code == 404
 

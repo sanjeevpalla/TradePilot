@@ -782,3 +782,73 @@ class ChallengerRun(Base):
     reasons: Mapped[list | None] = mapped_column(JSONB)  # why it is (not) eligible
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# -- Milestone 10: evaluation set, evidence calibration, alpha decay (HLD §10.0, §10.2, §5.3.1) -------------
+
+MATERIALITY_LABELS = ("low", "medium", "high")
+
+
+class EvalLabel(Base):
+    """One hand-labelled (cluster, stock) of the evaluation set: the truth the system is measured against.
+    Labelled blind; when the label disagrees with the system's reading, it gets a second pass."""
+
+    __tablename__ = "eval_label"
+    __table_args__ = (
+        UniqueConstraint("cluster_id", "symbol", name="uq_eval_label_cluster_symbol"),
+        CheckConstraint("direction IN (-1, 0, 1)", name="ck_eval_label_direction"),
+        CheckConstraint(f"materiality IN {MATERIALITY_LABELS}", name="ck_eval_label_materiality"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    cluster_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("event_cluster.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)  # the cluster version that was labelled
+    symbol: Mapped[str] = mapped_column(String(32))  # the system's linked stock
+    headline: Mapped[str] = mapped_column(Text)
+    source_tier: Mapped[str] = mapped_column(String(12))
+    direction: Mapped[int] = mapped_column(SmallInteger)
+    event_type: Mapped[str] = mapped_column(String(24))
+    materiality: Mapped[str] = mapped_column(String(6))
+    true_symbol: Mapped[str | None] = mapped_column(String(32))  # None: no listed company is the subject
+    notes: Mapped[str | None] = mapped_column(Text)
+    labelled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    needs_second_pass: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    second_pass_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    changed_in_second_pass: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class EvidenceCalibration(Base):
+    """Measured accuracy per cell on the labelled set (HLD §5.3.1); the latest build is what grades use."""
+
+    __tablename__ = "evidence_calibration"
+    __table_args__ = (Index("ix_evidence_calibration_built", "built_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    labels: Mapped[int] = mapped_column(Integer)  # size of the labelled set at build time
+    source_tier: Mapped[str] = mapped_column(String(12))  # "*" = any
+    event_type_origin: Mapped[str] = mapped_column(String(8))  # rule / llm / none / *
+    model_agreement: Mapped[str] = mapped_column(String(5))  # yes / no / none / *
+    n_items: Mapped[int] = mapped_column(Integer)
+    n_direction: Mapped[int] = mapped_column(Integer)  # items with a non-neutral label
+    direction_acc: Mapped[float | None] = mapped_column(Float)
+    event_type_acc: Mapped[float | None] = mapped_column(Float)
+    entity_acc: Mapped[float | None] = mapped_column(Float)
+
+
+class AlphaDecayResult(Base):
+    """How much of an event type's move is left after each entry delay (HLD §10.0), one row per cell."""
+
+    __tablename__ = "alpha_decay_result"
+    __table_args__ = (Index("ix_alpha_decay_month", "month"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    run_date: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    month: Mapped[str] = mapped_column(String(7))  # YYYY-MM studied
+    event_type: Mapped[str] = mapped_column(String(24))
+    source_tier: Mapped[str] = mapped_column(String(12))  # "*" = all tiers
+    entry_delay_s: Mapped[int] = mapped_column(Integer)
+    n_events: Mapped[int] = mapped_column(Integer)
+    mean_abnormal_pct: Mapped[float | None] = mapped_column(Float)  # left to the horizon, net of Nifty
+    mean_total_pct: Mapped[float | None] = mapped_column(Float)  # from publication to the horizon
+    share_of_move_left: Mapped[float | None] = mapped_column(Float)

@@ -18,6 +18,7 @@ from app.api.routers import (
     bias,
     broker,
     cards,
+    evaluation,
     events,
     journal,
     learning,
@@ -57,7 +58,21 @@ app = FastAPI(title="TradePilot API", version="0.1.0", lifespan=lifespan)
 errors.install(app)
 
 v1 = APIRouter(prefix="/api/v1")
-routers = (auth, system, broker, news, events, sentiment, market, bias, cards, journal, metrics, learning)
+routers = (
+    auth,
+    system,
+    broker,
+    news,
+    events,
+    sentiment,
+    market,
+    bias,
+    cards,
+    journal,
+    metrics,
+    learning,
+    evaluation,
+)
 for r in (m.router for m in routers):
     v1.include_router(r)
 app.include_router(v1)

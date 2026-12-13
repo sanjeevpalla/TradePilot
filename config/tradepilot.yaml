@@ -633,6 +633,7 @@ strategy:
   medium_at: 0.45
   max_stops: 2                # daily loss limit: two stop-losses ...
   max_loss_r: 2.0             # ... or a 2R loss
+  excluded_event_types: []    # event types too fast to enter by hand (alpha-decay study, Evaluation tab)
   plan:
     sl_atr: 1.5
     swing_buffer_atr: 0.1
@@ -731,3 +732,22 @@ learning:
     s_weight: [0.4, 0.5, 0.6, 0.7, 0.8]
     s_min: [0.2, 0.25, 0.3, 0.35, 0.4]
     t_min: [0.1, 0.15, 0.2, 0.25, 0.3]
+
+# Evaluation set and evidence calibration (HLD §10.2, §5.3.1): label on the Evaluation tab
+evaluation:
+  direction_target: 0.75       # positive vs negative, neutral labels excluded
+  event_type_target: 0.80
+  entity_target: 0.95
+  min_cell_items: 30           # calibration cells under 30 labels fall back to coarser cells, then provisional
+  queue_days: 30
+  monthly_goal: 50
+  refresh_s: 600
+  # Monthly alpha-decay study (HLD §10.0)
+  alpha_decay:
+    enabled: true
+    delays_s: [30, 60, 120, 300, 900]
+    horizon_min: 60
+    min_events: 30
+    too_fast_share: 0.5        # under half the move left at the p75 delay: too fast to enter by hand
+    assumed_total_delay_s: 300 # publication to fill, until 20 journal fills give a measured p75
+    min_fills: 20

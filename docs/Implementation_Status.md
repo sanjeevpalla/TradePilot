@@ -56,7 +56,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 8 | Replay and metrics | `8a7b00f` | `app/replay`: whole-day replays point in time (5-min closes + news assessment times), kept apart by `replay_id`, tracked and priced, queued via `POST /replays` and run after the close; `app/metrics`: Zerodha costs + 0.05% slippage in R, performance, months, go-live gates, baselines and scorers on shadow plans priced both ways, breakdowns, veto value, kill switch (`strategy_state`, pause on rolling expectancy / drawdown / 5 SL, resume with a note); migration 0011; Metrics tab |
 | 8b | Target ladder | `d900898` | RRR changed to 1:2 at TP1: targets every 0.5R from 2R (`strategy.plan.tp1_r`, `tp_step_r`, `max_targets` 6), as many as fit up to the first chart level past TP1; veto 11 rejects a plan with a level before TP1; equal parts booked at each target, SL to entry after TP1 and to the previous target after each later one (statuses tp1..tp9, target, trail_stop); costs count one exit order per target booked; migration 0012 (`trade_card.targets`, `targets_basis`, `targets_hit`, old cards backfilled) |
 | 9a | Card reviews | `945d44b` | `app/learning`: review facts of each closed, entered card (best / worst move in R, news → card → entry minutes, Nifty during the trade, reaction state, journal fill and slippage), rule-based first guess of the cause, `draft_card_review` (Claude Opus 5.5, high effort, 60 s, grounded reason) for losing cards, light review for winners; background loop in the pipeline-worker; `card_review` (migration 0013); `/reviews` endpoints; Reviews tab |
-| 9b | Champion and challenger | (this commit) | `app/learning/overrides.py` (whitelisted, bounded learned overrides over the YAML file; effective config version), `challenger.py` (propose → paired replays of champion and challenger on the same days → judged after costs: +0.05R expectancy, ≥ 30 cards, no deeper drawdown; approve / reject / restore), `refit.py` (walk-forward re-fit of S/T weights and minimums on all priced candidates, 4 months fit / 1 month test, gated on 100 closed paper cards, quarterly); strategy worker runs the champion from its next run; replays carry their overrides; `model_version`, `challenger_run` (migration 0014); Proposals tab |
+| 9b | Champion and challenger | `3b82fe7` | `app/learning/overrides.py` (whitelisted, bounded learned overrides over the YAML file; effective config version), `challenger.py` (propose → paired replays of champion and challenger on the same days → judged after costs: +0.05R expectancy, ≥ 30 cards, no deeper drawdown; approve / reject / restore), `refit.py` (walk-forward re-fit of S/T weights and minimums on all priced candidates, 4 months fit / 1 month test, gated on 100 closed paper cards, quarterly); strategy worker runs the champion from its next run; replays carry their overrides; `model_version`, `challenger_run` (migration 0014); Proposals tab |
+| 10 | Evaluation set, calibration, alpha decay | (this commit) | `app/evaluation/` (blind stratified labelling queue, second pass, accuracy vs the §10.2 targets with LLM and FinBERT apart, calibration cells, JSONL export; alpha-decay study per event type and tier with the trader's p75 delay from the journal); Researcher grades from `evidence_calibration` when a cell has ≥ 30 labels; learning loop rebuilds calibration and studies last month outside market hours; `strategy.excluded_event_types`; fix: `reaction.late_s_multiplier` now reaches `decide()`; `eval_label`, `evidence_calibration`, `alpha_decay_result` (migration 0015); Evaluation tab |
 
 ---
 
@@ -235,7 +236,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 |---|---|---|
 | §5.2 Gatekeeper | 🟡 | Exact, near-duplicate, semantic ✅; syndicated copies count once ✅; social-only hold ✅ (no social sources yet); Fact check ✅ (Researcher); Fact Merge (LLM) ⬜ |
 | §5.3 Intelligence agents | 🟡 | Researcher ✅ (FinBERT + `extract_event`, S recomputed at read time with overnight aging from 09:15); priced-in check (Spec §7.5) waits for candles; Quant 🔑 (indicators and T, `GET /market/technicals/{symbol}`; tested on reference values, TradingView reconciliation needs live candles); Global Analyst ✅ (Daily Market Bias, schedule, geo flag); Reaction 🔑 and Regime 🔑 (rules and tests done; need Kite candles) |
-| §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from **provisional** per-tier accuracies (`evidence:` in yaml); `evidence_calibration` table and XBRL results parsing ⬜ |
+| §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from `evidence_calibration` (M10) once a cell has 30 labels, provisional per-tier accuracies until then; XBRL results parsing ⬜ |
 | §5.3.2 Market reaction | ⬜ | Candles, sector index per stock |
 | §5.3.3 Market regime | ⬜ | Nifty and India VIX in the stream |
 | §5.4 Strategy | ✅ | Ranker, selector, battle plan, sizer, conviction; reaction, regime and evidence stored on every candidate |
@@ -268,8 +269,9 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
 | event_reaction | ⬜ | |
 | market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade` |
-| llm_call, baseline_result, evidence_calibration, alpha_decay_result | ⬜ | |
+| llm_call, baseline_result | ⬜ | |
 | strategy_state, card_review, model_version, challenger_run | ✅ | M8, M9a, M9b |
+| eval_label, evidence_calibration, alpha_decay_result | ✅ | M10 |
 | config_version | ✅ | Written at ingestor startup |
 
 ### 6.2 Redis (§8.3)
@@ -330,7 +332,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | §10.0 Latency budget and stage timestamps | 🟡 `published_at` / `fetched_at` and source lag recorded and shown; later stages ⬜ |
 | §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
 | §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; labelled eval set and `backfill_assumed` split ⬜ |
-| §10.3 Learning loop | 🟡 Card reviews (M9a), champion and challenger with walk-forward re-fit (M9b) built; FinBERT fine-tune, prompt tuning, evidence calibration, alpha-decay study and the success-probability model wait for data. Build-phase item "start the labelled evaluation set and the filing-category map" not started |
+| §10.3 Learning loop | 🟡 Card reviews (M9a), champion and challenger with walk-forward re-fit (M9b), labelled evaluation set, evidence calibration and the monthly alpha-decay study (M10) built; FinBERT fine-tune, prompt tuning and the success-probability model wait for data; the filing-category map is not started |
 | Observability (Prometheus, Grafana, Langfuse) | ⬜ JSON logs only |
 | Correctness: indicators within ±0.5% of TradingView | ⬜ (no indicators yet) |
 
@@ -435,6 +437,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b. Next: the labelled evaluation set (sentiment accuracy targets, §10.2) and the monthly alpha-decay study; FinBERT fine-tuning after about 3 months of recorded news.
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
 5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

@@ -18,6 +18,7 @@ from app.db.models import Candidate, Journal, TradeCard
 from app.db.repos import delivery as delivery_repo
 from app.db.repos import learning as repo
 from app.db.repos import metrics as metrics_repo
+from app.evaluation import service as ev_service
 from app.ingest.calendar import TradingCalendar
 from app.learning.challenger import effective, propose, settle
 from app.learning.refit import walk_forward
@@ -139,6 +140,26 @@ async def save_refit(redis: Redis | None, report: dict) -> None:
             await redis.set(REFIT_KEY, json.dumps(report, default=str))
 
 
+async def evaluation_pass(
+    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, now: datetime, attempted: set[str]
+) -> None:
+    """Outside market hours: rebuild the calibration table when labels changed; study last month's alpha
+    decay once it has ended."""
+    async with sessions() as s:
+        changed = await ev_service.labels_changed(s)
+        studied = await ev_service.months_studied(s)
+    if changed:
+        async with sessions.begin() as s:
+            n = await ev_service.rebuild_calibration(s, now)
+        log.info("evidence calibration rebuilt", extra={"cells": n})
+    local = now.astimezone(ZoneInfo(cfg.timezone))
+    prev = (local.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    if cfg.evaluation.alpha_decay.enabled and prev not in studied and prev not in attempted:
+        attempted.add(prev)  # a month with no events stores no rows: try it once per worker start
+        out = await ev_service.run_alpha_decay(sessions, cfg, prev, now)
+        log.info("alpha-decay study", extra={k: out[k] for k in ("month", "events", "cells", "p75_delay_s")})
+
+
 async def run_learning(
     sessions: async_sessionmaker[AsyncSession], loaded: LoadedConfig, llm: LlmClient | None,
     calendar: TradingCalendar, clock: Clock, redis: Redis | None, stop: asyncio.Event,
@@ -148,6 +169,7 @@ async def run_learning(
     cfg = loaded.config
     rc = cfg.learning.reviews
     tz = ZoneInfo(cfg.timezone)
+    attempted: set[str] = set()
     while not stop.is_set():
         now = clock.now()
         try:
@@ -158,6 +180,8 @@ async def run_learning(
             in_session = calendar.is_trading_day(local.date()) and (
                 cfg.session.market_open <= local.time() <= cfg.session.market_close
             )
+            if not in_session:
+                await evaluation_pass(sessions, cfg, now, attempted)
             if cfg.learning.refit.enabled and not in_session:
                 last = await last_refit(redis)
                 due = last is None or now - datetime.fromisoformat(last["at"]) >= REFIT_EVERY

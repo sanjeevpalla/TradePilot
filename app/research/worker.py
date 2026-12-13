@@ -26,10 +26,17 @@ async def run_researcher(
     """``llm_mode`` is read every loop: the LLM turns itself off when its key is rejected."""
     log.info("researcher started", extra={"llm_mode": llm_mode()})
     last_stats = time.monotonic()
+    last_cal = -1e9
     last_id = "$"
     down_since: float | None = None
     while not stop.is_set():
         n = 0
+        if time.monotonic() - last_cal > rs.calibration_refresh_s:
+            try:
+                await rs.refresh_calibration()
+            except Exception:
+                log.warning("calibration reload failed; keeping the previous table", exc_info=True)
+            last_cal = time.monotonic()
         try:
             n = await rs.run_batch()
             if down_since is not None:

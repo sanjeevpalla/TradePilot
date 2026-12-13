@@ -833,6 +833,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/eval/event-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event Types */
+        get: operations["event_types_api_v1_eval_event_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Label Queue
+         * @description Unlabelled researched stock clusters, spread over source tier and event type. Blind: the system's
+         *     reading is shown only after the label is saved.
+         */
+        get: operations["label_queue_api_v1_eval_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Labels */
+        get: operations["labels_api_v1_eval_labels_get"];
+        put?: never;
+        /** Add Label */
+        post: operations["add_label_api_v1_eval_labels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/second-pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Second Pass
+         * @description Labels that disagree with the system, waiting for a second look (the reading is shown now).
+         */
+        get: operations["second_pass_api_v1_eval_second_pass_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/labels/{label_id}/second-pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm
+         * @description Confirm the label (same values) or correct it; either closes the second pass.
+         */
+        put: operations["confirm_api_v1_eval_labels__label_id__second_pass_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description The labelled set as JSON lines, for eval/datasets/labels.jsonl.
+         */
+        get: operations["export_api_v1_eval_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report
+         * @description Accuracy against the labels and targets, LLM and FinBERT apart, and the calibration table in use.
+         */
+        get: operations["report_api_v1_eval_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild
+         * @description Rebuild the evidence calibration table now (the Researcher picks it up within its refresh time).
+         */
+        post: operations["rebuild_api_v1_eval_calibration_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/eval/alpha-decay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alpha Decay */
+        get: operations["alpha_decay_api_v1_eval_alpha_decay_get"];
+        put?: never;
+        /**
+         * Run Alpha Decay
+         * @description Run the study for a month now (it also runs by itself after each month ends).
+         */
+        post: operations["run_alpha_decay_api_v1_eval_alpha_decay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1263,6 +1440,75 @@ export interface components {
             /** Clean Stop */
             clean_stop: boolean;
         };
+        /** EvalExcerpt */
+        EvalExcerpt: {
+            /** Publisher */
+            publisher: string | null;
+            /** Headline */
+            headline: string;
+            /** Url */
+            url: string | null;
+            /** Text */
+            text: string;
+        };
+        /** EvalLabelOut */
+        EvalLabelOut: {
+            /** Id */
+            id: number;
+            /** Cluster Id */
+            cluster_id: number;
+            /** Version */
+            version: number;
+            /** Symbol */
+            symbol: string;
+            /** Headline */
+            headline: string;
+            /** Source Tier */
+            source_tier: string;
+            /** Direction */
+            direction: number;
+            /** Event Type */
+            event_type: string;
+            /** Materiality */
+            materiality: string;
+            /** True Symbol */
+            true_symbol: string | null;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Labelled At
+             * Format: date-time
+             */
+            labelled_at: string;
+            /** Needs Second Pass */
+            needs_second_pass: boolean;
+            /** Second Pass At */
+            second_pass_at: string | null;
+            /** Changed In Second Pass */
+            changed_in_second_pass: boolean;
+        };
+        /** EvalQueueItem */
+        EvalQueueItem: {
+            /** Cluster Id */
+            cluster_id: number;
+            /** Version */
+            version: number;
+            /** Symbol */
+            symbol: string;
+            /** Symbols */
+            symbols: string[];
+            /** Headline */
+            headline: string;
+            /** Source Tier */
+            source_tier: string;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Items */
+            items: components["schemas"]["EvalExcerpt"][];
+        };
         /** EventDetail */
         EventDetail: {
             /** Id */
@@ -1356,6 +1602,13 @@ export interface components {
             as_of: string;
             /** Items */
             items: components["schemas"]["ReactionOut"][];
+        };
+        /** EventTypeOut */
+        EventTypeOut: {
+            /** Key */
+            key: string;
+            /** Description */
+            description: string;
         };
         /** EventVersionOut */
         EventVersionOut: {
@@ -1574,6 +1827,56 @@ export interface components {
             taken?: boolean | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** LabelFix */
+        LabelFix: {
+            /**
+             * Direction
+             * @enum {integer}
+             */
+            direction: -1 | 0 | 1;
+            /** Event Type */
+            event_type: string;
+            /**
+             * Materiality
+             * @enum {string}
+             */
+            materiality: "low" | "medium" | "high";
+            /** True Symbol */
+            true_symbol?: string | null;
+        };
+        /** LabelIn */
+        LabelIn: {
+            /** Cluster Id */
+            cluster_id: number;
+            /** Version */
+            version: number;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Direction
+             * @enum {integer}
+             */
+            direction: -1 | 0 | 1;
+            /** Event Type */
+            event_type: string;
+            /**
+             * Materiality
+             * @enum {string}
+             */
+            materiality: "low" | "medium" | "high";
+            /**
+             * True Symbol
+             * @description The listed company the news is about; null: none
+             */
+            true_symbol?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** LabelResult */
+        LabelResult: {
+            label: components["schemas"]["EvalLabelOut"];
+            system: components["schemas"]["SystemReading"];
         };
         /** LearnableOut */
         LearnableOut: {
@@ -2275,6 +2578,25 @@ export interface components {
             runs_today: number;
             /** Cards Today */
             cards_today: number;
+        };
+        /** SystemReading */
+        SystemReading: {
+            /** Direction */
+            direction: number | null;
+            /** Llm Direction */
+            llm_direction: number | null;
+            /** Finbert Direction */
+            finbert_direction: number | null;
+            /** Event Type */
+            event_type: string;
+            /** Event Type Origin */
+            event_type_origin: string;
+            /** Model Agreement */
+            model_agreement: string;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Entity Confidence */
+            entity_confidence: string | null;
         };
         /**
          * TechnicalsOut
@@ -3968,6 +4290,308 @@ export interface operations {
         parameters: {
             query?: {
                 force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    event_types_api_v1_eval_event_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventTypeOut"][];
+                };
+            };
+        };
+    };
+    label_queue_api_v1_eval_queue_get: {
+        parameters: {
+            query?: {
+                n?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalQueueItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    labels_api_v1_eval_labels_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalLabelOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_label_api_v1_eval_labels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    second_pass_api_v1_eval_second_pass_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelResult"][];
+                };
+            };
+        };
+    };
+    confirm_api_v1_eval_labels__label_id__second_pass_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                label_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelFix"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalLabelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_eval_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    report_api_v1_eval_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    rebuild_api_v1_eval_calibration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    alpha_decay_api_v1_eval_alpha_decay_get: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM; default: the latest studied */
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_alpha_decay_api_v1_eval_alpha_decay_post: {
+        parameters: {
+            query: {
+                /** @description YYYY-MM */
+                month: string;
             };
             header?: never;
             path?: never;
