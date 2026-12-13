@@ -7,6 +7,7 @@ import { useAuth } from "../store/auth";
 import { StatusChip } from "./StatusChip";
 
 const TABS = [
+  { path: "/cards", label: "Cards" },
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },
   { path: "/events", label: "Events" },
@@ -14,7 +15,7 @@ const TABS = [
   { path: "/market", label: "Market" },
 ];
 // Screens of later milestones (HLD §5.6), shown so the roadmap is visible.
-const LATER = ["Cards", "Candidates", "Journal", "Metrics", "Reviews"];
+const LATER = ["Journal", "Metrics", "Reviews"];
 
 function IstClock() {
   const [now, setNow] = useState(() => new Date());

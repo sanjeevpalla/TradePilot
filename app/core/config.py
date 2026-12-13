@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -452,6 +452,76 @@ class RegimeConfig(_Strict):
     event_dates: dict[date, str] = Field(default_factory=dict)  # scheduled: RBI policy, Union Budget, ...
 
 
+CONVICTIONS = ("Low", "Medium", "High")
+
+
+class PlanConfig(_Strict):
+    """Battle plan (Spec v2 §9.3). Long rules; Short is the mirror."""
+
+    sl_atr: float = 1.5  # SL = worst entry - 1.5 ATR, or the swing low - 0.1 ATR if tighter
+    swing_buffer_atr: float = 0.1
+    max_sl_pct: float = 1.2  # veto 11: SL farther than this % of price
+    tp2_min_r: float = 1.5
+    tp2_cap_r: float = 2.0  # no level >= 1.5R: TP2 = 2R and conviction one step lower
+    breakout_rvol: float = 1.5
+    breakout_zone_atr: float = 0.2  # breakout entry zone: OR high to OR high + this ATR
+    valid_min: int = 45
+    force_exit: time = time(15, 15)
+
+    _hhmm = field_validator("force_exit", mode="before")(_parse_hhmm)
+
+
+class StrategyConfig(_Strict):
+    """Ranking, selection, conviction and sizing (Spec v2 §9; HLD §5.4)."""
+
+    s_weight: float = 0.6
+    t_weight: float = 0.4
+    s_min: float = 0.30
+    t_min: float = 0.20
+    cards_per_side: int = 1  # per day
+    capital: float = 500_000  # Rs, for sizing
+    risk_pct: dict[str, float] = Field(default_factory=lambda: {"High": 1.0, "Medium": 0.75, "Low": 0.5})
+    mis_leverage: float = 5  # position value <= capital x this (broker MIS margin)
+    liquidity_cap_pct: float = 1.0  # position value <= this % of the average 5-minute traded value
+    high_at: float = 0.65  # |Score| for High conviction
+    medium_at: float = 0.45
+    max_stops: int = 2  # veto 2: stop-losses in a day
+    max_loss_r: float = 2.0  # veto 2: loss in R in a day
+    plan: PlanConfig = Field(default_factory=PlanConfig)
+
+
+class EventWindow(_Strict):
+    at: datetime
+    label: str
+
+
+class VetoConfig(_Strict):
+    """Veto chain (Spec v2 §10). Only vetoes 4, 9 and 10 may be switched off."""
+
+    disabled: list[int] = Field(default_factory=list)
+    start: time = time(9, 30)  # veto 1: no new cards before / after
+    end: time = time(13, 30)
+    directionless_adx: float = 18  # veto 4: Nifty ADX(14, 5-min) below this ...
+    directionless_range_pct: float = 0.35  # ... and first-hour range below this %
+    event_windows: list[EventWindow] = Field(default_factory=list)  # veto 5: RBI, Budget, US CPI, FOMC
+    event_window_min: float = 30
+    min_adv_cr: float = 100  # veto 6: average daily traded value, Rs crore
+    max_spread_pct: float = 0.05
+    circuit_pct: float = 1.0  # veto 7: within this % of the price band
+    rsi_long_max: float = 75  # veto 8
+    rsi_short_min: float = 25
+
+    _hhmm = field_validator("start", "end", mode="before")(_parse_hhmm)
+
+    @field_validator("disabled")
+    @classmethod
+    def _overridable(cls, v: list[int]) -> list[int]:
+        bad = sorted(set(v) - {4, 9, 10})
+        if bad:
+            raise ValueError(f"vetoes {bad} cannot be switched off (only 4, 9 and 10)")
+        return v
+
+
 class AppConfig(_Strict):
     timezone: str
     session: SessionConfig
@@ -476,6 +546,8 @@ class AppConfig(_Strict):
     global_analyst: GlobalAnalystConfig = Field(default_factory=GlobalAnalystConfig)
     reaction: ReactionConfig = Field(default_factory=ReactionConfig)
     regime: RegimeConfig = Field(default_factory=RegimeConfig)
+    strategy: StrategyConfig = Field(default_factory=StrategyConfig)
+    vetoes: VetoConfig = Field(default_factory=VetoConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

@@ -1,7 +1,7 @@
 """Pipeline-worker process role: ``python -m app.worker`` (HLD §3.3, §4).
 
-Runs the gatekeeper (milestone 4), the Researcher and the Global Analyst (milestone 5); the strategy
-and veto pipeline join it in later milestones.
+Runs the gatekeeper (milestone 4), the Researcher and the Global Analyst (milestone 5), and the strategy
+pipeline (milestone 6).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from app.intel.worker import run_global_analyst
 from app.nlp.client import NlpClient
 from app.research.setup import build_llm, build_researcher, llm_mode
 from app.research.worker import run_researcher
+from app.strategy.worker import run_strategy
 
 log = logging.getLogger("app.worker")
 
@@ -64,6 +65,9 @@ async def main() -> None:
         asyncio.create_task(
             run_global_analyst(sessions, cfg, loaded.version, llm, calendar, SystemClock(), redis, stop),
             name="global_analyst",
+        ),
+        asyncio.create_task(
+            run_strategy(sessions, cfg, loaded.version, calendar, SystemClock(), redis, stop), name="strategy"
         ),
     ]
     try:

@@ -105,6 +105,21 @@ logged for analysis and never change the score in v1; thresholds are provisional
 `regime:`). Both need Kite candles. API: `GET /events/{id}/reaction`, `GET /regime`. Dashboard: reaction
 table in the event drawer, regime chip beside the market bias.
 
+**Milestone 6 — Strategy, vetoes and Trade Cards (Spec v2 §9–11).** In session on trading days the worker
+runs the pipeline at every 5-minute candle close (whole universe) and as soon as stock news is assessed
+(its tickers only), one run at a time. Every ticker with news sentiment becomes a candidate: Score =
+0.6·S + 0.4·T (S halved when the move is already "late"); Long needs S ≥ +0.30 and T ≥ +0.20 (Short the
+mirror), grade C evidence is dropped, and the best per side goes through the battle plan (pullback to
+EMA9/VWAP or opening-range breakout, SL, TP1 = 1R, TP2 = nearest PDH/R1/CPR at ≥ 1.5R or a 2R cap, valid
+45 min, flat by 15:15) and the 11 vetoes in order. The first to pass becomes a card (1 Long and 1 Short a
+day by default), sized from `strategy.capital` × risk % ÷ R and capped by MIS margin and liquidity;
+conviction follows Spec v2 §9.2 and is capped at Medium unless the evidence is grade A. Every candidate is
+stored with its reason, reaction, regime, technicals, plan and all veto results. **Set
+`strategy.capital` in `config/tradepilot.yaml` to your trading capital.** The "Why" line is a template
+sentence for now (the LLM explainer, card tracking, Telegram and the live push come in milestone 7). API:
+`GET /cards`, `GET /cards/{id}`, `POST /cards/{id}/seen`, `GET /candidates`, `GET /pipeline/runs`.
+Dashboard: the Cards tab (now the home page) with today's cards and every candidate with why it stopped.
+
 ## Run
 
 ```bash
@@ -235,6 +250,8 @@ docker compose exec worker python -m app.intel bias      # compute and store a r
 docker compose exec worker python -m app.intel show      # today's runs with each input (--day DATE)
 docker compose exec worker python -m app.intel regime    # regime label and why (--as-of ISO)
 docker compose exec worker python -m app.reaction 1234   # price reaction to event 1234 (--symbol, --as-of)
+docker compose exec worker python -m app.strategy run    # one pipeline run now (--as-of ISO replays a past time)
+docker compose exec worker python -m app.strategy show   # today's cards and why each candidate stopped
 ```
 
 ### Database backups
@@ -295,9 +312,10 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/research/` | Researcher: FinBERT + `extract_event`, fact check, novelty, evidence grade, S formula, CLI |
 | `app/quant/` | Quant agent: indicators (numpy, TradingView definitions), technical strength score T, point-in-time read |
 | `app/intel/` | Global Analyst: Daily Market Bias rules, point-in-time inputs, geo check, schedule; market regime; CLI |
+| `app/strategy/` | Ranker, selector, battle plan, sizer, conviction, the 11 vetoes, pipeline run and its worker loop, CLI |
 | `app/reaction/` | Market reaction per (event, stock): features in ATR units and the reaction state, CLI |
-| `app/worker/` | Pipeline-worker process (gatekeeper, Researcher, Global Analyst) |
-| `app/api/` | FastAPI app: auth, routers (system, news, events, sentiment, market, bias), schemas; reads only via module services |
+| `app/worker/` | Pipeline-worker process (gatekeeper, Researcher, Global Analyst, strategy pipeline) |
+| `app/api/` | FastAPI app: auth, routers (system, news, events, sentiment, market, bias, cards), schemas; reads only via module services |
 | `web/` | React dashboard (Vite, MUI, TanStack Query, lightweight-charts), Nginx config |
 | `app/db/` | SQLAlchemy models, repositories, Alembic migrations (TimescaleDB + pgvector) |
 | `tests/fixtures/` | Real feed samples captured 2026-12-12 |

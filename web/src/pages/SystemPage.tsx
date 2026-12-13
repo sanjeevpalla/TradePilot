@@ -373,6 +373,21 @@ function GlobalAnalystTile({ g }: { g: Schemas["GlobalAnalystStatus"] }) {
   );
 }
 
+function StrategyTile({ g }: { g: Schemas["StrategyStatus"] }) {
+  return (
+    <Tile title="Strategy pipeline (cards)">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <StatusChip status={g.status} label={g.status === "ok" ? "running" : g.status} />
+        <Typography variant="body2">{g.cards_today} card(s) today</Typography>
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+        {g.runs_today} run(s) today
+        {g.last_run_at ? ` · last ${fmtAgo(g.last_run_at)} (${g.last_run_status})` : " · runs in session on candle closes"}
+      </Typography>
+    </Tile>
+  );
+}
+
 export function SystemPage() {
   const { data: h, error } = useHealth();
   if (error) return <Alert severity="error">{error.message}</Alert>;
@@ -416,6 +431,7 @@ export function SystemPage() {
         <GatekeeperTile g={h.gatekeeper} />
         <ResearcherTile r={h.researcher} />
         <GlobalAnalystTile g={h.global_analyst} />
+        <StrategyTile g={h.strategy} />
         <Tile title="Database backup">
           <StatusChip status={h.backup.status} />
           <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>

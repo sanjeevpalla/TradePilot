@@ -1,0 +1,262 @@
+"""Strategy layer (Spec v2 §9-10), pure: battle plan, sizing, conviction, vetoes, selection."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app.core.config import EventWindow, StrategyConfig, VetoConfig, load_config
+from app.quant.indicators import daily_levels
+from app.quant.score import TechScore
+from app.quant.service import Technicals
+from app.research.sentiment import Contribution
+from app.strategy.engine import DayState, TickerInput, conviction_for, decide, why_template
+from app.strategy.plan import battle_plan, position_size, tick_round
+from app.strategy.vetoes import MarketState, TickerState, run_vetoes
+from tests.conftest import ROOT
+
+IST = ZoneInfo("Asia/Kolkata")
+T = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+
+
+@pytest.fixture(scope="module")
+def cfg():
+    return load_config(ROOT / "config" / "tradepilot.yaml").config
+
+
+def tech(**kw) -> Technicals:
+    base = dict(
+        symbol="ABC",
+        as_of=T,
+        bar_ts=T - timedelta(minutes=5),
+        price=1002.0,
+        session_open=995.0,
+        vwap=999.0,
+        ema9=1000.0,
+        ema21=997.0,
+        rsi=60.0,
+        atr=4.0,
+        rvol=1.2,
+        rs_pct=0.5,
+        gap_pct=0.2,
+        opening_range=(994.0, 1001.0),
+        oi_state="long_buildup",
+        levels=daily_levels(1015.0, 985.0, 995.0),
+        swing_high=1004.0,
+        swing_low=996.0,
+        score=TechScore(0.6, {}),
+        notes=[],
+    )
+    base.update(kw)
+    return Technicals(**base)
+
+
+def contrib(grade="A", headline="Order win of Rs 500 crore") -> Contribution:
+    return Contribution(1, 1, headline, "order_win", 1, 0.7, 1.0, 1.0, 0.7, grade, 10)
+
+
+def market(**kw) -> MarketState:
+    base = dict(
+        t=T, bias_label="bullish", stops_today=0, loss_r_today=0.0, nifty_adx5=25.0, first_hour_range_pct=0.6
+    )
+    base.update(kw)
+    return MarketState(**base)
+
+
+# -- battle plan and size ---------------------------------------------------------------------------------
+
+
+def test_pullback_plan_long(cfg):
+    p = battle_plan(tech(), 1, 1002.0, T, cfg.strategy.plan, IST)
+    assert p.setup == "pullback" and (p.entry_low, p.entry_high) == (999.0, 1000.0)
+    # worst fill 1000; 1000 - 1.5 ATR = 994; swing low 996 - 0.4 = 995.6 is tighter
+    assert p.sl == 995.6 and p.r == pytest.approx(4.4)
+    assert p.tp1 == pytest.approx(1004.4)
+    # pivot 998.33: R1 1011.67, PDH 1015, CPR top 998.33 (too close): the nearest beyond 1.5R is R1
+    assert p.tp2 == 1011.65 and p.tp2_basis == "R1" and not p.tp2_capped
+    assert p.valid_until == T + timedelta(minutes=45)
+
+
+def test_breakout_plan_and_short_mirror(cfg):
+    p = battle_plan(tech(rvol=2.0), 1, 1002.0, T, cfg.strategy.plan, IST)
+    assert p.setup == "breakout" and p.entry_low == 1001.0 and p.entry_high == pytest.approx(1001.8)
+    s = battle_plan(
+        tech(ema9=995.0, ema21=998.0, vwap=997.0, swing_high=1003.0), -1, 994.0, T, cfg.strategy.plan, IST
+    )
+    assert s.setup == "pullback" and (s.entry_low, s.entry_high) == (995.0, 997.0)
+    assert s.sl == pytest.approx(1001.0) and s.r == pytest.approx(
+        6.0
+    )  # 995 + 1.5 ATR; swing 1003.4 is looser
+    assert s.tp1 == pytest.approx(989.0)
+    assert s.tp2_basis == "PDL" and s.tp2 == 985.0  # S1 975 is farther, CPR bottom too close
+
+
+def test_tp2_cap_and_validity_end(cfg):
+    p = battle_plan(tech(levels=None), 1, 1002.0, T.replace(hour=14, minute=50), cfg.strategy.plan, IST)
+    assert p.tp2_capped and p.tp2_basis == "2R cap" and p.tp2 == pytest.approx(1008.8)
+    assert p.valid_until == T.replace(hour=15, minute=15)  # never past the forced exit
+
+
+def test_position_size(cfg):
+    sc = cfg.strategy.model_copy(update={"capital": 500_000})
+    p = battle_plan(tech(), 1, 1002.0, T, sc.plan, IST)
+    s = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None)
+    assert s.qty == 852 and s.capped_by == "risk"  # 3750 / 4.4
+    assert position_size(p, 1, "Medium", sc, reduced=True, avg_5m_value=None).qty == 426
+    assert position_size(p, 1, "High", sc, reduced=False, avg_5m_value=10_000_000).qty == 100  # 1% of 1 cr
+    assert (
+        position_size(
+            p, 1, "High", sc.model_copy(update={"mis_leverage": 0.5}), reduced=False, avg_5m_value=None
+        ).capped_by
+        == "margin"
+    )
+    assert tick_round(995.62, 0.05, "down") == 995.6 and tick_round(995.61, 0.05, "up") == 995.65
+
+
+# -- vetoes ------------------------------------------------------------------------------------------------
+
+
+def ticker(cfg, **kw) -> TickerState:
+    t = kw.pop("tech", tech())
+    p = battle_plan(t, kw.get("direction", 1), t.price, T, cfg.strategy.plan, IST)
+    base = dict(symbol="ABC", direction=1, score=0.7, tech=t, plan=p, price=t.price, adv_cr=500.0)
+    base.update(kw)
+    return TickerState(**base)
+
+
+def chain(cfg, m=None, k=None, vc=None):
+    return run_vetoes(m or market(), k or ticker(cfg), vc or cfg.vetoes, cfg.strategy, IST)
+
+
+def last(res):
+    return (res[-1].n, res[-1].action)
+
+
+def test_clean_chain_passes_all_eleven(cfg):
+    res = chain(cfg)
+    assert [r.n for r in res] == list(range(1, 12)) and all(r.action == "pass" for r in res)
+
+
+def test_each_veto_rejects(cfg):
+    assert last(chain(cfg, market(t=T.replace(hour=9, minute=20)))) == (1, "reject")
+    assert last(chain(cfg, market(t=T.replace(hour=13, minute=31)))) == (1, "reject")
+    assert last(chain(cfg, market(stops_today=2))) == (2, "reject")
+    assert last(chain(cfg, market(bias_label="risk_off"))) == (3, "reject")
+    rbi = cfg.vetoes.model_copy(
+        update={"event_windows": [EventWindow(at=T + timedelta(minutes=20), label="RBI")]}
+    )
+    assert last(chain(cfg, vc=rbi)) == (5, "reject")
+    assert last(chain(cfg, k=ticker(cfg, results_today=True))) == (5, "reject")
+    assert last(chain(cfg, k=ticker(cfg, adv_cr=40.0))) == (6, "reject")
+    assert last(chain(cfg, k=ticker(cfg, in_ban=True))) == (7, "reject")
+    assert last(chain(cfg, k=ticker(cfg, band=(900.0, 1010.0)))) == (7, "reject")  # 0.8% from the upper band
+    assert last(chain(cfg, k=ticker(cfg, tech=tech(rsi=80.0)))) == (8, "reject")
+    assert last(chain(cfg, k=ticker(cfg, tech=tech(ema9=996.0)))) == (8, "reject")
+    assert last(chain(cfg, k=ticker(cfg, tech=tech(oi_state="short_buildup")))) == (9, "reject")
+    assert last(chain(cfg, market(bias_label="bearish"), ticker(cfg, score=0.5))) == (10, "reject")
+    assert last(chain(cfg, k=ticker(cfg, tech=tech(atr=12.0, swing_low=None)))) == (11, "reject")  # SL 1.8%
+
+
+def test_modifiers_and_overrides(cfg):
+    res = chain(cfg, market(nifty_adx5=12.0, first_hour_range_pct=0.2))
+    assert res[3].action == "modify" and len(res) == 11
+    assert chain(cfg, market(bias_label="bearish"))[9].action == "modify"  # |Score| 0.7 >= 0.65
+    off = cfg.vetoes.model_copy(update={"disabled": [9]})
+    res = chain(cfg, k=ticker(cfg, tech=tech(oi_state="short_buildup")), vc=off)
+    assert res[8].action == "off" and len(res) == 11
+    with pytest.raises(ValueError, match="cannot be switched off"):
+        VetoConfig(disabled=[3])
+
+
+# -- conviction and selection -------------------------------------------------------------------------------
+
+
+def test_conviction_rules():
+    sc = StrategyConfig()
+    kw = dict(
+        bias_label="bullish", direction=1, clean=True, late=False, tp2_capped=False, bias_conflict=False
+    )
+    assert conviction_for(0.7, sc, grade="A", **kw) == "High"
+    assert conviction_for(0.7, sc, grade="B", **kw) == "Medium"  # grade B caps at Medium
+    assert conviction_for(0.7, sc, grade="A", **(kw | {"bias_label": "neutral"})) == "Medium"
+    assert conviction_for(0.5, sc, grade="A", **kw) == "Medium"
+    assert conviction_for(0.35, sc, grade="A", **kw) == "Low"
+    assert conviction_for(0.7, sc, grade="A", **(kw | {"tp2_capped": True})) == "Medium"
+    assert conviction_for(0.7, sc, grade="A", **(kw | {"late": True})) == "Low"
+    assert conviction_for(0.7, sc, grade="A", **(kw | {"clean": False})) == "Medium"
+
+
+def inp(sym, s, t=0.6, grade="A", **kw) -> TickerInput:
+    return TickerInput(sym, s, contrib(grade), tech(symbol=sym, score=TechScore(t, {}), **kw), adv_cr=500.0)
+
+
+def test_decide_ranks_selects_and_limits(cfg):
+    sc, vc = cfg.strategy, cfg.vetoes
+    inputs = [
+        inp("AAA", 0.50),
+        inp("BBB", 0.80),
+        inp("CCC", 0.20),
+        inp("DDD", 0.60, t=0.1),
+        inp("EEE", 0.9, grade="C"),
+        TickerInput("FFF", 0.7, contrib(), None),
+    ]
+    out = {d.symbol: d for d in decide(inputs, market(), DayState(), sc, vc, IST)}
+    assert out["BBB"].status == "card" and out["BBB"].rank == 1 and out["BBB"].conviction == "High"
+    assert out["BBB"].score == pytest.approx(0.6 * 0.8 + 0.4 * 0.6)
+    assert out["AAA"].status == "not_selected" and "daily limit" in out["AAA"].reason
+    assert "|S| 0.20" in out["CCC"].reason
+    assert "does not confirm" in out["DDD"].reason
+    assert out["EEE"].reason == "evidence grade C"
+    assert out["FFF"].status == "no_technicals"
+    assert "price above VWAP" in why_template(out["BBB"]) and "S +0.80" in why_template(out["BBB"])
+
+
+def test_vetoed_leader_lets_the_next_one_through(cfg):
+    inputs = [inp("BBB", 0.80, rsi=80.0), inp("AAA", 0.50)]
+    day = DayState()
+    out = {d.symbol: d for d in decide(inputs, market(), day, cfg.strategy, cfg.vetoes, IST)}
+    assert out["BBB"].status == "vetoed" and out["BBB"].reason.startswith("veto 8 divergence")
+    assert out["AAA"].status == "card" and out["AAA"].rank == 2 and out["AAA"].conviction == "Medium"
+    assert day.cards == {1: 1} and day.carded == {"AAA"}
+    again = decide([inp("AAA", 0.9)], market(), day, cfg.strategy, cfg.vetoes, IST)
+    assert again[0].reason == "already has a card today"
+
+
+def test_late_halves_s_and_short_side(cfg):
+    from app.reaction.features import Reaction
+
+    late = Reaction("AAA", 1, T, T, "confirming", True, True)
+    x = replace(inp("AAA", 0.8), reaction=late)
+    d = decide([x], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.s == 0.4 and d.late and d.conviction == "Low" and d.status == "card"
+    short = TickerInput(
+        "SSS",
+        -0.8,
+        contrib(),
+        tech(
+            symbol="SSS",
+            price=994.0,
+            ema9=995.0,
+            ema21=998.0,
+            vwap=997.0,
+            rsi=40.0,
+            oi_state="short_buildup",
+            swing_high=1003.0,
+            score=TechScore(-0.6, {}),
+        ),
+        adv_cr=500.0,
+    )
+    d = decide([short], market(bias_label="bearish"), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.status == "card" and d.direction == -1 and d.conviction == "High"
+
+
+def test_directionless_day_keeps_high_only(cfg):
+    calm = market(nifty_adx5=12.0, first_hour_range_pct=0.2)
+    d = decide([inp("AAA", 0.5)], calm, DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.status == "vetoed" and "only High" in d.reason
+    d = decide([inp("BBB", 0.9)], calm, DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    # 4 modified the chain, so the vetoes are not clean: High is not reached either
+    assert d.status == "vetoed"

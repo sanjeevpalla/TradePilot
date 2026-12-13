@@ -610,3 +610,46 @@ regime:
                        fed hikes rates, fed holds rates, fed keeps rates, election results]
   # Scheduled event days (add the RBI MPC announcement dates and Budget day when they are published)
   event_dates: {}
+
+# Strategy layer (Spec v2 §9; HLD §5.4). Score = 0.6·S + 0.4·T; the weights are the starting hypothesis
+# and change only through the challenger process (HLD §10.3).
+strategy:
+  s_weight: 0.6
+  t_weight: 0.4
+  s_min: 0.30                 # |S| and |T| minimums, same sign
+  t_min: 0.20
+  cards_per_side: 1           # Long and Short cards per day
+  capital: 500000             # Rs used for sizing: set it to your trading capital
+  risk_pct: {High: 1.0, Medium: 0.75, Low: 0.5}   # % of capital at risk per card; halved on a reduced-size day
+  mis_leverage: 5             # position value capped at capital x this
+  liquidity_cap_pct: 1.0      # ... and at 1% of the stock's average 5-minute traded value
+  high_at: 0.65
+  medium_at: 0.45
+  max_stops: 2                # daily loss limit: two stop-losses ...
+  max_loss_r: 2.0             # ... or a 2R loss
+  plan:
+    sl_atr: 1.5
+    swing_buffer_atr: 0.1
+    max_sl_pct: 1.2
+    tp2_min_r: 1.5
+    tp2_cap_r: 2.0
+    breakout_rvol: 1.5
+    breakout_zone_atr: 0.2
+    valid_min: 45
+    force_exit: "15:15"
+
+# Veto chain (Spec v2 §10), in order. Only 4 (directionless), 9 (derivative OI) and 10 (bias conflict) can
+# be switched off.
+vetoes:
+  disabled: []
+  start: "09:30"
+  end: "13:30"
+  directionless_adx: 18
+  directionless_range_pct: 0.35
+  event_windows: []           # e.g. - {at: "2027-02-01T11:00:00+05:30", label: Union Budget}
+  event_window_min: 30
+  min_adv_cr: 100
+  max_spread_pct: 0.05
+  circuit_pct: 1.0
+  rsi_long_max: 75
+  rsi_short_min: 25

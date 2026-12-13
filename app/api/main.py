@@ -13,7 +13,7 @@ from redis.asyncio import Redis
 from app.api import errors
 from app.api.auth import LoginThrottle
 from app.api.deps import AppState
-from app.api.routers import auth, bias, broker, events, market, news, sentiment, system
+from app.api.routers import auth, bias, broker, cards, events, market, news, sentiment, system
 from app.core.clock import SystemClock
 from app.core.config import Settings, load_config
 from app.core.logging import setup_logging
@@ -43,7 +43,7 @@ app = FastAPI(title="TradePilot API", version="0.1.0", lifespan=lifespan)
 errors.install(app)
 
 v1 = APIRouter(prefix="/api/v1")
-routers = (auth, system, broker, news, events, sentiment, market, bias)
+routers = (auth, system, broker, news, events, sentiment, market, bias, cards)
 for r in (m.router for m in routers):
     v1.include_router(r)
 app.include_router(v1)

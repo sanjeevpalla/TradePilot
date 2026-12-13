@@ -15,8 +15,10 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     Time,
@@ -477,3 +479,106 @@ class MarketBias(Base):
     geo: Mapped[dict | None] = mapped_column(JSONB)
     geo_available: Mapped[bool] = mapped_column(Boolean)
     config_version: Mapped[str] = mapped_column(String(32))
+
+
+# -- Milestone 6: strategy layer (HLD §5.4-5.5, §8.2) ------------------------------------------------------
+
+CARD_STATUSES = ("new", "triggered", "tp1", "tp2", "sl", "expired", "force_exit", "skipped")
+
+
+class PipelineRun(Base):
+    """One pipeline run; ``ts`` is its point-in-time cut-off (as_of)."""
+
+    __tablename__ = "pipeline_run"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trading_day: Mapped[date] = mapped_column(Date)
+    trigger: Mapped[str] = mapped_column(String(16))
+    scope: Mapped[list[str] | None] = mapped_column(ARRAY(String(32)))
+    config_version: Mapped[str] = mapped_column(String(32))
+    bias_label: Mapped[str | None] = mapped_column(String(10))
+    regime: Mapped[str | None] = mapped_column(String(10))
+    event_day: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    market: Mapped[dict | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(12))
+    candidates: Mapped[int] = mapped_column(Integer, server_default="0")
+    cards: Mapped[int] = mapped_column(Integer, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+
+class Candidate(Base):
+    """Every evaluated ticker of a run, selected or not, with every veto result (HLD §5.4, §10.2)."""
+
+    __tablename__ = "candidate"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pipeline_run.id", ondelete="CASCADE"))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trading_day: Mapped[date] = mapped_column(Date)
+    symbol: Mapped[str] = mapped_column(String(32))
+    direction: Mapped[int] = mapped_column(SmallInteger)
+    s: Mapped[float] = mapped_column(Float)
+    s_raw: Mapped[float] = mapped_column(Float)
+    t: Mapped[float | None] = mapped_column(Float)
+    score: Mapped[float | None] = mapped_column(Float)
+    late: Mapped[bool] = mapped_column(Boolean)
+    cluster_id: Mapped[int | None] = mapped_column(BigInteger)
+    cluster_version: Mapped[int | None] = mapped_column(Integer)
+    evidence_grade: Mapped[str | None] = mapped_column(String(1))
+    reaction: Mapped[dict | None] = mapped_column(JSONB)
+    regime: Mapped[str | None] = mapped_column(String(10))
+    technicals: Mapped[dict | None] = mapped_column(JSONB)
+    plan: Mapped[dict | None] = mapped_column(JSONB)
+    veto_results: Mapped[list] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(14))
+    reason: Mapped[str] = mapped_column(Text)
+    rank: Mapped[int | None] = mapped_column(Integer)
+    conviction: Mapped[str | None] = mapped_column(String(6))
+    price: Mapped[float | None] = mapped_column(Float)
+    selected: Mapped[bool] = mapped_column(Boolean)
+    theoretical_outcome: Mapped[str | None] = mapped_column(String(10))
+    theoretical_r: Mapped[float | None] = mapped_column(Float)
+
+
+class TradeCard(Base):
+    """Everything needed to place the trade by hand (Spec v2 §11); every number is computed in code."""
+
+    __tablename__ = "trade_card"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    candidate_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("candidate.id"), unique=True)
+    trading_day: Mapped[date] = mapped_column(Date)
+    symbol: Mapped[str] = mapped_column(String(32))
+    direction: Mapped[int] = mapped_column(SmallInteger)
+    setup: Mapped[str] = mapped_column(String(10))
+    entry_low: Mapped[float] = mapped_column(Float)
+    entry_high: Mapped[float] = mapped_column(Float)
+    sl: Mapped[float] = mapped_column(Float)
+    tp1: Mapped[float] = mapped_column(Float)
+    tp2: Mapped[float] = mapped_column(Float)
+    tp2_basis: Mapped[str] = mapped_column(String(12))
+    r: Mapped[float] = mapped_column(Float)
+    qty: Mapped[int] = mapped_column(Integer)
+    risk_amount: Mapped[float] = mapped_column(Float)
+    risk_pct: Mapped[float] = mapped_column(Float)
+    conviction: Mapped[str] = mapped_column(String(6))
+    evidence_grade: Mapped[str | None] = mapped_column(String(1))
+    s: Mapped[float] = mapped_column(Float)
+    t: Mapped[float] = mapped_column(Float)
+    score: Mapped[float] = mapped_column(Float)
+    late: Mapped[bool] = mapped_column(Boolean)
+    bias_label: Mapped[str | None] = mapped_column(String(10))
+    regime: Mapped[str | None] = mapped_column(String(10))
+    reaction_state: Mapped[str | None] = mapped_column(String(14))
+    why: Mapped[str] = mapped_column(Text)
+    why_source: Mapped[str] = mapped_column(String(10))
+    cluster_id: Mapped[int | None] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(12))
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    force_exit_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

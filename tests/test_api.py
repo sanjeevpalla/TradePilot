@@ -128,6 +128,14 @@ async def test_login_and_read_endpoints(client):
     assert set(h["global_analyst"]) >= {"status", "runs_today", "next_run_at"}
     bias = (await client.get("/api/v1/bias/today", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert bias["trading_day"] == "2001-01-01" and bias["latest"] is None and bias["runs"] == []
+    assert set(h["strategy"]) >= {"status", "runs_today", "cards_today"}
+    old_cards = (await client.get("/api/v1/cards", params={"day": "2001-01-01"})).json()
+    assert old_cards == {"trading_day": "2001-01-01", "cards": []}
+    assert (await client.get("/api/v1/cards/999999999")).status_code == 404
+    assert (await client.post("/api/v1/cards/999999999/seen")).status_code == 404
+    assert (await client.get("/api/v1/candidates", params={"day": "2001-01-01"})).json() == []
+    assert (await client.get("/api/v1/candidates", params={"status": "bogus"})).status_code == 422
+    assert (await client.get("/api/v1/pipeline/runs", params={"day": "2001-01-01"})).json() == []
     reg = (await client.get("/api/v1/regime", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert reg["label"] == "unknown" and reg["event_day"] is False
     assert (await client.get("/api/v1/events/999999999/reaction")).status_code == 404

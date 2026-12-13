@@ -319,6 +319,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cards */
+        get: operations["cards_api_v1_cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card */
+        get: operations["card_api_v1_cards__card_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/{card_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seen
+         * @description When the trader first saw the card (latency, HLD §10.0); only the first call counts.
+         */
+        post: operations["seen_api_v1_cards__card_id__seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Candidates
+         * @description Every evaluated candidate, newest run first, with the reason it stopped and every veto result.
+         */
+        get: operations["candidates_api_v1_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pipeline/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs */
+        get: operations["runs_api_v1_pipeline_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -375,6 +466,65 @@ export interface components {
             /** Expires At */
             expires_at: string | null;
         };
+        /** CandidateOut */
+        CandidateOut: {
+            /** Id */
+            id: number;
+            /** Run Id */
+            run_id: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Symbol */
+            symbol: string;
+            /** Direction */
+            direction: number;
+            /** S */
+            s: number;
+            /** S Raw */
+            s_raw: number;
+            /** T */
+            t: number | null;
+            /** Score */
+            score: number | null;
+            /** Late */
+            late: boolean;
+            /** Cluster Id */
+            cluster_id: number | null;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Reaction */
+            reaction: {
+                [key: string]: unknown;
+            } | null;
+            /** Regime */
+            regime: string | null;
+            /** Plan */
+            plan: {
+                [key: string]: unknown;
+            } | null;
+            /** Veto Results */
+            veto_results: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "card" | "vetoed" | "not_selected" | "no_technicals";
+            /** Reason */
+            reason: string;
+            /** Rank */
+            rank: number | null;
+            /** Conviction */
+            conviction: string | null;
+            /** Price */
+            price: number | null;
+            /** Selected */
+            selected: boolean;
+        };
         /** CandleOut */
         CandleOut: {
             /**
@@ -396,6 +546,16 @@ export interface components {
             oi: number | null;
             /** Source */
             source: string;
+        };
+        /** CardsToday */
+        CardsToday: {
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /** Cards */
+            cards: components["schemas"]["TradeCardOut"][];
         };
         /** Coverage */
         Coverage: {
@@ -695,6 +855,7 @@ export interface components {
             gatekeeper: components["schemas"]["GatekeeperStatus"];
             researcher: components["schemas"]["ResearcherStatus"];
             global_analyst: components["schemas"]["GlobalAnalystStatus"];
+            strategy: components["schemas"]["StrategyStatus"];
         };
         /** InstrumentOut */
         InstrumentOut: {
@@ -823,6 +984,36 @@ export interface components {
             items: components["schemas"]["NewsOut"][];
             /** Next Before Id */
             next_before_id: number | null;
+        };
+        /** PipelineRunOut */
+        PipelineRunOut: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Trigger */
+            trigger: string;
+            /** Scope */
+            scope: string[] | null;
+            /** Bias Label */
+            bias_label: string | null;
+            /** Regime */
+            regime: string | null;
+            /** Event Day */
+            event_day: boolean;
+            /** Status */
+            status: string;
+            /** Candidates */
+            candidates: number;
+            /** Cards */
+            cards: number;
+            /** Error */
+            error: string | null;
+            /** Duration Ms */
+            duration_ms: number | null;
         };
         /**
          * ReactionOut
@@ -1013,6 +1204,24 @@ export interface components {
             /** Last Fetched At */
             last_fetched_at: string | null;
         };
+        /** StrategyStatus */
+        StrategyStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "down" | "unknown";
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Last Run Status */
+            last_run_status: string | null;
+            /** Runs Today */
+            runs_today: number;
+            /** Cards Today */
+            cards_today: number;
+        };
         /**
          * TechnicalsOut
          * @description Quant agent output for one stock (Spec v2 §8): indicators and T, point in time.
@@ -1086,6 +1295,97 @@ export interface components {
             evidence_grade: string | null;
             /** Contributions */
             contributions: components["schemas"]["SentimentContribution"][];
+        };
+        /**
+         * TradeCardOut
+         * @description A Trade Card (Spec v2 §11). R is measured from the worst fill in the entry zone.
+         */
+        TradeCardOut: {
+            /** Id */
+            id: number;
+            /** Candidate Id */
+            candidate_id: number;
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /** Symbol */
+            symbol: string;
+            /** Direction */
+            direction: number;
+            /** Setup */
+            setup: string;
+            /** Entry Low */
+            entry_low: number;
+            /** Entry High */
+            entry_high: number;
+            /** Sl */
+            sl: number;
+            /** Tp1 */
+            tp1: number;
+            /** Tp2 */
+            tp2: number;
+            /** Tp2 Basis */
+            tp2_basis: string;
+            /** R */
+            r: number;
+            /** Qty */
+            qty: number;
+            /** Risk Amount */
+            risk_amount: number;
+            /** Risk Pct */
+            risk_pct: number;
+            /**
+             * Conviction
+             * @enum {string}
+             */
+            conviction: "High" | "Medium" | "Low";
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** S */
+            s: number;
+            /** T */
+            t: number;
+            /** Score */
+            score: number;
+            /** Late */
+            late: boolean;
+            /** Bias Label */
+            bias_label: string | null;
+            /** Regime */
+            regime: string | null;
+            /** Reaction State */
+            reaction_state: string | null;
+            /** Why */
+            why: string;
+            /** Why Source */
+            why_source: string;
+            /** Cluster Id */
+            cluster_id: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
+            /**
+             * Force Exit At
+             * Format: date-time
+             */
+            force_exit_at: string;
+            /** Sent At */
+            sent_at: string | null;
+            /** Seen At */
+            seen_at: string | null;
+            /** Status At */
+            status_at: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1606,6 +1906,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegimeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cards_api_v1_cards_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardsToday"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    card_api_v1_cards__card_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeCardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    seen_api_v1_cards__card_id__seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeCardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    candidates_api_v1_candidates_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                day?: string | null;
+                status?: string | null;
+                symbol?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runs_api_v1_pipeline_runs_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRunOut"][];
                 };
             };
             /** @description Validation Error */

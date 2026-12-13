@@ -88,6 +88,15 @@ class GlobalAnalystStatus(BaseModel):
     next_run_at: datetime | None
 
 
+class StrategyStatus(BaseModel):
+    status: Literal["ok", "down", "unknown"]  # from the worker heartbeat
+    heartbeat_at: datetime | None
+    last_run_at: datetime | None
+    last_run_status: str | None
+    runs_today: int
+    cards_today: int
+
+
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     now: datetime
@@ -101,6 +110,7 @@ class Health(BaseModel):
     gatekeeper: GatekeeperStatus
     researcher: ResearcherStatus
     global_analyst: GlobalAnalystStatus
+    strategy: StrategyStatus
 
 
 class NewsOut(BaseModel):
@@ -367,3 +377,88 @@ class RegimeOut(BaseModel):
     reasons: list[str]
     event_reasons: list[str]
     notes: list[str]
+
+
+class TradeCardOut(BaseModel):
+    """A Trade Card (Spec v2 §11). R is measured from the worst fill in the entry zone."""
+
+    id: int
+    candidate_id: int
+    trading_day: date
+    symbol: str
+    direction: int
+    setup: str
+    entry_low: float
+    entry_high: float
+    sl: float
+    tp1: float
+    tp2: float
+    tp2_basis: str
+    r: float
+    qty: int
+    risk_amount: float
+    risk_pct: float
+    conviction: Literal["High", "Medium", "Low"]
+    evidence_grade: str | None
+    s: float
+    t: float
+    score: float
+    late: bool
+    bias_label: str | None
+    regime: str | None
+    reaction_state: str | None
+    why: str
+    why_source: str
+    cluster_id: int | None
+    status: str
+    approved_at: datetime
+    valid_until: datetime
+    force_exit_at: datetime
+    sent_at: datetime | None
+    seen_at: datetime | None
+    status_at: datetime | None
+
+
+class CandidateOut(BaseModel):
+    id: int
+    run_id: int
+    ts: datetime
+    symbol: str
+    direction: int
+    s: float
+    s_raw: float
+    t: float | None
+    score: float | None
+    late: bool
+    cluster_id: int | None
+    evidence_grade: str | None
+    reaction: dict | None
+    regime: str | None
+    plan: dict | None
+    veto_results: list[dict]
+    status: Literal["card", "vetoed", "not_selected", "no_technicals"]
+    reason: str
+    rank: int | None
+    conviction: str | None
+    price: float | None
+    selected: bool
+
+
+class PipelineRunOut(BaseModel):
+    id: int
+    ts: datetime
+    trigger: str
+    scope: list[str] | None
+    bias_label: str | None
+    regime: str | None
+    event_day: bool
+    status: str
+    candidates: int
+    cards: int
+    error: str | None
+    duration_ms: int | None
+
+
+class CardsToday(BaseModel):
+    trading_day: date
+    cards: list[TradeCardOut]

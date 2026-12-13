@@ -1,0 +1,197 @@
+import { Fragment, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert, Box, Button, Chip, Collapse, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer,
+  TableHead, TableRow, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
+} from "@mui/material";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
+import { api, unwrap, type Schemas } from "../api/client";
+import { fmtIst } from "../format";
+import { BiasPanel } from "../components/BiasPanel";
+import { GradeChip } from "./EventsPage";
+
+const CONVICTION_COLOR: Record<string, "success" | "warning" | "default"> = { High: "success", Medium: "warning", Low: "default" };
+const inr = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
+function Level({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
+  return (
+    <Box>
+      <Typography variant="caption" sx={{ opacity: 0.7 }}>{label}</Typography>
+      <Typography variant="h6" sx={{ fontVariantNumeric: "tabular-nums", color, lineHeight: 1.2 }}>{value}</Typography>
+      {sub && <Typography variant="caption" sx={{ opacity: 0.7 }}>{sub}</Typography>}
+    </Box>
+  );
+}
+
+function Card({ c }: { c: Schemas["TradeCardOut"] }) {
+  const qc = useQueryClient();
+  const seen = useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/api/v1/cards/{card_id}/seen", { params: { path: { card_id: c.id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["cards"] }),
+  });
+  const long = c.direction > 0;
+  const worst = long ? c.entry_high : c.entry_low;
+  const rr = (x: number) => `${(Math.abs(x - worst) / c.r).toFixed(1)}R`;
+  return (
+    <Paper variant="outlined" sx={{ p: 2, borderLeft: 4, borderLeftColor: long ? "success.main" : "error.main" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+        <Typography variant="h5" sx={{ fontWeight: 700 }}>{c.symbol}</Typography>
+        <Chip label={long ? "LONG" : "SHORT"} color={long ? "success" : "error"} />
+        <Chip variant="outlined" label={c.setup === "breakout" ? "Breakout" : "Pullback to EMA9 / VWAP"} />
+        <Chip color={CONVICTION_COLOR[c.conviction]} label={`${c.conviction} conviction`} />
+        <GradeChip grade={c.evidence_grade} />
+        {c.late && (
+          <Tooltip title="Moved more than 2 ATR with the news before the card: S halved, conviction Low">
+            <Chip size="small" color="warning" variant="outlined" label="late" />
+          </Tooltip>
+        )}
+        <Box sx={{ flex: 1 }} />
+        <Chip size="small" variant="outlined" label={c.status} />
+        {c.seen_at ? (
+          <Typography variant="caption" sx={{ opacity: 0.7 }}>seen {fmtIst(c.seen_at)}</Typography>
+        ) : (
+          <Button size="small" variant="contained" onClick={() => seen.mutate()} disabled={seen.isPending}>
+            Seen
+          </Button>
+        )}
+      </Stack>
+      <Typography sx={{ mt: 1 }}>{c.why}</Typography>
+      <Stack direction="row" spacing={4} useFlexGap sx={{ mt: 2, flexWrap: "wrap" }}>
+        <Level label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`} sub={`valid until ${fmtIst(c.valid_until)}`} />
+        <Level label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} color="error.main" />
+        <Level label="TP1" value={inr(c.tp1)} sub={`${rr(c.tp1)}, then SL to entry`} color="success.main" />
+        <Level label="TP2" value={inr(c.tp2)} sub={`${c.tp2_basis}, ${rr(c.tp2)}`} color="success.main" />
+        <Level label="Quantity" value={`${c.qty.toLocaleString("en-IN")}`} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
+      </Stack>
+      <Typography variant="caption" sx={{ display: "block", mt: 1.5, opacity: 0.75 }}>
+        S {c.s.toFixed(2)} · T {c.t.toFixed(2)} · Score {c.score.toFixed(2)} · bias {c.bias_label ?? "n/a"} · regime{" "}
+        {c.regime ?? "n/a"} · reaction {c.reaction_state ?? "n/a"} · issued {fmtIst(c.approved_at)} · flat by{" "}
+        {fmtIst(c.force_exit_at)}
+      </Typography>
+    </Paper>
+  );
+}
+
+const STATUS_COLOR: Record<string, "success" | "error" | "default" | "warning"> = {
+  card: "success", vetoed: "error", not_selected: "default", no_technicals: "warning",
+};
+
+function CandidateRow({ c }: { c: Schemas["CandidateOut"] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Fragment>
+      <TableRow hover onClick={() => setOpen(!open)} sx={{ cursor: "pointer" }}>
+        <TableCell sx={{ width: 40 }}>
+          <IconButton size="small" aria-label="vetoes">
+            {open ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
+          </IconButton>
+        </TableCell>
+        <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtIst(c.ts)}</TableCell>
+        <TableCell sx={{ fontWeight: 600 }}>{c.symbol}</TableCell>
+        <TableCell>{c.direction > 0 ? "Long" : c.direction < 0 ? "Short" : "–"}</TableCell>
+        <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.s.toFixed(2)}</TableCell>
+        <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.t == null ? "–" : c.t.toFixed(2)}</TableCell>
+        <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.score == null ? "–" : c.score.toFixed(2)}</TableCell>
+        <TableCell><GradeChip grade={c.evidence_grade} /></TableCell>
+        <TableCell><Chip size="small" color={STATUS_COLOR[c.status]} label={c.status.replace("_", " ")} /></TableCell>
+        <TableCell>{c.reason}</TableCell>
+      </TableRow>
+      <TableRow>
+        <TableCell colSpan={10} sx={{ py: 0 }}>
+          <Collapse in={open} unmountOnExit>
+            <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", my: 1 }}>
+              {c.veto_results.length === 0 && (
+                <Typography variant="body2" sx={{ opacity: 0.7 }}>Not taken through the vetoes: {c.reason}</Typography>
+              )}
+              {c.veto_results.map((v) => {
+                const r = v as { n: number; name: string; action: string; reason: string };
+                const color = r.action === "reject" ? "error" : r.action === "modify" ? "warning" : r.action === "off" ? "default" : "success";
+                return (
+                  <Tooltip key={r.n} title={r.reason || "pass"}>
+                    <Chip size="small" variant={r.action === "pass" ? "outlined" : "filled"} color={color}
+                      label={`${r.n} ${r.name.replace("_", " ")}`} />
+                  </Tooltip>
+                );
+              })}
+            </Stack>
+          </Collapse>
+        </TableCell>
+      </TableRow>
+    </Fragment>
+  );
+}
+
+export function CardsPage() {
+  const [filter, setFilter] = useState<"latest" | "all">("latest");
+  const cards = useQuery({
+    queryKey: ["cards"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/cards")),
+    refetchInterval: 15_000,
+  });
+  const cands = useQuery({
+    queryKey: ["candidates"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/candidates", { params: { query: { limit: 1000 } } })),
+    refetchInterval: 30_000,
+  });
+  const all = cands.data ?? [];
+  const shown = filter === "all" ? all : all.filter((c, i) => all.findIndex((x) => x.symbol === c.symbol) === i);
+
+  return (
+    <Stack spacing={2}>
+      <BiasPanel />
+      {cards.error && <Alert severity="error">{cards.error.message}</Alert>}
+      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+        Trade Cards {cards.data && `· ${cards.data.trading_day}`}
+      </Typography>
+      {cards.data?.cards.map((c) => <Card key={c.id} c={c} />)}
+      {cards.data && cards.data.cards.length === 0 && (
+        <Typography sx={{ opacity: 0.7 }}>
+          No card today. A card needs news (|S| ≥ 0.30) and the chart (|T| ≥ 0.20) to agree, and every veto to pass.
+          "No trade" is a valid result.
+        </Typography>
+      )}
+
+      <Stack direction="row" sx={{ alignItems: "center", pt: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, flex: 1 }}>Candidates today</Typography>
+        <ToggleButtonGroup size="small" exclusive value={filter} onChange={(_, v) => v && setFilter(v)}>
+          <ToggleButton value="latest">Latest per stock</ToggleButton>
+          <ToggleButton value="all">Every run</ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      <Paper variant="outlined">
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell />
+                <TableCell>Run</TableCell>
+                <TableCell>Stock</TableCell>
+                <TableCell>Side</TableCell>
+                <TableCell>S</TableCell>
+                <TableCell>T</TableCell>
+                <TableCell>Score</TableCell>
+                <TableCell>Grade</TableCell>
+                <TableCell>Result</TableCell>
+                <TableCell>Why it stopped</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {shown.map((c) => <CandidateRow key={c.id} c={c} />)}
+              {!cands.isLoading && shown.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={10}>
+                    <Typography sx={{ opacity: 0.7, py: 2 }}>
+                      No pipeline run yet today. Runs start at every 5-minute candle close in session (Kite login needed).
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
+    </Stack>
+  );
+}

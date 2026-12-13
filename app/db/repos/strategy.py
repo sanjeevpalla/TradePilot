@@ -1,0 +1,130 @@
+"""Repository for the strategy layer: pipeline runs, candidates, trade cards and the inputs only it reads."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.clock import ensure_utc
+from app.db.models import Candidate, Candle, CorporateEvent, Instrument, PipelineRun, TradeCard, Universe
+
+CLOSED_LOSS = ("sl",)
+
+
+async def add_run(session: AsyncSession, **values: Any) -> PipelineRun:
+    row = PipelineRun(**values)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def finish_run(session: AsyncSession, run_id: int, **values: Any) -> None:
+    await session.execute(update(PipelineRun).where(PipelineRun.id == run_id).values(**values))
+
+
+async def add_candidate(session: AsyncSession, **values: Any) -> Candidate:
+    row = Candidate(**values)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def add_card(session: AsyncSession, **values: Any) -> TradeCard:
+    row = TradeCard(**values)
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def cards_as_of(session: AsyncSession, day: date, t: datetime) -> list[TradeCard]:
+    """The day's cards approved by ``t``."""
+    stmt = (
+        select(TradeCard)
+        .where(TradeCard.trading_day == day, TradeCard.approved_at <= ensure_utc(t))
+        .order_by(TradeCard.approved_at)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
+async def universe_map(session: AsyncSession, day: date) -> dict[str, Universe]:
+    """The universe of the latest date on or before ``day`` (point in time)."""
+    last = await session.scalar(select(func.max(Universe.date)).where(Universe.date <= day))
+    if last is None:
+        return {}
+    rows = await session.scalars(select(Universe).where(Universe.date == last))
+    return {u.symbol: u for u in rows}
+
+
+async def ticks(session: AsyncSession, symbols: Sequence[str]) -> dict[str, float]:
+    rows = await session.execute(
+        select(Instrument.symbol, Instrument.tick_size).where(Instrument.symbol.in_(list(symbols)))
+    )
+    return {r[0]: r[1] for r in rows if r[1]}
+
+
+async def results_today(session: AsyncSession, symbols: Sequence[str], day: date, t: datetime) -> set[str]:
+    """Stocks with results (or a results board meeting) dated today and known by ``t``."""
+    stmt = select(CorporateEvent.symbol).where(
+        CorporateEvent.symbol.in_(list(symbols)),
+        CorporateEvent.event_date == day,
+        CorporateEvent.event_type.in_(["results", "board_meeting"]),
+        CorporateEvent.purpose.ilike("%result%"),
+        CorporateEvent.first_seen_at <= ensure_utc(t),
+    )
+    return set((await session.scalars(stmt)).all())
+
+
+async def avg_5m_value(
+    session: AsyncSession, symbols: Sequence[str], t: datetime, days: int, delay_s: float
+) -> dict[str, float]:
+    """Average traded value (close x volume) of a 5-minute candle over the last ``days`` days, closed by t."""
+    cutoff = ensure_utc(t) - timedelta(seconds=300 + delay_s)
+    stmt = (
+        select(Candle.symbol, func.avg(Candle.c * Candle.volume))
+        .where(
+            Candle.symbol.in_(list(symbols)),
+            Candle.interval == "5m",
+            Candle.ts <= cutoff,
+            Candle.ts >= cutoff - timedelta(days=days * 7 / 5 + 2),
+        )
+        .group_by(Candle.symbol)
+    )
+    return {r[0]: float(r[1]) for r in (await session.execute(stmt)).all() if r[1]}
+
+
+async def runs(session: AsyncSession, day: date, limit: int = 200) -> list[PipelineRun]:
+    stmt = (
+        select(PipelineRun).where(PipelineRun.trading_day == day).order_by(PipelineRun.ts.desc()).limit(limit)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
+async def candidates(
+    session: AsyncSession,
+    day: date,
+    *,
+    status: str | None = None,
+    symbol: str | None = None,
+    limit: int = 500,
+) -> list[Candidate]:
+    stmt = select(Candidate).where(Candidate.trading_day == day)
+    if status:
+        stmt = stmt.where(Candidate.status == status)
+    if symbol:
+        stmt = stmt.where(Candidate.symbol == symbol)
+    return list((await session.scalars(stmt.order_by(Candidate.ts.desc(), Candidate.id).limit(limit))).all())
+
+
+async def get_card(session: AsyncSession, card_id: int) -> TradeCard | None:
+    return await session.get(TradeCard, card_id)
+
+
+async def mark_seen(session: AsyncSession, card_id: int, at: datetime) -> bool:
+    res = await session.execute(
+        update(TradeCard).where(TradeCard.id == card_id, TradeCard.seen_at.is_(None)).values(seen_at=at)
+    )
+    return bool(res.rowcount)
