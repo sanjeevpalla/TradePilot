@@ -6,6 +6,7 @@ import {
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { api, unwrap, type Schemas } from "../api/client";
+import { ReactionTable } from "../components/ReactionTable";
 import { fmtIst } from "../format";
 
 const SCOPES = ["", "stock", "macro"] as const;
@@ -178,6 +179,13 @@ function EventDrawer({ id, onClose }: { id: number | null; onClose: () => void }
               <Typography variant="body2" sx={{ color: "warning.main" }}>
                 {e.latest.facts_dropped} extracted fact(s) dropped: a number was not in any source
               </Typography>
+            )}
+
+            {e.scope === "stock" && id != null && (
+              <>
+                <Divider />
+                <ReactionTable clusterId={id} />
+              </>
             )}
 
             <Divider />

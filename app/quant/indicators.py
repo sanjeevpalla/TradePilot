@@ -73,8 +73,8 @@ def rsi(c: ArrayLike, n: int = 14) -> F:
     return out
 
 
-def adx(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> F:
-    """``ta.dmi`` ADX with DI length = ADX smoothing = n."""
+def dmi(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> tuple[F, F, F]:
+    """``ta.dmi``: (+DI, -DI, ADX) with DI length = ADX smoothing = n."""
     h, lo = _a(h), _a(lo)
     up = np.concatenate(([np.nan], np.diff(h)))
     down = np.concatenate(([np.nan], -np.diff(lo)))
@@ -92,7 +92,12 @@ def adx(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> F:
     if ok.any():
         first = int(np.argmax(ok))
         out[first:] = 100 * rma(dx[first:], n)
-    return out
+    return plus, minus, out
+
+
+def adx(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> F:
+    """``ta.dmi`` ADX with DI length = ADX smoothing = n."""
+    return dmi(h, lo, c, n)[2]
 
 
 def vwap(h: ArrayLike, lo: ArrayLike, c: ArrayLike, v: ArrayLike) -> F:

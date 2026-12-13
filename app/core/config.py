@@ -420,6 +420,38 @@ class GlobalAnalystConfig(_Strict):
         return [_parse_hhmm(x) for x in v]
 
 
+class ReactionConfig(_Strict):
+    """Market reaction per (cluster, ticker) (HLD §5.3.2; Spec v2 §7.5). Thresholds are provisional and are
+    tuned in paper trading. 5-min ATR units unless the name says daily."""
+
+    active_h: float = 3  # an event is followed on every candle close while younger than this
+    drift_days: int = 5  # pre-event drift window in sessions
+    rvol_days: int = 20
+    priced_in_atr: float = 2.0  # Spec v2 §7.5: moved more than this since the first report = late
+    late_s_multiplier: float = 0.5  # S is multiplied by this for a late card (Spec v2 §7.5)
+    pre_drift_daily_atr: float = 1.0  # 5-day drift net of Nifty, daily ATR units
+    pre_drift_60m_atr: float = 2.0  # last-hour drift net of Nifty
+    gap_daily_atr: float = 0.75  # opening gap after an out-of-session event, daily ATR units
+    confirm_atr: float = 0.5  # abnormal return with the news
+    contradict_atr: float = 0.5  # abnormal return against the news
+    rvol_min: float = 1.5
+
+
+class RegimeConfig(_Strict):
+    """Market regime label (HLD §5.3.3): recorded on every pipeline run; it does not change the score."""
+
+    risk_off_vix_pct: float = 15  # India VIX up this much on the day
+    high_vol_percentile: float = 80  # India VIX above this percentile of its last year
+    vix_lookback_days: int = 250
+    vix_min_days: int = 60  # fewer daily closes than this: high_vol is not judged
+    adx_trend: float = 25  # Nifty ADX(14) on 15-minute bars
+    adx_period: int = 14
+    ema_period: int = 20
+    bar_minutes: int = 15
+    event_day_keywords: list[str] = Field(default_factory=list)  # decision headlines that make an event day
+    event_dates: dict[date, str] = Field(default_factory=dict)  # scheduled: RBI policy, Union Budget, ...
+
+
 class AppConfig(_Strict):
     timezone: str
     session: SessionConfig
@@ -442,6 +474,8 @@ class AppConfig(_Strict):
     evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
     quant: QuantConfig = Field(default_factory=QuantConfig)
     global_analyst: GlobalAnalystConfig = Field(default_factory=GlobalAnalystConfig)
+    reaction: ReactionConfig = Field(default_factory=ReactionConfig)
+    regime: RegimeConfig = Field(default_factory=RegimeConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

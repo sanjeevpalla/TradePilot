@@ -191,6 +191,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events/{cluster_id}/reaction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reaction
+         * @description How the price has reacted to the event, per ticker, from candles closed by ``as_of``.
+         */
+        get: operations["get_reaction_api_v1_events__cluster_id__reaction_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sentiment": {
         parameters: {
             query?: never;
@@ -271,6 +291,26 @@ export interface paths {
         };
         /** Bias Today */
         get: operations["bias_today_api_v1_bias_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/regime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Regime
+         * @description Market regime label (HLD §5.3.3) at ``as_of``.
+         */
+        get: operations["regime_api_v1_regime_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -510,6 +550,18 @@ export interface components {
             items: components["schemas"]["EventOut"][];
             /** Next Before Id */
             next_before_id: number | null;
+        };
+        /** EventReaction */
+        EventReaction: {
+            /** Cluster Id */
+            cluster_id: number;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["ReactionOut"][];
         };
         /** EventVersionOut */
         EventVersionOut: {
@@ -771,6 +823,107 @@ export interface components {
             items: components["schemas"]["NewsOut"][];
             /** Next Before Id */
             next_before_id: number | null;
+        };
+        /**
+         * ReactionOut
+         * @description Market reaction to an event for one ticker (HLD §5.3.2). ATR units: 5-minute unless named daily.
+         */
+        ReactionOut: {
+            /** Symbol */
+            symbol: string;
+            /** Direction */
+            direction: number;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "priced_in" | "confirming" | "contradicting" | "unreacted";
+            /** Late */
+            late: boolean;
+            /** Active */
+            active: boolean;
+            /** Base Price */
+            base_price: number | null;
+            /** Price */
+            price: number | null;
+            /** Atr5 */
+            atr5: number | null;
+            /** Atr Daily */
+            atr_daily: number | null;
+            /** Move Atr */
+            move_atr: number | null;
+            /** Pre Drift 5D Atr */
+            pre_drift_5d_atr: number | null;
+            /** Pre Drift 60M Atr */
+            pre_drift_60m_atr: number | null;
+            /** Abnormal Nifty Atr */
+            abnormal_nifty_atr: number | null;
+            /** Abnormal Sector Atr */
+            abnormal_sector_atr: number | null;
+            /** Rvol */
+            rvol: number | null;
+            /** Gap Pct */
+            gap_pct: number | null;
+            /** Gap Atr Daily */
+            gap_atr_daily: number | null;
+            /** Rs Sector Pct */
+            rs_sector_pct: number | null;
+            /** Vwap Atr */
+            vwap_atr: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * RegimeOut
+         * @description Market regime (HLD §5.3.3); logged for the regime breakdown, it does not change the score.
+         */
+        RegimeOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "risk_off" | "high_vol" | "trending" | "range" | "unknown";
+            /** Event Day */
+            event_day: boolean;
+            /** Trend */
+            trend: string | null;
+            /** Vix */
+            vix: number | null;
+            /** Vix Change Pct */
+            vix_change_pct: number | null;
+            /** Vix Percentile */
+            vix_percentile: number | null;
+            /** Adx */
+            adx: number | null;
+            /** Ema */
+            ema: number | null;
+            /** Nifty */
+            nifty: number | null;
+            /** Bias Label */
+            bias_label: string | null;
+            /** Reasons */
+            reasons: string[];
+            /** Event Reasons */
+            event_reasons: string[];
+            /** Notes */
+            notes: string[];
         };
         /** ResearcherStatus */
         ResearcherStatus: {
@@ -1243,6 +1396,41 @@ export interface operations {
             };
         };
     };
+    get_reaction_api_v1_events__cluster_id__reaction_get: {
+        parameters: {
+            query?: {
+                /** @description Default: now. Naive times are UTC. */
+                as_of?: string | null;
+                symbol?: string | null;
+            };
+            header?: never;
+            path: {
+                cluster_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventReaction"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sentiment_api_v1_sentiment_get: {
         parameters: {
             query?: {
@@ -1386,6 +1574,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BiasToday"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regime_api_v1_regime_get: {
+        parameters: {
+            query?: {
+                /** @description Default: now. Naive times are UTC. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegimeOut"];
                 };
             };
             /** @description Validation Error */

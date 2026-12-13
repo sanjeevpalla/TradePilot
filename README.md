@@ -93,6 +93,18 @@ its run time. Without the LLM the geopolitical check is skipped and marked, whic
 Medium. The bias is shown at the top of the Sentiment tab; System has a Global Analyst tile. API:
 `GET /bias/today` (`as_of` optional).
 
+**Milestone 5d — Reaction and Regime (HLD §5.3.2, §5.3.3).** For each stock event, `app/reaction/`
+measures how the price has responded from closed candles: move since the first report, pre-event drift
+(last hour and 5 days, net of Nifty), abnormal return net of the sector index or Nifty, RVOL since the
+news, opening gap, RS vs sector and VWAP position, all in ATR units. The state is `priced_in`,
+`confirming`, `contradicting` or `unreacted`, and `late` marks a move of more than 2 ATR with the news
+(Spec v2 §7.5: the card's S is halved). The regime is `risk_off`, `high_vol` (India VIX above its 1-year
+80th percentile), `trending` (Nifty ADX 14 on 15-minute bars ≥ 25 on the trend side of EMA 20) or
+`range`, plus an `event_day` flag from policy and budget headlines or a major geopolitical flag. Both are
+logged for analysis and never change the score in v1; thresholds are provisional (`reaction:`,
+`regime:`). Both need Kite candles. API: `GET /events/{id}/reaction`, `GET /regime`. Dashboard: reaction
+table in the event drawer, regime chip beside the market bias.
+
 ## Run
 
 ```bash
@@ -221,6 +233,8 @@ says "key rejected". Fix `TP_ANTHROPIC_API_KEY` in `.env` (it starts with `sk-an
 ```bash
 docker compose exec worker python -m app.intel bias      # compute and store a run now (trigger "manual")
 docker compose exec worker python -m app.intel show      # today's runs with each input (--day DATE)
+docker compose exec worker python -m app.intel regime    # regime label and why (--as-of ISO)
+docker compose exec worker python -m app.reaction 1234   # price reaction to event 1234 (--symbol, --as-of)
 ```
 
 ### Database backups
@@ -280,7 +294,8 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/llm/` | LLM client (Anthropic), `llm_call` store and reuse, grounding check, task methods, versioned prompts |
 | `app/research/` | Researcher: FinBERT + `extract_event`, fact check, novelty, evidence grade, S formula, CLI |
 | `app/quant/` | Quant agent: indicators (numpy, TradingView definitions), technical strength score T, point-in-time read |
-| `app/intel/` | Global Analyst: Daily Market Bias rules, point-in-time inputs, geo check, schedule, CLI |
+| `app/intel/` | Global Analyst: Daily Market Bias rules, point-in-time inputs, geo check, schedule; market regime; CLI |
+| `app/reaction/` | Market reaction per (event, stock): features in ATR units and the reaction state, CLI |
 | `app/worker/` | Pipeline-worker process (gatekeeper, Researcher, Global Analyst) |
 | `app/api/` | FastAPI app: auth, routers (system, news, events, sentiment, market, bias), schemas; reads only via module services |
 | `web/` | React dashboard (Vite, MUI, TanStack Query, lightweight-charts), Nginx config |

@@ -577,3 +577,36 @@ global_analyst:
   geo_lookback_h: 18
   geo_max_clusters: 40
   macro_rerun_min_s: 600
+
+# Market reaction per (cluster, ticker) (HLD §5.3.2, Spec v2 §7.5). Provisional thresholds, tuned in paper
+# trading. Units: 5-minute ATR(14) unless marked daily. Stored on candidates; it never enters the score.
+reaction:
+  active_h: 3
+  drift_days: 5
+  rvol_days: 20
+  priced_in_atr: 2.0          # moved > 2 ATR with the news since the first report: card is "late"
+  late_s_multiplier: 0.5      # ... and S is halved
+  pre_drift_daily_atr: 1.0    # priced_in: 5-day drift net of Nifty with the news (daily ATR)
+  pre_drift_60m_atr: 2.0      # priced_in: last-hour drift net of Nifty with the news
+  gap_daily_atr: 0.75         # priced_in: opening gap with the news after an out-of-session event (daily ATR)
+  confirm_atr: 0.5            # confirming: abnormal return with the news and RVOL >= rvol_min
+  contradict_atr: 0.5         # contradicting: abnormal return against the news and RVOL >= rvol_min
+  rvol_min: 1.5
+
+# Market regime (HLD §5.3.3): logged on every pipeline run for the regime breakdown; no score effect in v1.
+regime:
+  risk_off_vix_pct: 15
+  high_vol_percentile: 80
+  vix_lookback_days: 250
+  vix_min_days: 60
+  adx_trend: 25
+  adx_period: 14
+  ema_period: 20
+  bar_minutes: 15
+  # Decision headlines only: commentary ("RBI could hike...") must not make an event day.
+  event_day_keywords: [rbi keeps repo, rbi cuts repo, rbi hikes repo, rbi holds repo, repo rate unchanged,
+                       keeps repo rate, cuts repo rate, hikes repo rate, holds repo rate, mpc keeps, mpc cuts,
+                       mpc hikes, presents budget, budget presented, fed cuts rates,
+                       fed hikes rates, fed holds rates, fed keeps rates, election results]
+  # Scheduled event days (add the RBI MPC announcement dates and Budget day when they are published)
+  event_dates: {}

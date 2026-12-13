@@ -2,6 +2,7 @@
 
 bias [--as-of ISO]     compute and store a Daily Market Bias run now (trigger "manual")
 show [--day DATE]      the day's bias runs (default today)
+regime [--as-of ISO]   the market regime label and why
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from app.core.logging import setup_logging
 from app.db.repos import intel as repo
 from app.db.session import make_engine, make_sessionmaker
 from app.intel.global_analyst import run_bias
+from app.intel.regime import regime_as_of
 from app.intel.service import day_of
 from app.research.setup import build_llm, llm_mode
 
@@ -37,6 +39,8 @@ async def main(argv: list[str] | None = None) -> None:
     b.add_argument("--as-of", type=datetime.fromisoformat)
     sh = sub.add_parser("show")
     sh.add_argument("--day", type=date.fromisoformat)
+    rg = sub.add_parser("regime")
+    rg.add_argument("--as-of", type=datetime.fromisoformat)
     a = p.parse_args(argv)
 
     settings = Settings()
@@ -64,6 +68,16 @@ async def main(argv: list[str] | None = None) -> None:
                 _print(r)
             if not runs:
                 print(f"no bias runs on {day}")
+        elif a.cmd == "regime":
+            t = a.as_of or datetime.now(UTC)
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=UTC)
+            async with sessions() as s:
+                r = await regime_as_of(s, cfg, t)
+            print(f"{r.label}{' (event day)' if r.event_day else ''}  bias={r.bias_label}  VIX={r.vix} "
+                  f"({r.vix_change_pct}%, pct {r.vix_percentile})  ADX={r.adx}  trend={r.trend}")  # fmt: skip
+            for line in r.reasons + r.event_reasons + [f"note: {n}" for n in r.notes]:
+                print(f"    {line}")
     finally:
         await engine.dispose()
 

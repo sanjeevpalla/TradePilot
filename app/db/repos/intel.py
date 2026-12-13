@@ -32,6 +32,20 @@ async def latest_macro(
     return {r.instrument: r for r in (await session.scalars(stmt)).all()}
 
 
+async def macro_history(
+    session: AsyncSession, instrument: str, t: datetime, limit: int
+) -> list[MacroSnapshot]:
+    """An instrument's observations fetched by ``t``, newest first."""
+    t = ensure_utc(t)
+    stmt = (
+        select(MacroSnapshot)
+        .where(MacroSnapshot.instrument == instrument, MacroSnapshot.ts <= t, MacroSnapshot.fetched_at <= t)
+        .order_by(MacroSnapshot.ts.desc())
+        .limit(limit)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 async def macro_headlines(
     session: AsyncSession, since: datetime, t: datetime, limit: int
 ) -> list[tuple[int, datetime, str, str]]:

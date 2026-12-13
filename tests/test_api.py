@@ -128,6 +128,9 @@ async def test_login_and_read_endpoints(client):
     assert set(h["global_analyst"]) >= {"status", "runs_today", "next_run_at"}
     bias = (await client.get("/api/v1/bias/today", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert bias["trading_day"] == "2001-01-01" and bias["latest"] is None and bias["runs"] == []
+    reg = (await client.get("/api/v1/regime", params={"as_of": "2001-01-01T05:00:00Z"})).json()
+    assert reg["label"] == "unknown" and reg["event_day"] is False
+    assert (await client.get("/api/v1/events/999999999/reaction")).status_code == 404
     old = await client.get("/api/v1/market/technicals/INFY", params={"as_of": "2001-01-01T05:00:00Z"})
     assert old.status_code == 404
 

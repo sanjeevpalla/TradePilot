@@ -75,6 +75,38 @@ export function BiasSummary({ b }: { b: Schemas["MarketBiasOut"] }) {
   );
 }
 
+const REGIME: Record<string, string> = {
+  risk_off: "Risk-off",
+  high_vol: "High volatility",
+  trending: "Trending",
+  range: "Range",
+  unknown: "Regime unknown",
+};
+
+function RegimeChip() {
+  const q = useQuery({
+    queryKey: ["regime"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/regime")),
+    refetchInterval: 60_000,
+  });
+  const r = q.data;
+  if (!r) return null;
+  const label = `${REGIME[r.label] ?? r.label}${r.trend ? ` (${r.trend})` : ""}`;
+  const tip = [...r.reasons, ...r.event_reasons, ...r.notes].join(" · ") || "Regime is logged for analysis; it does not change the score";
+  return (
+    <Stack direction="row" spacing={1}>
+      <Tooltip title={tip}>
+        <Chip size="small" variant="outlined" label={`Regime: ${label}`} />
+      </Tooltip>
+      {r.event_day && (
+        <Tooltip title={r.event_reasons.join(" · ")}>
+          <Chip size="small" color="warning" variant="outlined" label="Event day" />
+        </Tooltip>
+      )}
+    </Stack>
+  );
+}
+
 export function BiasPanel() {
   const q = useQuery({
     queryKey: ["bias-today"],
@@ -83,9 +115,10 @@ export function BiasPanel() {
   });
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        Daily market bias
-      </Typography>
+      <Stack direction="row" spacing={2} sx={{ alignItems: "center", mb: 1 }}>
+        <Typography variant="subtitle2">Daily market bias</Typography>
+        <RegimeChip />
+      </Stack>
       {q.error && <Alert severity="error">{q.error.message}</Alert>}
       {q.data?.latest ? (
         <BiasSummary b={q.data.latest} />

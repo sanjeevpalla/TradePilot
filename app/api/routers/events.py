@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import db, require_user
+from app.api.deps import AppState, db, require_user, state
 from app.api.routers.news import news_out
-from app.api.schemas import EventDetail, EventOut, EventPage, EventVersionOut
+from app.api.schemas import EventDetail, EventOut, EventPage, EventReaction, EventVersionOut, ReactionOut
 from app.gatekeeper import service as gatekeeper
+from app.reaction.service import reaction_as_of
 
 router = APIRouter(prefix="/events", tags=["events"], dependencies=[Depends(require_user)])
 
@@ -81,3 +85,24 @@ async def get_event(cluster_id: int, session: AsyncSession = Depends(db)) -> Eve
         versions=[_version(v) for v in versions],
         items=[news_out(i) for i in items],
     )
+
+
+@router.get("/{cluster_id}/reaction", response_model=EventReaction)
+async def get_reaction(
+    cluster_id: int,
+    as_of: datetime | None = Query(None, description="Default: now. Naive times are UTC."),
+    symbol: str | None = Query(None, max_length=32),
+    st: AppState = Depends(state),
+    session: AsyncSession = Depends(db),
+) -> EventReaction:
+    """How the price has reacted to the event, per ticker, from candles closed by ``as_of``."""
+    now = st.clock.now()
+    t = as_of or now
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=now.tzinfo)
+    found = await reaction_as_of(session, st.cfg, st.calendar, cluster_id, t,
+                                 symbol=symbol.upper() if symbol else None)  # fmt: skip
+    if found is None:
+        raise HTTPException(404, f"event {cluster_id} not found or not available at {t.isoformat()}")
+    _, items = found
+    return EventReaction(cluster_id=cluster_id, as_of=t, items=[ReactionOut(**asdict(r)) for r in items])

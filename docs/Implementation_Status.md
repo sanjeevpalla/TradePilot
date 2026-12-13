@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-13 (milestone 5a/5b/5c: Researcher, Quant, Global Analyst) |
+| **As of** | 2026-12-13 (milestone 5: Researcher, Quant, Global Analyst, Reaction, Regime) |
 | **Phase** | Build, weeks 1–8 (HLD §10.3 schedule): data recording; pipeline build started |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 179 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check clean |
+| **Checks** | 189 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check clean |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -50,6 +50,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 5a | Researcher | (this commit) | FinBERT (ONNX) in nlp-service, `app/llm` client with `llm_call` store and reuse, `extract_event` prompt v1, grounding check, novelty, evidence grade, S formula with overnight aging, `GET /sentiment`, migration 0007, Sentiment page |
 | 5b | Quant | (this commit) | `app/quant`: indicators (EMA, RMA/Wilder RSI, ATR, ADX, VWAP, opening range, RVOL, pivots, CPR, gap, RS, OI buildup), T per Spec v2 §8.2, point-in-time `technicals_as_of`, `GET /market/technicals/{symbol}` |
 | 5c | Global Analyst | (this commit) | Daily Market Bias per Spec v2 §7.6 (`app/intel`), PIT macro inputs with staleness, `flag_geo_risk` risk-off, schedule 08:45/11:00/13:00 with latest-slot catch-up and macro reruns, `market_bias` (migration 0008), `GET /bias/today`, bias panel, LLM turns off on a rejected key |
+| 5d | Reaction, Regime | (this commit) | `app/reaction`: per (cluster, ticker) features (pre-drift, abnormal return vs Nifty and sector, RVOL since the news, gap, RS, VWAP, all in ATR) and state priced_in / confirming / contradicting / unreacted, `late` per Spec v2 §7.5; `app/intel/regime.py`: risk_off / high_vol / trending / range / unknown + event_day; `GET /events/{id}/reaction`, `GET /regime`; computed point in time on read, stored on candidates from M6 |
 
 ---
 
@@ -227,7 +228,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Section | Status | Prerequisites now in place |
 |---|---|---|
 | §5.2 Gatekeeper | 🟡 | Exact, near-duplicate, semantic ✅; syndicated copies count once ✅; social-only hold ✅ (no social sources yet); Fact check ✅ (Researcher); Fact Merge (LLM) ⬜ |
-| §5.3 Intelligence agents | 🟡 | Researcher ✅ (FinBERT + `extract_event`, S recomputed at read time with overnight aging from 09:15); priced-in check (Spec §7.5) waits for candles; Quant 🔑 (indicators and T, `GET /market/technicals/{symbol}`; tested on reference values, TradingView reconciliation needs live candles); Global Analyst ⬜ |
+| §5.3 Intelligence agents | 🟡 | Researcher ✅ (FinBERT + `extract_event`, S recomputed at read time with overnight aging from 09:15); priced-in check (Spec §7.5) waits for candles; Quant 🔑 (indicators and T, `GET /market/technicals/{symbol}`; tested on reference values, TradingView reconciliation needs live candles); Global Analyst ✅ (Daily Market Bias, schedule, geo flag); Reaction 🔑 and Regime 🔑 (rules and tests done; need Kite candles) |
 | §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from **provisional** per-tier accuracies (`evidence:` in yaml); `evidence_calibration` table and XBRL results parsing ⬜ |
 | §5.3.2 Market reaction | ⬜ | Candles, sector index per stock |
 | §5.3.3 Market regime | ⬜ | Nifty and India VIX in the stream |
@@ -297,7 +298,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | `GET /health` | ✅ Sources, datasets, feed, broker sessions, session tier |
 | All other §9.1 endpoints (bias, watchlist, cards, candidates, metrics ×7, strategy, journal, reviews, proposals, config, replays, `/ws/cards`) | ⬜ |
 
-Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`. Milestone 4: `GET /events`, `GET /events/{id}`; `/health` reports the gatekeeper. Milestone 5a: `GET /sentiment` (point-in-time `as_of`); `/health` reports the Researcher and LLM mode. Milestone 5b: `GET /market/technicals/{symbol}`. Milestone 5c: `GET /bias/today`; `/health` reports the Global Analyst.
+Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /auth/me`, `GET /news`, `GET /market/universe`, `GET /market/candles/{symbol}`, `GET /data/coverage`, `GET /data/datasets`, `POST /broker/{broker}/login`, `GET /broker/{broker}/callback`. Milestone 4: `GET /events`, `GET /events/{id}`; `/health` reports the gatekeeper. Milestone 5a: `GET /sentiment` (point-in-time `as_of`); `/health` reports the Researcher and LLM mode. Milestone 5b: `GET /market/technicals/{symbol}`. Milestone 5c: `GET /bias/today`; `/health` reports the Global Analyst. Milestone 5d: `GET /events/{id}/reaction`, `GET /regime`.
 
 ### 7.2 LLM interface (§9.2)
 
@@ -428,6 +429,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c. Next: Reaction, Regime, then the strategy layer (M6).
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d. Next: the strategy layer (M6).
 5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

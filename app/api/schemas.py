@@ -314,3 +314,56 @@ class BiasToday(BaseModel):
     as_of: datetime
     latest: MarketBiasOut | None  # the run in force at as_of
     runs: list[MarketBiasOut]  # every run of the day made by as_of
+
+
+class ReactionOut(BaseModel):
+    """Market reaction to an event for one ticker (HLD §5.3.2). ATR units: 5-minute unless named daily."""
+
+    symbol: str
+    direction: int
+    published_at: datetime
+    as_of: datetime
+    state: Literal["priced_in", "confirming", "contradicting", "unreacted"]
+    late: bool  # moved more than the priced-in limit with the news since the first report (Spec v2 §7.5)
+    active: bool
+    base_price: float | None
+    price: float | None
+    atr5: float | None
+    atr_daily: float | None
+    move_atr: float | None
+    pre_drift_5d_atr: float | None
+    pre_drift_60m_atr: float | None
+    abnormal_nifty_atr: float | None
+    abnormal_sector_atr: float | None
+    rvol: float | None
+    gap_pct: float | None
+    gap_atr_daily: float | None
+    rs_sector_pct: float | None
+    vwap_atr: float | None
+    reasons: list[str]
+    notes: list[str]
+
+
+class EventReaction(BaseModel):
+    cluster_id: int
+    as_of: datetime
+    items: list[ReactionOut]
+
+
+class RegimeOut(BaseModel):
+    """Market regime (HLD §5.3.3); logged for the regime breakdown, it does not change the score."""
+
+    as_of: datetime
+    label: Literal["risk_off", "high_vol", "trending", "range", "unknown"]
+    event_day: bool
+    trend: str | None
+    vix: float | None
+    vix_change_pct: float | None
+    vix_percentile: float | None
+    adx: float | None
+    ema: float | None
+    nifty: float | None
+    bias_label: str | None
+    reasons: list[str]
+    event_reasons: list[str]
+    notes: list[str]
