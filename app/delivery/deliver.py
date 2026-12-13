@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from datetime import datetime
+import time as _time
+from datetime import datetime, timedelta
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -19,7 +20,7 @@ from app.core.config import AppConfig
 from app.db.models import Candidate, TradeCard
 from app.db.repos import delivery as repo
 from app.delivery.telegram import Telegram, card_text, status_text
-from app.delivery.tracking import Change
+from app.delivery.tracking import Change, current_trader_delay
 from app.llm.client import LlmClient
 from app.llm.tasks import explain_card
 
@@ -116,8 +117,10 @@ async def deliver_new_cards(
     day,
     now: datetime,
 ) -> list[int]:
+    t0 = _time.monotonic()
     async with sessions() as s:
         cards = await repo.unsent_cards(s, day)
+        wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds) if cards else timedelta(0)
         extra = {}
         for c in cards:
             cand = await s.get(Candidate, c.candidate_id)
@@ -127,7 +130,8 @@ async def deliver_new_cards(
     for c in cards:
         head, tech = extra[c.id]
         why, draft = await explain(llm, card_facts(c, head, tech), cfg.delivery.explain_timeout_s)
-        values: dict = {"sent_at": now}
+        at = now + timedelta(seconds=round(_time.monotonic() - t0, 3))  # after explain_card (HLD §10.0)
+        values: dict = {"sent_at": at, "tradable_from": at + wait}
         if why:
             values |= {"why": why, "why_source": "llm"}
             c.why, c.why_source = why, "llm"

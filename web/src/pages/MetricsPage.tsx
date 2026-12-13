@@ -162,6 +162,89 @@ function Replays({ onView }: { onView: (id: number) => void }) {
   );
 }
 
+const STAGE_LABEL: Record<string, string> = {
+  gatekeeper: "Fetched → clustered", research: "Clustered → researched (FinBERT, LLM)", queue: "Researched → run start",
+  pipeline: "Pipeline run", delivery: "Run end → sent (explain, push)", total: "Fetched → sent",
+};
+const SEGMENT_LABEL: Record<string, string> = {
+  source_lag: "Source lag (published → fetched)", processing: "TradePilot (fetched → sent)",
+  reaction: "You see it (sent → seen)", decision: "You decide (seen → order)", fill: "Fill (order → fill)",
+  total: "Published → your fill",
+};
+const secs = (v: number | null | undefined) => (v == null ? "–" : v < 120 ? `${v.toFixed(v < 10 ? 1 : 0)} s` : `${(v / 60).toFixed(1)} min`);
+
+function Latency() {
+  const q = useQuery({ queryKey: ["metrics", "latency"], queryFn: async () => unwrap(await api.GET("/api/v1/metrics/latency")), refetchInterval: 300_000 });
+  const l = q.data;
+  if (q.error) return <Alert severity="error">{q.error.message}</Alert>;
+  if (!l) return null;
+  const over = (b: boolean | null | undefined) => (b ? { color: "error.main", fontWeight: 600 } : {});
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Latency · last {l.days} days</Typography>
+      <Typography variant="body2" sx={{ opacity: 0.75 }}>
+        TradePilot's own time is measured from when an item was fetched to the card sent; target under 60 s at p95.
+        {` ${l.news_cards} of ${l.cards} cards came from runs started by news.`} Backtests and paper results count a
+        card as tradable only {secs(l.trader_delay.seconds)} after it was sent (
+        {l.trader_delay.source === "measured" ? `your p75 over ${l.trader_delay.fills} fills` : `assumed until ${l.trader_delay.min_fills} journal fills; ${l.trader_delay.fills} so far`}
+        ); a card whose entry zone was touched only before then counts as missed.
+      </Typography>
+      <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap", mt: 1, alignItems: "flex-start" }}>
+        <Table size="small" sx={{ maxWidth: 520 }}>
+          <TableHead><TableRow><TableCell>Stage</TableCell><TableCell align="right">Cards</TableCell><TableCell align="right">p50</TableCell><TableCell align="right">p95</TableCell><TableCell align="right">Budget</TableCell></TableRow></TableHead>
+          <TableBody>
+            {l.stages.map((s) => (
+              <TableRow key={s.stage}>
+                <TableCell sx={{ fontWeight: s.stage === "total" ? 600 : 400 }}>{STAGE_LABEL[s.stage] ?? s.stage}</TableCell>
+                <TableCell align="right" sx={num0}>{s.n}</TableCell>
+                <TableCell align="right" sx={num0}>{secs(s.p50)}</TableCell>
+                <TableCell align="right" sx={{ ...num0, ...over(s.over_budget) }}>{secs(s.p95)}{s.over_budget ? " · over" : ""}</TableCell>
+                <TableCell align="right" sx={num0}>{s.budget_s == null ? "–" : secs(s.budget_s)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <Table size="small" sx={{ maxWidth: 560 }}>
+          <TableHead><TableRow><TableCell>Your chain to the entry</TableCell><TableCell align="right">Trades</TableCell><TableCell align="right">p50</TableCell><TableCell align="right">p95</TableCell>
+            <TableCell align="right"><Tooltip title="Average price move over the segment in the card's direction, in ATR: what waiting cost"><span>Move (ATR)</span></Tooltip></TableCell></TableRow></TableHead>
+          <TableBody>
+            {l.segments.map((s) => (
+              <TableRow key={s.segment}>
+                <TableCell sx={{ fontWeight: s.segment === "total" ? 600 : 400 }}>{SEGMENT_LABEL[s.segment] ?? s.segment}</TableCell>
+                <TableCell align="right" sx={num0}>{s.n}</TableCell>
+                <TableCell align="right" sx={num0}>{secs(s.p50)}</TableCell>
+                <TableCell align="right" sx={num0}>{secs(s.p95)}</TableCell>
+                <TableCell align="right" sx={num0}>{s.move_atr == null ? "–" : s.move_atr.toFixed(2)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Stack>
+      <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap", mt: 2, alignItems: "flex-start" }}>
+        {[["Fetched → sent, by source", l.by_source], ["Source lag (published → fetched), by source", l.source_lag]].map(([title, rows]) => (
+          <Box key={title as string} sx={{ maxWidth: 520, flex: 1, minWidth: 320 }}>
+            <Typography variant="subtitle2">{title as string}</Typography>
+            <Table size="small">
+              <TableHead><TableRow><TableCell>Source</TableCell><TableCell align="right">Items</TableCell><TableCell align="right">p50</TableCell><TableCell align="right">p95</TableCell></TableRow></TableHead>
+              <TableBody>
+                {(rows as Schemas["LatencySource"][]).map((r) => (
+                  <TableRow key={r.source}>
+                    <TableCell>{r.source}{r.catch_up ? <Tooltip title="Items published before the ingest run that fetched them (catch-up after downtime): left out"><span style={{ opacity: 0.6 }}> · {r.catch_up} catch-up</span></Tooltip> : null}</TableCell>
+                    <TableCell align="right" sx={num0}>{r.n}</TableCell>
+                    <TableCell align="right" sx={num0}>{secs(r.p50)}</TableCell>
+                    <TableCell align="right" sx={{ ...num0, ...over(r.over_budget) }}>{secs(r.p95)}</TableCell>
+                  </TableRow>
+                ))}
+                {(rows as unknown[]).length === 0 && <TableRow><TableCell colSpan={4} sx={{ opacity: 0.7 }}>Nothing yet.</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </Box>
+        ))}
+      </Stack>
+    </Paper>
+  );
+}
+
 const GROUP_LABEL: Record<string, string> = {
   regime: "Regime", evidence_grade: "Evidence grade", reaction_state: "Reaction", conviction: "Conviction",
   setup: "Setup", bias_label: "Market bias",
@@ -197,7 +280,7 @@ export function MetricsPage() {
       {p && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={4} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Stat label="Cards" value={`${p.cards}`} hint={`${p.expired} expired (no entry), ${p.open} open`} />
+            <Stat label="Cards" value={`${p.cards}`} hint={`${p.expired} expired, ${p.missed ?? 0} missed (no entry), ${p.open} open`} />
             <Stat label="Trades" value={`${p.performance.trades}`} />
             <Stat label="Expectancy (after costs)" value={fmtR(p.performance.expectancy)} hint={`before costs ${fmtR(p.performance.gross_expectancy)}`} />
             <Stat label="Win rate" value={pct(p.performance.win_rate)} />
@@ -332,6 +415,7 @@ export function MetricsPage() {
         </Paper>
       )}
 
+      <Latency />
       <Replays onView={(id) => setReplay(id)} />
     </Stack>
   );

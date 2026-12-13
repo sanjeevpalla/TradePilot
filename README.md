@@ -200,6 +200,15 @@ Nifty) is left after an entry delay of 30 s to 15 min, judged at the trader's ow
 journal. Types that are too fast can be listed in `strategy.excluded_event_types`. API: `/eval/queue`,
 `/eval/labels`, `/eval/second-pass`, `/eval/report`, `/eval/calibration`, `/eval/export`, `/eval/alpha-decay`.
 
+**Milestone 11 — Latency budget and realistic fills (HLD §10.0).** Each live card's timing is rebuilt from
+stored timestamps: news published and fetched, clustered, researched, run start and end, card sent, seen,
+order and fill. `GET /metrics/latency` reports p50 and p95 per processing stage against its budget (`latency.budgets_s`;
+under 60 s from fetched to sent), the same per news source, source lag per source, and the trader's whole
+chain to the entry with the average price move in ATR each segment cost. Cards are now tracked as a manual
+trader can trade them: only from the sent time plus the trader's p75 delay from sent to fill (120 s until
+20 journal fills exist); an entry zone touched only before then is `missed`, not a trade. Vetoed
+candidates, baselines and replays are priced the same way. The Metrics tab shows the latency section.
+
 ## Run
 
 ```bash

@@ -14,7 +14,22 @@ from app.core.clock import ensure_utc
 from app.db.models import BrokerTrade, Candidate, Candle, CardEvent, EventClusterVersion, Journal, TradeCard
 from app.db.repos.strategy import same_replay
 
-FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "force_exit")
+FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")
+
+
+async def fill_delays(session: AsyncSession) -> list[float]:
+    """Seconds from a live card's sent time to the trader's entry fill, for every card taken (HLD §10.0)."""
+    stmt = (
+        select(TradeCard.sent_at, Journal.entry_fill_ts)
+        .join(Journal, Journal.card_id == TradeCard.id)
+        .where(
+            TradeCard.replay_id.is_(None),
+            TradeCard.sent_at.is_not(None),
+            Journal.taken.is_(True),
+            Journal.entry_fill_ts.is_not(None),
+        )
+    )
+    return [(f - s).total_seconds() for s, f in (await session.execute(stmt)).all()]
 
 
 async def open_cards(session: AsyncSession, day: date, replay_id: int | None = None) -> list[TradeCard]:

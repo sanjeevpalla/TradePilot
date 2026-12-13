@@ -590,6 +590,7 @@ class PerformanceReport(BaseModel):
     cards: int
     entered: int
     expired: int
+    missed: int = 0
     open: int
     performance: PerfOut
     months: dict[str, PerfOut]
@@ -853,3 +854,52 @@ class SystemReading(BaseModel):
 class LabelResult(BaseModel):
     label: EvalLabelOut
     system: SystemReading
+
+
+# -- Milestone 11: latency budget (HLD §10.0) ---------------------------------------------------------------
+
+
+class LatencyStat(BaseModel):
+    n: int
+    p50: float | None
+    p95: float | None
+    budget_s: float | None = None
+    over_budget: bool | None = None
+
+
+class LatencyStage(LatencyStat):
+    stage: str
+    start: str  # timestamp the stage starts from
+    end: str
+
+
+class LatencySource(LatencyStat):
+    source: str
+    catch_up: int | None = None  # items left out: published before the ingest run that fetched them
+
+
+class LatencySegment(LatencyStat):
+    segment: str
+    start: str
+    end: str
+    move_atr: float | None  # average price move in the card's direction over the segment, in ATR units
+    move_n: int
+
+
+class TraderDelayOut(BaseModel):
+    seconds: float
+    source: str  # measured / assumed
+    fills: int
+    min_fills: int
+
+
+class LatencyReport(BaseModel):
+    days: int
+    cards: int
+    news_cards: int  # cards from runs started by news: the processing stages count these
+    taken: int
+    stages: list[LatencyStage]
+    by_source: list[LatencySource]  # fetched -> sent per news source
+    source_lag: list[LatencySource]  # published -> fetched per source (all items)
+    segments: list[LatencySegment]  # the chain to the entry fill, taken cards
+    trader_delay: TraderDelayOut

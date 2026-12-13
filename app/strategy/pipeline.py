@@ -13,7 +13,7 @@ import logging
 import math
 import time as _time
 from dataclasses import asdict
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from redis.asyncio import Redis
@@ -24,6 +24,7 @@ from app.db.models import PipelineRun
 from app.db.repos import intel as intel_repo
 from app.db.repos import market as market_repo
 from app.db.repos import strategy as repo
+from app.delivery.tracking import current_trader_delay
 from app.ingest.calendar import TradingCalendar
 from app.intel.regime import regime_as_of
 from app.quant import indicators as ind
@@ -171,6 +172,7 @@ async def run_pipeline(
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
             m.paused = paused
             inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
+            wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         decisions = decide(
             inputs, m, day, cfg.strategy, cfg.vetoes, tz, late_s_multiplier=cfg.reaction.late_s_multiplier
         )
@@ -192,6 +194,7 @@ async def run_pipeline(
                 cand = await repo.add_candidate(s, **row)
                 if d.selected:
                     card = _card_row(d, cand.id, t, today, bias, regime.label) | {"replay_id": replay_id}
+                    card["tradable_from"] = t + wait  # live cards: reset to sent + delay on delivery
                     if replay_id is not None:
                         card["sent_at"] = t  # replays deliver nothing
                     cards.append(await repo.add_card(s, **card))

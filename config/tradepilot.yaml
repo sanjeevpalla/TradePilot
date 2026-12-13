@@ -751,3 +751,17 @@ evaluation:
     too_fast_share: 0.5        # under half the move left at the p75 delay: too fast to enter by hand
     assumed_total_delay_s: 300 # publication to fill, until 20 journal fills give a measured p75
     min_fills: 20
+
+# Latency budget (HLD §10.0). Processing is measured from fetched_at to the card sent; p95 per stage.
+latency:
+  budgets_s:
+    gatekeeper: 2      # fetched -> clustered (dedup, entity linking)
+    research: 10       # clustered -> researched (FinBERT, LLM extract_event)
+    pipeline: 2        # run: scoring, selection, battle plan, vetoes
+    delivery: 10       # run end -> sent (explain_card, Telegram and dashboard push)
+    total: 60          # fetched -> sent
+  # Realistic fills: a card is tradable only from its sent time plus the trader's p75 delay
+  # (sent -> entry fill, from the journal); an entry zone touched only before that is "missed".
+  assumed_trader_delay_s: 120
+  min_fills: 20
+  report_days: 30

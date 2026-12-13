@@ -24,6 +24,7 @@ STATUS_TEXT = {
     "break_even": "back to entry after TP1: rest out at break-even",
     "trail_stop": "trailing stop hit: rest out at the previous target",
     "expired": "expired: entry not reached in time",
+    "missed": "missed: the entry zone was reached before you could act",
     "force_exit": "15:15 forced exit",
 }
 CLOSED = ("target", "sl", "break_even", "trail_stop", "force_exit")
@@ -65,7 +66,7 @@ def card_text(c: TradeCard) -> str:
 
 
 def status_text(c: TradeCard, status: str, price: float | None) -> str:
-    at = f" at {_n(price)}" if price is not None and status not in ("expired",) else ""
+    at = f" at {_n(price)}" if price is not None and status not in ("expired", "missed") else ""
     closed = status in CLOSED
     r = f" · {c.theoretical_r:+.2f}R" if c.theoretical_r is not None and closed else ""
     side = "LONG" if c.direction > 0 else "SHORT"

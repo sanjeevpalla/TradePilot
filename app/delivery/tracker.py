@@ -9,7 +9,12 @@ after TP1, to the previous target after each next one. Final states:
 - ``trail_stop``: back to the previous target after TP2 or later;
 - ``target``: the last target reached;
 - ``expired``: the entry zone not reached in time (no trade);
+- ``missed``: the entry zone was touched only before the trader could act (no trade, HLD §10.0);
 - ``force_exit``: still open at 15:15, closed at that minute's open.
+
+Realistic fills (HLD §10.0): with ``tradable_from`` set (sent time plus the trader's p75 delay), only
+candles that start at or after it can fill the entry; earlier candles are watched for a touch of the zone
+only, which turns a later expiry into ``missed``.
 
 Within one candle the order of high and low is unknown, so the stop is assumed to come first
 (conservative). R uses the worst fill in the entry zone. The same function prices vetoed candidates and
@@ -24,7 +29,8 @@ from datetime import datetime, timedelta
 
 from app.reaction.features import Bar
 
-FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "force_exit")
+FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")
+NO_ENTRY = ("expired", "missed")
 TP_STATUSES = tuple(f"tp{i}" for i in range(1, 10))
 BAR = timedelta(minutes=1)
 
@@ -38,6 +44,7 @@ class Levels:
     targets: tuple[float, ...]
     valid_until: datetime
     force_exit_at: datetime
+    tradable_from: datetime | None = None  # first moment the trader can be in (None: from the first candle)
 
     @property
     def entry(self) -> float:
@@ -66,7 +73,7 @@ class Track:
     @property
     def exit_orders(self) -> int:
         """Orders to get out: one per target booked, plus one for what was left (if anything)."""
-        if self.status == "expired" or self.triggered_at is None:
+        if self.status in NO_ENTRY or self.triggered_at is None:
             return 0
         return self.targets_hit + (0 if self.status == "target" else 1)
 
@@ -79,6 +86,11 @@ def track(lv: Levels, bars: Sequence[Bar], now: datetime) -> Track:
     tr = Track()
     stop = lv.sl
     booked = 0.0  # R already booked at targets
+    touched_early = False  # the zone was reached before the trader could act
+    last = min(lv.valid_until, lv.force_exit_at)
+
+    def no_entry(ts: datetime) -> None:
+        close(ts, "missed" if touched_early else "expired", lv.entry)
 
     def move(px: float) -> float:
         return d * (px - lv.entry) / lv.r
@@ -91,15 +103,19 @@ def track(lv: Levels, bars: Sequence[Bar], now: datetime) -> Track:
         go(ts, status, px)
         tr.closed_at, tr.exit_price = ts, px
         rest = 1.0 - tr.targets_hit * part
-        tr.r_multiple = 0.0 if status == "expired" else round(booked + rest * move(px), 3)
+        tr.r_multiple = 0.0 if status in NO_ENTRY else round(booked + rest * move(px), 3)
 
     for b in bars:
         end = b.ts + BAR
         if tr.status == "new":
-            if b.ts >= min(lv.valid_until, lv.force_exit_at):
-                close(min(lv.valid_until, lv.force_exit_at), "expired", lv.entry)
+            if b.ts >= last:
+                no_entry(last)
                 break
-            if b.l <= lv.entry_high and b.h >= lv.entry_low:
+            in_zone = b.l <= lv.entry_high and b.h >= lv.entry_low
+            if lv.tradable_from is not None and b.ts < lv.tradable_from:
+                touched_early = touched_early or in_zone
+                continue
+            if in_zone:
                 tr.triggered_at = b.ts
                 go(b.ts, "triggered", lv.entry)
             else:
@@ -123,8 +139,8 @@ def track(lv: Levels, bars: Sequence[Bar], now: datetime) -> Track:
             close(end, "target", lv.targets[-1])
             break
     else:
-        if tr.status == "new" and now >= min(lv.valid_until, lv.force_exit_at):
-            close(min(lv.valid_until, lv.force_exit_at), "expired", lv.entry)
+        if tr.status == "new" and now >= last:
+            no_entry(last)
         elif tr.triggered_at is not None and not tr.final and now >= lv.force_exit_at and bars:
             close(lv.force_exit_at, "force_exit", bars[-1].c)
     return tr

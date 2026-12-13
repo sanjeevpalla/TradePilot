@@ -157,6 +157,10 @@ async def test_login_and_read_endpoints(client):
     assert "regime" in (await client.get("/api/v1/metrics/breakdowns", params=rng)).json()["groups"]
     bad = await client.get("/api/v1/metrics/performance", params={"start": "2001-02-01", "end": "2001-01-01"})
     assert bad.status_code == 422
+    lat = (await client.get("/api/v1/metrics/latency", params={"days": 7})).json()
+    assert lat["days"] == 7 and [x["stage"] for x in lat["stages"]][-1] == "total"
+    assert lat["trader_delay"]["source"] in ("assumed", "measured") and len(lat["segments"]) == 6
+    assert (await client.get("/api/v1/metrics/latency", params={"days": 0})).status_code == 422
     ks = (await client.get("/api/v1/strategy/state")).json()
     assert set(ks) >= {"paused", "rolling", "enabled"}
     if not ks["paused"]:

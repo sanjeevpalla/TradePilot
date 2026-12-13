@@ -649,6 +649,18 @@ class AlphaDecayConfig(_Strict):
     min_fills: int = 20  # journal fills before the measured p75 replaces the assumed delay
 
 
+class LatencyConfig(_Strict):
+    """Latency budget (HLD §10.0): p95 targets per stage, and the trader delay used for realistic fills."""
+
+    # p95 budget in seconds per processing stage, from fetched_at to the card sent
+    budgets_s: dict[str, float] = Field(
+        default_factory=lambda: {"gatekeeper": 2, "research": 10, "pipeline": 2, "delivery": 10, "total": 60}
+    )
+    assumed_trader_delay_s: float = 120  # sent -> entry fill, until enough journal fills exist
+    min_fills: int = 20  # journal fills before the measured p75 replaces the assumed delay
+    report_days: int = 30
+
+
 class EvaluationConfig(_Strict):
     """Labelled evaluation set and evidence calibration (HLD §10.2, §5.3.1)."""
 
@@ -693,6 +705,7 @@ class AppConfig(_Strict):
     replay: ReplayConfig = Field(default_factory=ReplayConfig)
     learning: LearningConfig = Field(default_factory=LearningConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+    latency: LatencyConfig = Field(default_factory=LatencyConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

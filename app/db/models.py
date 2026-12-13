@@ -485,7 +485,7 @@ class MarketBias(Base):
 # -- Milestone 6: strategy layer (HLD §5.4-5.5, §8.2) ------------------------------------------------------
 
 CARD_STATUSES = ("new", "triggered", *(f"tp{i}" for i in range(1, 10)),
-                 "target", "sl", "break_even", "trail_stop", "expired", "force_exit")  # fmt: skip
+                 "target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")  # fmt: skip
 
 
 class PipelineRun(Base):
@@ -585,6 +585,7 @@ class TradeCard(Base):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     force_exit_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    tradable_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sent + trader p75 delay
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

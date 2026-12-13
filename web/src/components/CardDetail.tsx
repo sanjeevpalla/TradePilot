@@ -11,12 +11,12 @@ import { CandleChart, type Level } from "./CandleChart";
 
 const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error" | "warning"> = {
   new: "default", triggered: "info", target: "success", trail_stop: "success", sl: "error", break_even: "default",
-  expired: "default", force_exit: "warning",
+  expired: "default", missed: "default", force_exit: "warning",
 };
 const CARD_STATUS_TEXT: Record<string, string> = {
   new: "waiting for entry", triggered: "in the entry zone", target: "all targets hit", sl: "stopped out",
   break_even: "break-even after TP1", trail_stop: "trailing stop after TP2+", expired: "expired (no entry)",
-  force_exit: "15:15 exit",
+  missed: "missed (zone reached before you could act)", force_exit: "15:15 exit",
 };
 const TP = /^tp(\d)$/;
 

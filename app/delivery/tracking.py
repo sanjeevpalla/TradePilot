@@ -10,7 +10,7 @@ or saved.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,6 +18,7 @@ from app.core.config import AppConfig
 from app.db.models import TradeCard
 from app.db.repos import delivery as repo
 from app.delivery.tracker import Levels, Track, track
+from app.metrics.latency import TraderDelay, trader_delay
 
 
 @dataclass(frozen=True)
@@ -29,13 +30,19 @@ class Change:
     price: float | None
 
 
+async def current_trader_delay(s: AsyncSession, cfg: AppConfig) -> TraderDelay:
+    """The delay from a card sent to the trader's fill used for realistic fills (HLD §10.0)."""
+    return trader_delay(await repo.fill_delays(s), cfg.latency)
+
+
 def card_levels(c: TradeCard) -> Levels:
     return Levels(
-        c.direction, c.entry_low, c.entry_high, c.sl, tuple(c.targets), c.valid_until, c.force_exit_at
-    )
+        c.direction, c.entry_low, c.entry_high, c.sl, tuple(c.targets), c.valid_until, c.force_exit_at,
+        c.tradable_from,
+    )  # fmt: skip
 
 
-def plan_levels(direction: int, plan: dict) -> Levels:
+def plan_levels(direction: int, plan: dict, tradable_from: datetime | None = None) -> Levels:
     return Levels(
         direction,
         float(plan["entry_low"]),
@@ -44,6 +51,7 @@ def plan_levels(direction: int, plan: dict) -> Levels:
         tuple(float(x) for x in (plan.get("targets") or [plan["tp1"], plan["tp2"]])),
         datetime.fromisoformat(plan["valid_until"]),
         datetime.fromisoformat(plan["force_exit_at"]),
+        tradable_from,
     )
 
 
@@ -95,6 +103,7 @@ async def price_candidates(
     delay = cfg.market_data.candle_available_delay_s
     n = 0
     async with sessions.begin() as s:
+        wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         cache: dict[str, list] = {}
         for cand in await repo.untracked_candidates(s, day, replay_id):
             plans = {k: v for k, v in ((cand.shadow or {}).get("plans") or {}).items() if v}
@@ -106,18 +115,19 @@ async def price_candidates(
                 cache[cand.symbol] = await repo.minute_bars(s, cand.symbol, cand.ts, t, delay)
             bars = [b for b in cache[cand.symbol] if b.ts >= cand.ts]
             status, r = None, None
+            start = cand.ts + wait  # as if issued: the trader could be in only after the delay
             if main:
-                out = _outcome(plan_levels(cand.direction, main), bars, t)
+                out = _outcome(plan_levels(cand.direction, main, start), bars, t)
                 if out is None:
                     continue
                 status, r, _ = out
             shadow = None
             if plans:
-                outs = {k: _outcome(plan_levels(int(k), v), bars, t) for k, v in plans.items()}
+                outs = {k: _outcome(plan_levels(int(k), v, start), bars, t) for k, v in plans.items()}
                 shadow = dict(cand.shadow or {}) | {"outcomes": {k: list(o) for k, o in outs.items() if o}}
             await repo.set_candidate_outcome(s, cand.id, status, r, t, shadow=shadow)
             n += 1
     return n
 
 
-__all__ = ["Change", "card_levels", "plan_levels", "price_candidates", "track_cards"]
+__all__ = ["Change", "card_levels", "current_trader_delay", "plan_levels", "price_candidates", "track_cards"]

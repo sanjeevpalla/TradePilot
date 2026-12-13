@@ -12,6 +12,7 @@ from app.api.deps import AppState, db, require_user, state
 from app.api.schemas import (
     BaselinesReport,
     BreakdownsReport,
+    LatencyReport,
     PerformanceReport,
     ReplayIn,
     ReplayOut,
@@ -22,7 +23,7 @@ from app.api.schemas import (
 from app.db.repos import metrics as repo
 from app.intel.service import day_of
 from app.learning.challenger import effective, ensure_version
-from app.metrics import service
+from app.metrics import latency_report, service
 
 router = APIRouter(tags=["metrics"], dependencies=[Depends(require_user)])
 
@@ -56,6 +57,17 @@ async def performance(
 ) -> PerformanceReport:
     """Expectancy, win rate, profit factor, drawdown after costs, by month, and the go-live gates."""
     return PerformanceReport(**r.head(), **await service.performance(session, st.cfg, *r.args()))
+
+
+@router.get("/metrics/latency", response_model=LatencyReport)
+async def latency(
+    days: int | None = Query(None, ge=1, le=MAX_DAYS, description="Default: latency.report_days"),
+    st: AppState = Depends(state),
+    session: AsyncSession = Depends(db),
+) -> LatencyReport:
+    """Latency budget (HLD §10.0): processing stages p50 / p95 against their budgets, per source, source lag,
+    the trader's chain to the entry fill with the move each segment cost, and the delay used for fills."""
+    return LatencyReport(**await latency_report.report(session, st.cfg, st.clock.now(), days))
 
 
 @router.get("/metrics/baselines", response_model=BaselinesReport)

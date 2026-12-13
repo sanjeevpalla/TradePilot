@@ -505,6 +505,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metrics/latency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latency
+         * @description Latency budget (HLD §10.0): processing stages p50 / p95 against their budgets, per source, source lag,
+         *     the trader's chain to the entry fill with the move each segment cost, and the delay used for fills.
+         */
+        get: operations["latency_api_v1_metrics_latency_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/metrics/baselines": {
         parameters: {
             query?: never;
@@ -1878,6 +1899,85 @@ export interface components {
             label: components["schemas"]["EvalLabelOut"];
             system: components["schemas"]["SystemReading"];
         };
+        /** LatencyReport */
+        LatencyReport: {
+            /** Days */
+            days: number;
+            /** Cards */
+            cards: number;
+            /** News Cards */
+            news_cards: number;
+            /** Taken */
+            taken: number;
+            /** Stages */
+            stages: components["schemas"]["LatencyStage"][];
+            /** By Source */
+            by_source: components["schemas"]["LatencySource"][];
+            /** Source Lag */
+            source_lag: components["schemas"]["LatencySource"][];
+            /** Segments */
+            segments: components["schemas"]["LatencySegment"][];
+            trader_delay: components["schemas"]["TraderDelayOut"];
+        };
+        /** LatencySegment */
+        LatencySegment: {
+            /** N */
+            n: number;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Budget S */
+            budget_s?: number | null;
+            /** Over Budget */
+            over_budget?: boolean | null;
+            /** Segment */
+            segment: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Move Atr */
+            move_atr: number | null;
+            /** Move N */
+            move_n: number;
+        };
+        /** LatencySource */
+        LatencySource: {
+            /** N */
+            n: number;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Budget S */
+            budget_s?: number | null;
+            /** Over Budget */
+            over_budget?: boolean | null;
+            /** Source */
+            source: string;
+            /** Catch Up */
+            catch_up?: number | null;
+        };
+        /** LatencyStage */
+        LatencyStage: {
+            /** N */
+            n: number;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Budget S */
+            budget_s?: number | null;
+            /** Over Budget */
+            over_budget?: boolean | null;
+            /** Stage */
+            stage: string;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
         /** LearnableOut */
         LearnableOut: {
             /** Key */
@@ -2144,6 +2244,11 @@ export interface components {
             entered: number;
             /** Expired */
             expired: number;
+            /**
+             * Missed
+             * @default 0
+             */
+            missed: number;
             /** Open */
             open: number;
             performance: components["schemas"]["PerfOut"];
@@ -2778,6 +2883,17 @@ export interface components {
         TradeLink: {
             /** Card Id */
             card_id: number | null;
+        };
+        /** TraderDelayOut */
+        TraderDelayOut: {
+            /** Seconds */
+            seconds: number;
+            /** Source */
+            source: string;
+            /** Fills */
+            fills: number;
+            /** Min Fills */
+            min_fills: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3685,6 +3801,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PerformanceReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    latency_api_v1_metrics_latency_get: {
+        parameters: {
+            query?: {
+                /** @description Default: latency.report_days */
+                days?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LatencyReport"];
                 };
             };
             /** @description Validation Error */

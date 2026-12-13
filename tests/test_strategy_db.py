@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.core.config import load_config
 from app.db.models import (
@@ -33,6 +33,8 @@ from app.delivery.tracking import price_candidates, track_cards
 from app.ingest.calendar import TradingCalendar
 from app.learning.reviews import WIN_CAUSES
 from app.learning.service import draft_reviews
+from app.metrics import latency as lt
+from app.metrics import latency_report
 from app.strategy.pipeline import run_pipeline
 from tests.conftest import ROOT
 from tests.test_gatekeeper_db import sessions  # noqa: F401 (fixture)
@@ -177,6 +179,10 @@ async def _delivery(sm, cfg, t):
     async with sm() as s:
         c = (await s.scalars(select(TradeCard).where(TradeCard.symbol == SYM))).one()
     start = t.replace(second=0) + timedelta(minutes=1)
+    # realistic fills (M11): tradable after the assumed trader delay; here from the first candle on
+    assert c.tradable_from == t + timedelta(seconds=cfg.latency.assumed_trader_delay_s)
+    async with sm.begin() as s:
+        await s.execute(update(TradeCard).where(TradeCard.id == c.id).values(tradable_from=start))
     mid = (c.entry_low + c.entry_high) / 2
     tps, n = c.targets, len(c.targets)
     hl = [(c.entry_low, c.entry_high), (mid, tps[0] + 0.01), (tps[0], tps[-1] + 0.01)]
@@ -204,6 +210,16 @@ async def _delivery(sm, cfg, t):
     sent = await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t)
     assert sent == [c.id]
     assert await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t) == []
+    # latency chain (M11): news item -> cluster versions -> run -> card sent
+    async with sm() as s:
+        ch = next(x for x in await latency_report.chains(s, t - timedelta(days=1)) if x["card_id"] == c.id)
+        sent_c = await s.get(TradeCard, c.id)
+    # the seeded version has no news item behind it: no fetched_at, but its stage time is there
+    assert "fetched_at" not in ch and (ch["clustered_at"] or ch["researched_at"]) and ch["sent_at"] >= t
+    assert ch["run_done_at"] >= ch["run_started_at"] == t
+    assert sent_c.tradable_from == sent_c.sent_at + timedelta(seconds=cfg.latency.assumed_trader_delay_s)
+    rep = lt.stage_report([ch], cfg.latency)
+    assert "pipeline" in {r["stage"] for r in rep if r["n"]}  # delivery ran with now = t: before the run end
     # journal: a Kite buy in the zone and a sell at the last target
     ist = start.astimezone(IST)
     kite = [
@@ -227,7 +243,8 @@ async def _delivery(sm, cfg, t):
     assert n >= 1
     async with sm() as s:
         cand = await s.get(Candidate, c.candidate_id)
-        assert cand.theoretical_outcome == "target" and cand.tracked_at is not None
+        # priced as if issued at 10:30:05 and tradable 120 s later: the zone was touched only at 10:31
+        assert cand.theoretical_outcome == "missed" and cand.tracked_at is not None
     # card review (M9): the closed winner gets the light review, once, without the LLM
     assert await draft_reviews(sm, cfg, None) == 1
     assert await draft_reviews(sm, cfg, None) == 0

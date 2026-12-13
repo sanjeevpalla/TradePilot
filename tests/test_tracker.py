@@ -84,3 +84,22 @@ def test_short_mirror():
     tr = track(SHORT, bs, now_after(bs))
     assert [e[1] for e in tr.events] == ["triggered", "tp1", "tp2", "tp3", "target"]
     assert tr.r_multiple == pytest.approx(2.5)  # from the worst fill 100
+
+
+def test_realistic_fill_waits_for_the_trader():
+    """HLD §10.0: only candles from ``tradable_from`` on can fill; a zone touched only before is missed."""
+    from dataclasses import replace
+
+    late = replace(LONG, tradable_from=T0 + timedelta(minutes=2))
+    # in the zone at once, then gone up and never back: missed, not expired, and no trade
+    bs = bars((99.5, 100.2), (100.5, 101.0), *[(101.5, 102.0)] * 50)
+    tr = track(late, bs, now_after(bs))
+    assert tr.status == "missed" and tr.r_multiple == 0.0 and tr.exit_orders == 0 and tr.triggered_at is None
+    assert track(LONG, bs, now_after(bs)).status != "missed"  # without the delay it would have filled
+    # back in the zone after the delay: filled there
+    bs = bars((99.5, 100.2), (100.5, 101.0), (99.8, 100.3), (100.5, 104.2))
+    tr = track(late, bs, now_after(bs))
+    assert tr.triggered_at == T0 + timedelta(minutes=2) and tr.status == "tp1"
+    # never touched at all: expired as before
+    bs = bars(*[(101.5, 102.0)] * 50)
+    assert track(late, bs, now_after(bs)).status == "expired"

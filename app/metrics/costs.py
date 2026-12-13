@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from app.core.config import CostsConfig
 
-NO_TRADE = ("expired", "no_data", "new")
+NO_TRADE = ("expired", "missed", "no_data", "new")
 
 
 @dataclass(frozen=True)
