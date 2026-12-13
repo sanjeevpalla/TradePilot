@@ -388,6 +388,31 @@ function StrategyTile({ g }: { g: Schemas["StrategyStatus"] }) {
   );
 }
 
+function DeliveryTile({ d }: { d: Schemas["DeliveryStatus"] }) {
+  return (
+    <Tile title="Delivery (lifecycle, Telegram, journal)">
+      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+        <StatusChip status={d.status} label={d.status === "ok" ? "running" : d.status} />
+        <StatusChip status={d.telegram === "on" ? "ok" : "unknown"} label={`Telegram ${d.telegram}`} />
+      </Stack>
+      <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+        {d.open_cards} open card(s) · {d.fills_today} Kite fill(s) today
+        {d.unmatched_fills > 0 && ` · ${d.unmatched_fills} unmatched (Journal)`}
+      </Typography>
+      {d.telegram === "off" && (
+        <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.7 }}>
+          set TP_TELEGRAM_BOT_TOKEN and TP_TELEGRAM_CHAT_ID in .env for phone alerts
+        </Typography>
+      )}
+      {d.alerts_open.length > 0 && (
+        <Typography variant="body2" sx={{ mt: 0.5, color: "warning.main" }}>
+          open alerts: {d.alerts_open.join(", ")}
+        </Typography>
+      )}
+    </Tile>
+  );
+}
+
 export function SystemPage() {
   const { data: h, error } = useHealth();
   if (error) return <Alert severity="error">{error.message}</Alert>;
@@ -432,6 +457,7 @@ export function SystemPage() {
         <ResearcherTile r={h.researcher} />
         <GlobalAnalystTile g={h.global_analyst} />
         <StrategyTile g={h.strategy} />
+        <DeliveryTile d={h.delivery} />
         <Tile title="Database backup">
           <StatusChip status={h.backup.status} />
           <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>

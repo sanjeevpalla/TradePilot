@@ -3,7 +3,7 @@
 The graph of HLD §6.1 is linear, so it is written as plain steps; ``pipeline_run`` is the checkpoint (a
 crashed run is left ``failed`` with its error). Every read is point in time at the run's ``ts``, live and
 in replay alike. The "Why" sentence is the template for now; the LLM explainer arrives with delivery
-(milestone 7) and runs outside the run lock.
+(milestone 7, `app.delivery`) and runs outside the run lock, triggered by `cards.new`.
 """
 
 from __future__ import annotations

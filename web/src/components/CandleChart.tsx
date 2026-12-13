@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
-  CandlestickSeries, ColorType, HistogramSeries, createChart, type IChartApi, type ISeriesApi,
-  type UTCTimestamp,
+  CandlestickSeries, ColorType, HistogramSeries, LineStyle, createChart, type IChartApi, type IPriceLine,
+  type ISeriesApi, type UTCTimestamp,
 } from "lightweight-charts";
 import type { Schemas } from "../api/client";
 import { DOWN, UP } from "../theme";
@@ -10,21 +10,31 @@ import { DOWN, UP } from "../theme";
 const IST_OFFSET_S = 19_800;
 const toTime = (iso: string) => (Math.floor(Date.parse(iso) / 1000) + IST_OFFSET_S) as UTCTimestamp;
 
+/** A horizontal price line: a Trade Card's entry zone, SL, TP1, TP2 (HLD §5.6). */
+export interface Level {
+  price: number;
+  color: string;
+  title: string;
+  dashed?: boolean;
+}
+
 interface Props {
   candles: Schemas["CandleOut"][];
   intraday: boolean;
   height?: number;
+  levels?: Level[];
 }
 
 /**
- * Candle chart with volume. Reused later for Trade Cards, where entry zone, SL, TP1 and TP2 are drawn as
- * price lines (HLD §5.6). TradingView attribution stays on, as the Apache 2.0 licence notes require.
+ * Candle chart with volume; on a Trade Card the entry zone, SL, TP1 and TP2 are price lines (HLD §5.6).
+ * TradingView attribution stays on, as the Apache 2.0 licence notes require.
  */
-export function CandleChart({ candles, intraday, height = 520 }: Props) {
+export function CandleChart({ candles, intraday, height = 520, levels }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const price = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volume = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const lines = useRef<IPriceLine[]>([]);
 
   useEffect(() => {
     if (!el.current) return;
@@ -56,6 +66,18 @@ export function CandleChart({ candles, intraday, height = 520 }: Props) {
     );
     chart.current?.timeScale().fitContent();
   }, [candles, intraday]);
+
+  useEffect(() => {
+    const s = price.current;
+    if (!s) return;
+    lines.current.forEach((l) => s.removePriceLine(l));
+    lines.current = (levels ?? []).map((l) =>
+      s.createPriceLine({
+        price: l.price, color: l.color, title: l.title, lineWidth: 1, axisLabelVisible: true,
+        lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid,
+      }),
+    );
+  }, [levels]);
 
   return <div ref={el} style={{ width: "100%", height }} />;
 }

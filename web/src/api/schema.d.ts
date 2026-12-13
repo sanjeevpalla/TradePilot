@@ -410,6 +410,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Journal */
+        get: operations["journal_api_v1_journal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cards/{card_id}/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card Journal */
+        get: operations["card_journal_api_v1_cards__card_id__journal_get"];
+        /**
+         * Update Journal
+         * @description Mark a card Taken / Skipped and keep notes; fills from Kite are kept as they are.
+         */
+        put: operations["update_journal_api_v1_cards__card_id__journal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journal/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trades */
+        get: operations["trades_api_v1_journal_trades_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journal/trades/{broker}/{trade_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link
+         * @description Link a fill to a card by hand, or mark it as a manual trade (``card_id`` null).
+         */
+        post: operations["link_api_v1_journal_trades__broker___trade_id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -465,6 +540,42 @@ export interface components {
             obtained_at: string | null;
             /** Expires At */
             expires_at: string | null;
+        };
+        /**
+         * BrokerTradeOut
+         * @description A fill read from Kite (read-only); ``match``: none / auto / manual / ignored.
+         */
+        BrokerTradeOut: {
+            /** Broker */
+            broker: string;
+            /** Trade Id */
+            trade_id: string;
+            /** Order Id */
+            order_id: string;
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /** Symbol */
+            symbol: string;
+            /** Side */
+            side: string;
+            /** Qty */
+            qty: number;
+            /** Price */
+            price: number;
+            /** Product */
+            product: string | null;
+            /**
+             * Fill Ts
+             * Format: date-time
+             */
+            fill_ts: string;
+            /** Card Id */
+            card_id: number | null;
+            /** Match */
+            match: string;
         };
         /** CandidateOut */
         CandidateOut: {
@@ -524,6 +635,10 @@ export interface components {
             price: number | null;
             /** Selected */
             selected: boolean;
+            /** Theoretical Outcome */
+            theoretical_outcome?: string | null;
+            /** Theoretical R */
+            theoretical_r?: number | null;
         };
         /** CandleOut */
         CandleOut: {
@@ -546,6 +661,18 @@ export interface components {
             oi: number | null;
             /** Source */
             source: string;
+        };
+        /** CardEventOut */
+        CardEventOut: {
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Status */
+            status: string;
+            /** Price */
+            price: number | null;
         };
         /** CardsToday */
         CardsToday: {
@@ -602,6 +729,29 @@ export interface components {
             computed_at: string;
             /** Tables */
             tables: components["schemas"]["DatasetTable"][];
+        };
+        /** DeliveryStatus */
+        DeliveryStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "down" | "unknown";
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /**
+             * Telegram
+             * @enum {string}
+             */
+            telegram: "on" | "off";
+            /** Open Cards */
+            open_cards: number;
+            /** Fills Today */
+            fills_today: number;
+            /** Unmatched Fills */
+            unmatched_fills: number;
+            /** Alerts Open */
+            alerts_open: string[];
         };
         /** Downtime */
         Downtime: {
@@ -856,6 +1006,7 @@ export interface components {
             researcher: components["schemas"]["ResearcherStatus"];
             global_analyst: components["schemas"]["GlobalAnalystStatus"];
             strategy: components["schemas"]["StrategyStatus"];
+            delivery: components["schemas"]["DeliveryStatus"];
         };
         /** InstrumentOut */
         InstrumentOut: {
@@ -877,6 +1028,57 @@ export interface components {
             prev_close: number | null;
             /** Change Pct */
             change_pct: number | null;
+        };
+        /**
+         * JournalEntry
+         * @description A card with its lifecycle, what the trader did, and the matched fills.
+         */
+        JournalEntry: {
+            card: components["schemas"]["TradeCardOut"];
+            /** Events */
+            events: components["schemas"]["CardEventOut"][];
+            journal: components["schemas"]["JournalOut"] | null;
+            /** Fills */
+            fills: components["schemas"]["BrokerTradeOut"][];
+        };
+        /** JournalOut */
+        JournalOut: {
+            /** Taken */
+            taken: boolean | null;
+            /** Entry Fill Ts */
+            entry_fill_ts: string | null;
+            /** Entry Fill */
+            entry_fill: number | null;
+            /** Entry Qty */
+            entry_qty: number | null;
+            /** Exit Fill Ts */
+            exit_fill_ts: string | null;
+            /** Exit Fill */
+            exit_fill: number | null;
+            /** Exit Qty */
+            exit_qty: number | null;
+            /** Exit Reason */
+            exit_reason: string | null;
+            /** Pnl */
+            pnl: number | null;
+            /** R Multiple */
+            r_multiple: number | null;
+            /** Notes */
+            notes: string | null;
+            /** Source */
+            source: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** JournalUpdate */
+        JournalUpdate: {
+            /** Taken */
+            taken?: boolean | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1386,6 +1588,22 @@ export interface components {
             seen_at: string | null;
             /** Status At */
             status_at: string | null;
+            /** Triggered At */
+            triggered_at?: string | null;
+            /** Closed At */
+            closed_at?: string | null;
+            /** Exit Price */
+            exit_price?: number | null;
+            /** Theoretical R */
+            theoretical_r?: number | null;
+        };
+        /**
+         * TradeLink
+         * @description Link a fill to a card, or ``card_id`` null to mark it a manual trade outside TradePilot.
+         */
+        TradeLink: {
+            /** Card Id */
+            card_id: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2067,6 +2285,175 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_api_v1_journal_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 30 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    card_journal_api_v1_cards__card_id__journal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_journal_api_v1_cards__card_id__journal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trades_api_v1_journal_trades_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                day?: string | null;
+                unmatched?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerTradeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_api_v1_journal_trades__broker___trade_id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                broker: string;
+                trade_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TradeLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerTradeOut"][];
                 };
             };
             /** @description Validation Error */

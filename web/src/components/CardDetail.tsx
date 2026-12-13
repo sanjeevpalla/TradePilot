@@ -1,0 +1,134 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert, Box, Button, Chip, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton,
+  ToggleButtonGroup, Typography,
+} from "@mui/material";
+import { api, unwrap, type Schemas } from "../api/client";
+import { fmtIst } from "../format";
+import { DOWN, UP } from "../theme";
+import { CandleChart, type Level } from "./CandleChart";
+
+export const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error" | "warning"> = {
+  new: "default", triggered: "info", tp1: "success", tp2: "success", sl: "error", break_even: "default",
+  expired: "default", force_exit: "warning",
+};
+export const CARD_STATUS_TEXT: Record<string, string> = {
+  new: "waiting for entry", triggered: "in the entry zone", tp1: "TP1 hit · SL at entry", tp2: "TP2 hit",
+  sl: "stopped out", break_even: "break-even after TP1", expired: "expired (no entry)", force_exit: "15:15 exit",
+};
+
+export function CardStatusChip({ status }: { status: string }) {
+  return <Chip size="small" color={CARD_STATUS_COLOR[status] ?? "default"} label={CARD_STATUS_TEXT[status] ?? status} />;
+}
+
+export const fmtR = (r: number | null | undefined) => (r == null ? "–" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+const IST_DAY = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+function CardChart({ c }: { c: Schemas["TradeCardOut"] }) {
+  const days = Math.max(1, Math.ceil((Date.now() - Date.parse(c.approved_at)) / 86_400_000) + 1);
+  const interval = days <= 2 ? "1m" : "5m";
+  const q = useQuery({
+    queryKey: ["candles", c.symbol, interval, days],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/market/candles/{symbol}", {
+        params: { path: { symbol: c.symbol }, query: { interval, days, limit: 10000 } },
+      })),
+    refetchInterval: days <= 2 ? 60_000 : false,
+  });
+  const bars = useMemo(() => (q.data ?? []).filter((b) => IST_DAY(b.ts) === c.trading_day), [q.data, c.trading_day]);
+  const levels: Level[] = useMemo(() => [
+    { price: c.entry_high, color: "#58a6ff", title: "entry", dashed: true },
+    { price: c.entry_low, color: "#58a6ff", title: "entry", dashed: true },
+    { price: c.sl, color: DOWN, title: "SL" },
+    { price: c.tp1, color: UP, title: "TP1", dashed: true },
+    { price: c.tp2, color: UP, title: "TP2" },
+  ], [c]);
+  if (q.error) return <Alert severity="error">{q.error.message}</Alert>;
+  if (!q.isLoading && bars.length === 0)
+    return <Typography variant="body2" sx={{ opacity: 0.7 }}>No candles recorded for {c.symbol} on {c.trading_day}.</Typography>;
+  return <CandleChart candles={bars} intraday height={320} levels={levels} />;
+}
+
+export function CardDetail({ c }: { c: Schemas["TradeCardOut"] }) {
+  const qc = useQueryClient();
+  const j = useQuery({
+    queryKey: ["card-journal", c.id],
+    queryFn: async () => unwrap(await api.GET("/api/v1/cards/{card_id}/journal", { params: { path: { card_id: c.id } } })),
+  });
+  const [notes, setNotes] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async (body: Schemas["JournalUpdate"]) =>
+      unwrap(await api.PUT("/api/v1/cards/{card_id}/journal", { params: { path: { card_id: c.id } }, body })),
+    onSuccess: (data) => {
+      qc.setQueryData(["card-journal", c.id], data);
+      qc.invalidateQueries({ queryKey: ["journal"] });
+      setNotes(null);
+    },
+  });
+  const jr = j.data?.journal;
+  const taken = jr?.taken == null ? null : jr.taken ? "taken" : "skipped";
+
+  return (
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      <CardChart c={c} />
+      <Stack direction={{ xs: "column", md: "row" }} spacing={3}>
+        <Box sx={{ flex: 1 }}>
+          <Typography variant="subtitle2" gutterBottom>Lifecycle (theoretical, from 1-minute candles)</Typography>
+          <Stack spacing={0.5}>
+            <Typography variant="body2">{fmtIst(c.approved_at)} · issued</Typography>
+            {(j.data?.events ?? []).map((e) => (
+              <Typography key={e.status} variant="body2">
+                {fmtIst(e.ts)} · {CARD_STATUS_TEXT[e.status] ?? e.status}{e.price != null && ` at ${e.price}`}
+              </Typography>
+            ))}
+            {c.theoretical_r != null && (
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>Result {fmtR(c.theoretical_r)} (half at TP1, rest to exit)</Typography>
+            )}
+          </Stack>
+        </Box>
+        <Box sx={{ flex: 1 }}>
+          <Typography variant="subtitle2" gutterBottom>Journal</Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <ToggleButtonGroup size="small" exclusive value={taken}
+              onChange={(_, v) => v && save.mutate({ taken: v === "taken" })}>
+              <ToggleButton value="taken">Taken</ToggleButton>
+              <ToggleButton value="skipped">Skipped</ToggleButton>
+            </ToggleButtonGroup>
+            {jr?.source === "kite" && <Chip size="small" variant="outlined" label="fills from Kite" />}
+          </Stack>
+          {jr?.entry_fill != null && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              In {jr.entry_qty} @ {jr.entry_fill} ({fmtIst(jr.entry_fill_ts)})
+              {jr.exit_fill != null && ` · out ${jr.exit_qty} @ ${jr.exit_fill} (${fmtIst(jr.exit_fill_ts)})`}
+              {jr.pnl != null && ` · P&L ₹${jr.pnl.toLocaleString("en-IN")} · ${fmtR(jr.r_multiple)}`}
+            </Typography>
+          )}
+          <TextField size="small" fullWidth multiline minRows={2} sx={{ mt: 1 }} placeholder="Notes"
+            value={notes ?? jr?.notes ?? ""} onChange={(e) => setNotes(e.target.value)} />
+          {notes != null && notes !== (jr?.notes ?? "") && (
+            <Button size="small" sx={{ mt: 0.5 }} onClick={() => save.mutate({ notes })} disabled={save.isPending}>
+              Save notes
+            </Button>
+          )}
+          {save.error && <Alert severity="error" sx={{ mt: 1 }}>{save.error.message}</Alert>}
+        </Box>
+      </Stack>
+      {(j.data?.fills.length ?? 0) > 0 && (
+        <Table size="small">
+          <TableHead>
+            <TableRow><TableCell>Fill</TableCell><TableCell>Side</TableCell><TableCell>Qty</TableCell><TableCell>Price</TableCell><TableCell>Match</TableCell></TableRow>
+          </TableHead>
+          <TableBody>
+            {j.data!.fills.map((f) => (
+              <TableRow key={f.trade_id}>
+                <TableCell>{fmtIst(f.fill_ts)}</TableCell><TableCell>{f.side}</TableCell><TableCell>{f.qty}</TableCell>
+                <TableCell>{f.price}</TableCell><TableCell>{f.match}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Stack>
+  );
+}

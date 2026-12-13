@@ -131,3 +131,13 @@ def test_code_from_redirect_url():
                          "request_token") == "abc"  # fmt: skip
     assert code_from_url("https://x/?s=ok&code=200&auth_code=eyJ.x&state=s", "auth_code") == "eyJ.x"
     assert code_from_url("https://x/?status=failed", "request_token") is None
+
+
+@respx.mock
+async def test_kite_trades_read_only(cfg):
+    route = respx.get(f"{KITE}/trades").mock(
+        return_value=httpx.Response(200, json={"status": "success", "data": [{"trade_id": "1"}]})
+    )
+    assert await KiteRest(cfg.kite, "key", "tok").trades() == [{"trade_id": "1"}]
+    assert route.calls[0].request.method == "GET"
+    assert route.calls[0].request.headers["Authorization"] == "token key:tok"

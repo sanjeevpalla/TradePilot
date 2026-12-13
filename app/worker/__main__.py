@@ -1,7 +1,7 @@
 """Pipeline-worker process role: ``python -m app.worker`` (HLD §3.3, §4).
 
 Runs the gatekeeper (milestone 4), the Researcher and the Global Analyst (milestone 5), and the strategy
-pipeline (milestone 6).
+pipeline (milestone 6), and delivery: card lifecycle, Telegram, journal (milestone 7).
 """
 
 from __future__ import annotations
@@ -18,6 +18,9 @@ from app.core.config import Settings, load_config
 from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
+from app.delivery.deliver import Notifier
+from app.delivery.telegram import Telegram
+from app.delivery.worker import run_delivery
 from app.gatekeeper.setup import build_gatekeeper
 from app.gatekeeper.worker import run_gatekeeper
 from app.ingest.calendar import TradingCalendar
@@ -53,7 +56,10 @@ async def main() -> None:
     gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), redis)
     llm = build_llm(loaded, settings, sessions)
     rs = build_researcher(loaded, sessions, nlp, llm, SystemClock(), redis)
-    log.info("worker starting", extra={"config_version": loaded.version, "llm": llm_mode(llm)})
+    tg = Telegram(settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id)
+    notifier = Notifier(tg, redis, cfg.delivery.telegram)
+    log.info("worker starting", extra={"config_version": loaded.version, "llm": llm_mode(llm),
+                                       "telegram": notifier.enabled})  # fmt: skip
     tasks = [
         asyncio.create_task(
             run_gatekeeper(gk, redis, cfg.gatekeeper.batch_size, cfg.gatekeeper.poll_s, stop),
@@ -69,6 +75,10 @@ async def main() -> None:
         asyncio.create_task(
             run_strategy(sessions, cfg, loaded.version, calendar, SystemClock(), redis, stop), name="strategy"
         ),
+        asyncio.create_task(
+            run_delivery(sessions, cfg, settings, llm, notifier, calendar, SystemClock(), redis, stop),
+            name="delivery",
+        ),
     ]
     try:
         await stop.wait()
@@ -76,6 +86,7 @@ async def main() -> None:
         stop.set()
         await asyncio.gather(*tasks, return_exceptions=True)
         await llm.aclose()
+        await tg.aclose()
         await nlp.aclose()
         await redis.aclose()
         await engine.dispose()

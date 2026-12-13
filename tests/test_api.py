@@ -129,6 +129,7 @@ async def test_login_and_read_endpoints(client):
     bias = (await client.get("/api/v1/bias/today", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert bias["trading_day"] == "2001-01-01" and bias["latest"] is None and bias["runs"] == []
     assert set(h["strategy"]) >= {"status", "runs_today", "cards_today"}
+    assert set(h["delivery"]) >= {"status", "telegram", "open_cards", "unmatched_fills", "alerts_open"}
     old_cards = (await client.get("/api/v1/cards", params={"day": "2001-01-01"})).json()
     assert old_cards == {"trading_day": "2001-01-01", "cards": []}
     assert (await client.get("/api/v1/cards/999999999")).status_code == 404
@@ -136,6 +137,16 @@ async def test_login_and_read_endpoints(client):
     assert (await client.get("/api/v1/candidates", params={"day": "2001-01-01"})).json() == []
     assert (await client.get("/api/v1/candidates", params={"status": "bogus"})).status_code == 422
     assert (await client.get("/api/v1/pipeline/runs", params={"day": "2001-01-01"})).json() == []
+    jr = await client.get("/api/v1/journal", params={"start": "2001-01-01", "end": "2001-01-02"})
+    assert jr.status_code == 200 and jr.json() == []
+    assert (
+        await client.get("/api/v1/journal", params={"start": "2001-02-01", "end": "2001-01-01"})
+    ).status_code == 422
+    assert (await client.get("/api/v1/journal/trades", params={"day": "2001-01-01"})).json() == []
+    assert (await client.get("/api/v1/cards/999999999/journal")).status_code == 404
+    assert (await client.put("/api/v1/cards/999999999/journal", json={"taken": True})).status_code == 404
+    link = await client.post("/api/v1/journal/trades/kite/nope/link", json={"card_id": None})
+    assert link.status_code == 404
     reg = (await client.get("/api/v1/regime", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert reg["label"] == "unknown" and reg["event_day"] is False
     assert (await client.get("/api/v1/events/999999999/reaction")).status_code == 404
@@ -210,3 +221,43 @@ async def test_broker_login_round_trip(client, monkeypatch):
     state = parse_qs(parse_qs(urlsplit(url).query)["redirect_params"][0])["state"][0]
     r = await client.get("/api/v1/broker/fyers/callback", params={"auth_code": "x", "state": state})
     assert parse_qs(urlsplit(r.headers["location"]).query)["login"] == ["error"]
+
+
+def test_cards_websocket_needs_sign_in():
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    settings = Settings(api_secret=SecretStr("secret"))
+    loaded = load_config(ROOT / "config" / "tradepilot.yaml")
+    app.state.tp = AppState(settings, loaded, None, None, SystemClock(), TradingCalendar(), LoginThrottle())  # type: ignore[arg-type]
+    tc = TestClient(app)
+    with pytest.raises(WebSocketDisconnect) as e, tc.websocket_connect("/ws/cards") as ws:
+        ws.receive_json()
+    assert e.value.code == 4401
+
+
+def test_cards_websocket_streams_card_events():
+    import time as _t
+
+    import redis as sync_redis
+    from fastapi.testclient import TestClient
+
+    from app.api.auth import COOKIE, sign
+    from app.delivery.deliver import CARD_EVENTS
+
+    settings = Settings(api_secret=SecretStr("secret"))
+    try:
+        sync = sync_redis.Redis.from_url(settings.redis_url, decode_responses=True)
+        sync.ping()
+    except Exception:
+        pytest.skip("Redis not reachable")
+    loaded = load_config(ROOT / "config" / "tradepilot.yaml")
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)  # used only on the TestClient loop
+    app.state.tp = AppState(settings, loaded, None, redis, SystemClock(), TradingCalendar(), LoginThrottle())  # type: ignore[arg-type]
+    tc = TestClient(app, cookies={COOKIE: sign(int(_t.time()) + 600, "secret")})
+    with tc.websocket_connect("/ws/cards") as ws:
+        sync.xadd(CARD_EVENTS, {"type": "status", "card_id": "123", "symbol": "TEST", "status": "tp1",
+                                "price": "101.5"})  # fmt: skip
+        msg = ws.receive_json()
+    assert msg == {"type": "status", "card_id": 123, "symbol": "TEST", "status": "tp1", "price": 101.5}
+    sync.close()

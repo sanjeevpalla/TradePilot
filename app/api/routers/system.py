@@ -13,6 +13,7 @@ from app.api.schemas import (
     Coverage,
     Datasets,
     DatasetTable,
+    DeliveryStatus,
     Downtime,
     FeedStatus,
     GatekeeperStatus,
@@ -22,6 +23,7 @@ from app.api.schemas import (
     SourceHealth,
     StrategyStatus,
 )
+from app.delivery import service as delivery
 from app.gatekeeper import service as gatekeeper
 from app.ingest import service as ingest
 from app.intel import service as intel
@@ -64,6 +66,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
     rs = ResearcherStatus(**await research.status(session, st.redis, now))
     ga = GlobalAnalystStatus(**await intel.status(session, st.redis, st.cfg, st.calendar, now))
     sg = StrategyStatus(**await strategy.status(session, st.redis, st.cfg, now))
+    dl = DeliveryStatus(**await delivery.status(session, st.redis, st.cfg, st.settings, now))
     bad = (
         any(s.status == "stale" for s in sources)
         or (trading and feed.status == "down")
@@ -72,6 +75,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         or rs.status == "down"
         or ga.status == "down"
         or sg.status == "down"
+        or dl.status == "down"
     )
     return Health(
         status="degraded" if bad else "ok",
@@ -87,6 +91,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         researcher=rs,
         global_analyst=ga,
         strategy=sg,
+        delivery=dl,
     )
 
 

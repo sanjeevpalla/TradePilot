@@ -1,7 +1,7 @@
 """Kite Connect REST client: session, instruments, historical candles, profile (HLD §5.1.3, §12).
 
 Read-only by construction: there is no method to place, modify or cancel orders, and a unit test
-checks that none exists. Journal sync (orders and trades, read-only) is added with the journal module.
+checks that none exists. The journal reads the day's fills (GET /trades), read-only.
 """
 
 from __future__ import annotations
@@ -121,6 +121,10 @@ class KiteRest:
 
     async def profile(self) -> dict[str, Any]:
         return await self._json("GET", "/user/profile", headers=self._auth())
+
+    # -- the day's fills: read-only, for the journal (TradePilot never places orders) ----------
+    async def trades(self) -> list[dict[str, Any]]:
+        return await self._json("GET", "/trades", headers=self._auth()) or []
 
     # -- reference data ------------------------------------------------------------------
     async def instruments(self, exchange: str) -> list[dict[str, str]]:

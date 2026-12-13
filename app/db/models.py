@@ -483,7 +483,7 @@ class MarketBias(Base):
 
 # -- Milestone 6: strategy layer (HLD §5.4-5.5, §8.2) ------------------------------------------------------
 
-CARD_STATUSES = ("new", "triggered", "tp1", "tp2", "sl", "expired", "force_exit", "skipped")
+CARD_STATUSES = ("new", "triggered", "tp1", "tp2", "sl", "break_even", "expired", "force_exit")
 
 
 class PipelineRun(Base):
@@ -540,6 +540,7 @@ class Candidate(Base):
     selected: Mapped[bool] = mapped_column(Boolean)
     theoretical_outcome: Mapped[str | None] = mapped_column(String(10))
     theoretical_r: Mapped[float | None] = mapped_column(Float)
+    tracked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TradeCard(Base):
@@ -582,3 +583,70 @@ class TradeCard(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    theoretical_r: Mapped[float | None] = mapped_column(Float)
+    why_draft: Mapped[str | None] = mapped_column(Text)
+
+
+# -- Milestone 7: delivery (HLD §5.6, §7.3) -----------------------------------------------------------------
+
+
+class CardEvent(Base):
+    """Each status change of a card once, in market time (the lifecycle history)."""
+
+    __tablename__ = "card_event"
+    __table_args__ = (UniqueConstraint("card_id", "status", name="uq_card_event_status"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    card_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("trade_card.id", ondelete="CASCADE"))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(12))
+    price: Mapped[float | None] = mapped_column(Float)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Journal(Base):
+    """What the trader did with a card: Taken / Skipped, and the fills read from Kite (read-only)."""
+
+    __tablename__ = "journal"
+
+    card_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("trade_card.id", ondelete="CASCADE"), primary_key=True
+    )
+    taken: Mapped[bool | None] = mapped_column(Boolean)
+    order_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entry_fill_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    entry_fill: Mapped[float | None] = mapped_column(Float)
+    entry_qty: Mapped[int | None] = mapped_column(Integer)
+    exit_fill_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_fill: Mapped[float | None] = mapped_column(Float)
+    exit_qty: Mapped[int | None] = mapped_column(Integer)
+    exit_reason: Mapped[str | None] = mapped_column(String(16))
+    pnl: Mapped[float | None] = mapped_column(Float)
+    r_multiple: Mapped[float | None] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(8), server_default="manual")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BrokerTrade(Base):
+    """A fill read from the broker (never placed by TradePilot), matched to a card when it fits one."""
+
+    __tablename__ = "broker_trade"
+
+    broker: Mapped[str] = mapped_column(String(8), primary_key=True)
+    trade_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    order_id: Mapped[str] = mapped_column(String(32))
+    trading_day: Mapped[date] = mapped_column(Date)
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(4))
+    qty: Mapped[int] = mapped_column(Integer)
+    price: Mapped[float] = mapped_column(Float)
+    product: Mapped[str | None] = mapped_column(String(8))
+    fill_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    order_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    card_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("trade_card.id", ondelete="SET NULL"))
+    match: Mapped[str] = mapped_column(String(8), server_default="none")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

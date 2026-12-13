@@ -8,18 +8,25 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 
+import pytest
 from sqlalchemy import delete, select
 
 from app.core.config import load_config
 from app.db.models import (
+    BrokerTrade,
     Candidate,
     Candle,
+    CardEvent,
     EventCluster,
     EventClusterVersion,
+    Journal,
     MarketBias,
     PipelineRun,
     TradeCard,
 )
+from app.delivery.deliver import Notifier, deliver_new_cards
+from app.delivery.journal import sync_journal
+from app.delivery.tracking import price_candidates, track_cards
 from app.ingest.calendar import TradingCalendar
 from app.strategy.pipeline import run_pipeline
 from tests.conftest import ROOT
@@ -47,6 +54,7 @@ async def _cleanup(sm, cid=None):
         await s.execute(delete(TradeCard).where(TradeCard.candidate_id.in_(cands)))
         await s.execute(delete(PipelineRun).where(PipelineRun.trading_day < date(2002, 1, 1)))
         old = datetime(2002, 1, 1, tzinfo=UTC)
+        await s.execute(delete(BrokerTrade).where(BrokerTrade.trading_day < date(2002, 1, 1)))
         await s.execute(delete(Candle).where(Candle.symbol.in_([SYM, "NIFTY"]), Candle.ts < old))
         await s.execute(delete(MarketBias).where(MarketBias.trading_day < date(2002, 1, 1)))
         if cid is not None:
@@ -143,5 +151,63 @@ async def test_pipeline_run_stores_candidates_and_a_card(sessions):  # noqa: F81
         # a second run at the same time sees the card and does not issue another one for the stock
         again = await run_pipeline(sessions, cfg, loaded.version, cal, t + timedelta(minutes=5), "replay")
         assert again.status == "done" and again.cards == 0
+        await _delivery(sessions, cfg, t)
     finally:
         await _cleanup(sessions, cid)
+
+
+async def _delivery(sm, cfg, t):
+    """Milestone 7 on the issued card: lifecycle on 1-minute candles, delivery, journal, counterfactuals."""
+    async with sm() as s:
+        c = (await s.scalars(select(TradeCard).where(TradeCard.symbol == SYM))).one()
+    start = t.replace(second=0) + timedelta(minutes=1)
+    mid = (c.entry_low + c.entry_high) / 2
+    hl = [(c.entry_low, c.entry_high), (mid, c.tp1 + 0.01), (c.tp1, c.tp2 + 0.01)]
+    async with sm.begin() as s:
+        s.add_all(
+            Candle(symbol=SYM, interval="1m", ts=start + timedelta(minutes=i), o=(lo + hi) / 2, h=hi, l=lo,
+                   c=(lo + hi) / 2, volume=100, oi=None, source="test")
+            for i, (lo, hi) in enumerate(hl)
+        )  # fmt: skip
+    # one minute in: only the trigger is visible (point in time)
+    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=1, seconds=3))
+    assert [x.status for x in ch] == ["triggered"]
+    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=4))
+    assert [x.status for x in ch] == ["tp1", "tp2"]
+    assert await track_cards(sm, cfg, DAY, start + timedelta(minutes=5)) == []  # final: nothing more
+    async with sm() as s:
+        c = await s.get(TradeCard, c.id)
+        assert c.status == "tp2" and c.exit_price == c.tp2 and c.triggered_at == start
+        assert c.theoretical_r == pytest.approx(
+            0.5 * (c.tp1 - c.entry_high) / c.r + 0.5 * (c.tp2 - c.entry_high) / c.r, abs=1e-3
+        )
+        evs = (await s.scalars(select(CardEvent.status).where(CardEvent.card_id == c.id))).all()
+        assert sorted(evs) == ["tp1", "tp2", "triggered"]
+    # delivery: no LLM, no Telegram: the template "Why" stays, the card is marked sent once
+    sent = await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t)
+    assert sent == [c.id]
+    assert await deliver_new_cards(sm, cfg, None, Notifier(None, None), None, DAY, t) == []
+    # journal: a Kite buy in the zone and a sell at TP2
+    ist = start.astimezone(IST)
+    kite = [
+        {"trade_id": "T1", "order_id": "O1", "exchange": "NSE", "tradingsymbol": SYM, "product": "MIS",
+         "average_price": c.entry_high, "quantity": c.qty, "transaction_type": "BUY",
+         "fill_timestamp": f"{ist:%Y-%m-%d %H:%M}:20"},
+        {"trade_id": "T2", "order_id": "O2", "exchange": "NSE", "tradingsymbol": SYM, "product": "MIS",
+         "average_price": c.tp2, "quantity": c.qty, "transaction_type": "SELL",
+         "fill_timestamp": f"{(ist + timedelta(minutes=3)):%Y-%m-%d %H:%M}:10"},
+    ]  # fmt: skip
+    out = await sync_journal(sm, kite, DAY, start + timedelta(minutes=5), cfg.delivery.match_window_min)
+    assert out == {"fills": 2, "new": 2, "matched": 2}
+    async with sm() as s:
+        j = await s.get(Journal, c.id)
+        assert j.taken and j.entry_qty == c.qty and j.exit_reason == "tp2"
+        assert j.r_multiple == pytest.approx((c.tp2 - c.entry_high) / c.r, abs=1e-3)
+    again = await sync_journal(sm, kite, DAY, start + timedelta(minutes=6), cfg.delivery.match_window_min)
+    assert again == {"fills": 2, "new": 0, "matched": 0}
+    # counterfactuals after the forced exit
+    n = await price_candidates(sm, cfg, DAY, datetime.combine(DAY, time(15, 30), IST))
+    assert n >= 1
+    async with sm() as s:
+        cand = await s.get(Candidate, c.candidate_id)
+        assert cand.theoretical_outcome == "tp2" and cand.tracked_at is not None

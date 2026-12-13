@@ -520,6 +520,9 @@ llm:
     extract_event: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 2048, prompt_version: v1}
     flag_geo_risk: {model: claude-sonnet-5-5, effort: medium, timeout_s: 8, max_tokens: 4096, prompt_version: v1,
                     fallbacks: default}
+    # Card "Why" (HLD §5.6): effort low keeps it inside the 8 s budget; on timeout the template is used
+    explain_card: {model: claude-opus-5-5, effort: low, timeout_s: 8, max_tokens: 2048, prompt_version: v1,
+                   fallbacks: default}
 
 # Researcher (HLD §5.3; Spec v2 §7.4): direction, materiality, novelty, facts and S per ticker
 researcher:
@@ -637,6 +640,16 @@ strategy:
     breakout_zone_atr: 0.2
     valid_min: 45
     force_exit: "15:15"
+
+# Delivery (HLD §5.6, §7.3): card lifecycle, the LLM "Why", Telegram and the Kite journal (read-only).
+delivery:
+  tp1_fraction: 0.5          # booked at TP1, then SL to entry
+  explain_timeout_s: 8       # LLM "Why" budget; the template stays when it runs out
+  journal_sync_s: 60         # Kite orders / trades read every minute in session
+  match_window_min: 90       # a fill matches a card from approval to 90 min after
+  telegram: true             # needs TP_TELEGRAM_BOT_TOKEN and TP_TELEGRAM_CHAT_ID
+  no_trade_day_at: "09:20"
+  kite_login_check_at: "09:00"
 
 # Veto chain (Spec v2 §10), in order. Only 4 (directionless), 9 (derivative OI) and 10 (bias conflict) can
 # be switched off.

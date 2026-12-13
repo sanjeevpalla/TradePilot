@@ -4,10 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppBar, Box, Button, Stack, Tab, Tabs, Toolbar, Tooltip, Typography } from "@mui/material";
 import { api, unwrap } from "../api/client";
 import { useAuth } from "../store/auth";
+import { useCardEvents } from "../api/live";
 import { StatusChip } from "./StatusChip";
 
 const TABS = [
   { path: "/cards", label: "Cards" },
+  { path: "/journal", label: "Journal" },
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },
   { path: "/events", label: "Events" },
@@ -15,7 +17,7 @@ const TABS = [
   { path: "/market", label: "Market" },
 ];
 // Screens of later milestones (HLD §5.6), shown so the roadmap is visible.
-const LATER = ["Journal", "Metrics", "Reviews"];
+const LATER = ["Metrics", "Reviews"];
 
 function IstClock() {
   const [now, setNow] = useState(() => new Date());
@@ -41,6 +43,7 @@ export function Layout() {
   const qc = useQueryClient();
   const setAuthed = useAuth((s) => s.setAuthed);
   const health = useHealth();
+  const live = useCardEvents();
   const current = TABS.find((t) => pathname.startsWith(t.path))?.path ?? false;
 
   const logout = async () => {
@@ -80,6 +83,11 @@ export function Layout() {
               </>
             )}
             {health.isError && <StatusChip status="down" label="API unreachable" />}
+            <Tooltip title={live ? "Cards update live" : "Live updates reconnecting; cards still refresh every minute"}>
+              <span>
+                <StatusChip status={live ? "ok" : "unknown"} label={live ? "live" : "offline"} />
+              </span>
+            </Tooltip>
             <IstClock />
             <Button size="small" onClick={logout}>
               Sign out

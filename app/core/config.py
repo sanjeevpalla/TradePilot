@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     # off and take their fallbacks.
     anthropic_api_key: SecretStr = SecretStr("")
 
+    # Telegram notifier (HLD §5.6). Empty: no messages; the dashboard still shows everything.
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_chat_id: str = ""
+
     # Dashboard / API (HLD §9.1, §12): single user, signed session cookie.
     dashboard_password: SecretStr = SecretStr("")
     api_secret: SecretStr = SecretStr("")  # signs the session cookie
@@ -471,6 +475,20 @@ class PlanConfig(_Strict):
     _hhmm = field_validator("force_exit", mode="before")(_parse_hhmm)
 
 
+class DeliveryConfig(_Strict):
+    """Card delivery and lifecycle (HLD §5.6, §7.3)."""
+
+    tp1_fraction: float = 0.5  # share booked at TP1; the stop then moves to entry
+    explain_timeout_s: float = 8.0  # LLM "Why" budget; the template stays when it runs out
+    journal_sync_s: int = 60  # Kite orders / trades read every this many seconds in session
+    match_window_min: int = 90  # a fill matches a card from approval to this many minutes after
+    telegram: bool = True  # send to Telegram when the bot token and chat id are set
+    no_trade_day_at: time = time(9, 20)  # a risk-off bias at this time sends the No-Trade Day note
+    kite_login_check_at: time = time(9, 0)
+
+    _hhmm = field_validator("no_trade_day_at", "kite_login_check_at", mode="before")(_parse_hhmm)
+
+
 class StrategyConfig(_Strict):
     """Ranking, selection, conviction and sizing (Spec v2 §9; HLD §5.4)."""
 
@@ -548,6 +566,7 @@ class AppConfig(_Strict):
     regime: RegimeConfig = Field(default_factory=RegimeConfig)
     strategy: StrategyConfig = Field(default_factory=StrategyConfig)
     vetoes: VetoConfig = Field(default_factory=VetoConfig)
+    delivery: DeliveryConfig = Field(default_factory=DeliveryConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

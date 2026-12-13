@@ -116,9 +116,30 @@ day by default), sized from `strategy.capital` × risk % ÷ R and capped by MIS 
 conviction follows Spec v2 §9.2 and is capped at Medium unless the evidence is grade A. Every candidate is
 stored with its reason, reaction, regime, technicals, plan and all veto results. **Set
 `strategy.capital` in `config/tradepilot.yaml` to your trading capital.** The "Why" line is a template
-sentence for now (the LLM explainer, card tracking, Telegram and the live push come in milestone 7). API:
+sentence; milestone 7 replaces it with the LLM sentence when that is on time and grounded. API:
 `GET /cards`, `GET /cards/{id}`, `POST /cards/{id}/seen`, `GET /candidates`, `GET /pipeline/runs`.
 Dashboard: the Cards tab (now the home page) with today's cards and every candidate with why it stopped.
+
+**Milestone 7 — Delivery: card lifecycle, Telegram, live dashboard, journal (HLD §5.6, §7.3).** After each
+pipeline run, outside its lock, every new card gets an LLM "Why" (`explain_card`, 8 s budget; any number
+not in the card's facts rejects it and the template stays), goes to Telegram and is pushed to the
+dashboard over `/ws/cards`. Every minute the worker replays each open card over closed 1-minute candles:
+New → Triggered (entry zone touched within 45 min) → TP1 (half booked, SL to entry) → TP2, or SL,
+Break-even, Expired, 15:15 exit; the stop is assumed first when SL and a target fall in the same minute,
+and R is from the worst fill in the zone. Each change is stored once (`card_event`), sent to Telegram and
+pushed live. After 15:15 every candidate that had a plan but was not issued is priced the same way, so the
+metrics can show what each veto cost or saved. Telegram also gets system alerts on a transition (source
+stale, Kite feed down in session, Kite not logged in at 09:00, a worker down, then "recovered") and the
+No-Trade Day note when the bias is risk-off at 09:20. Journal: every minute in session the worker reads the
+day's Kite fills (`GET /trades`, read-only; TradePilot never places orders), matches them to cards (same
+stock, entry side from the card's approval to 90 min after, exits after a matched entry) and fills in entry,
+exit, P&L and R; unmatched fills can be linked by hand or marked manual. **Telegram:** create a bot with
+@BotFather, send it a message, read your chat id from `https://api.telegram.org/bot<token>/getUpdates`, and
+set `TP_TELEGRAM_BOT_TOKEN` and `TP_TELEGRAM_CHAT_ID` in `.env`. API: `GET /journal`,
+`GET|PUT /cards/{id}/journal`, `GET /journal/trades`, `POST /journal/trades/{broker}/{trade_id}/link`,
+`/ws/cards`; `/health` reports delivery. Dashboard: live chip in the header, each card's chart with entry,
+SL and targets, its lifecycle, Taken / Skipped and notes; the Journal tab; the "If taken" column on
+candidates; a Delivery tile on the System page.
 
 ## Run
 

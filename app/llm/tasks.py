@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.llm.client import LlmClient, LlmResult
+from app.llm.grounding import grounded
 
 EVENT_TYPES = [
     "results", "mna", "regulatory", "order_win", "litigation", "block_deal", "promoter",
@@ -186,3 +187,33 @@ async def flag_geo_risk(
     if geo.severity != "none" and not geo.cluster_ids:
         geo.severity = "none"  # a flag must point at a headline it was given
     return res, geo
+
+
+# -- explain_card (HLD §5.6) ---------------------------------------------------------------------------------
+
+
+class CardWhy(BaseModel):
+    why: str
+
+
+WHY_SCHEMA = {
+    "type": "object",
+    "properties": {"why": {"type": "string"}},
+    "required": ["why"],
+    "additionalProperties": False,
+}
+
+
+async def explain_card(llm: LlmClient, facts: dict) -> tuple[LlmResult, str | None, str | None]:
+    """(result, sentence, rejected draft). The sentence is None when the model failed or used a number that
+    is not in the inputs: the caller keeps the template sentence and stores the draft for review."""
+    lines = [f"{k}: {v}" for k, v in facts.items() if v not in (None, "", [])]
+    res = await llm.run(
+        "explain_card", facts, "<card>\n" + "\n".join(lines) + "\n</card>", WHY_SCHEMA, CardWhy
+    )
+    if not res.ok or res.output is None:
+        return res, None, None
+    why = " ".join(str(res.output["why"]).split())
+    if not why or not grounded(why, lines):
+        return res, None, why or None
+    return res, why, None

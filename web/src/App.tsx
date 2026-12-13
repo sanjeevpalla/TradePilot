@@ -11,6 +11,7 @@ import { EventsPage } from "./pages/EventsPage";
 import { SentimentPage } from "./pages/SentimentPage";
 import { MarketPage } from "./pages/MarketPage";
 import { CardsPage } from "./pages/CardsPage";
+import { JournalPage } from "./pages/JournalPage";
 
 export function App() {
   const { authed, setAuthed } = useAuth();
@@ -31,6 +32,7 @@ export function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route path="/cards" element={<CardsPage />} />
+        <Route path="/journal" element={<JournalPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="/news" element={<NewsPage />} />
         <Route path="/events" element={<EventsPage />} />

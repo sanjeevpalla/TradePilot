@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class LoginRequest(BaseModel):
@@ -97,6 +97,16 @@ class StrategyStatus(BaseModel):
     cards_today: int
 
 
+class DeliveryStatus(BaseModel):
+    status: Literal["ok", "down", "unknown"]  # from the worker heartbeat
+    heartbeat_at: datetime | None
+    telegram: Literal["on", "off"]
+    open_cards: int
+    fills_today: int
+    unmatched_fills: int
+    alerts_open: list[str]  # problems announced on Telegram and not recovered yet
+
+
 class Health(BaseModel):
     status: Literal["ok", "degraded"]
     now: datetime
@@ -111,6 +121,7 @@ class Health(BaseModel):
     researcher: ResearcherStatus
     global_analyst: GlobalAnalystStatus
     strategy: StrategyStatus
+    delivery: DeliveryStatus
 
 
 class NewsOut(BaseModel):
@@ -417,6 +428,10 @@ class TradeCardOut(BaseModel):
     sent_at: datetime | None
     seen_at: datetime | None
     status_at: datetime | None
+    triggered_at: datetime | None = None
+    closed_at: datetime | None = None
+    exit_price: float | None = None
+    theoretical_r: float | None = None
 
 
 class CandidateOut(BaseModel):
@@ -442,6 +457,8 @@ class CandidateOut(BaseModel):
     conviction: str | None
     price: float | None
     selected: bool
+    theoretical_outcome: str | None = None
+    theoretical_r: float | None = None
 
 
 class PipelineRunOut(BaseModel):
@@ -462,3 +479,65 @@ class PipelineRunOut(BaseModel):
 class CardsToday(BaseModel):
     trading_day: date
     cards: list[TradeCardOut]
+
+
+# -- Milestone 7: delivery and journal -------------------------------------------------------------------
+
+
+class CardEventOut(BaseModel):
+    ts: datetime
+    status: str
+    price: float | None
+
+
+class BrokerTradeOut(BaseModel):
+    """A fill read from Kite (read-only); ``match``: none / auto / manual / ignored."""
+
+    broker: str
+    trade_id: str
+    order_id: str
+    trading_day: date
+    symbol: str
+    side: str
+    qty: int
+    price: float
+    product: str | None
+    fill_ts: datetime
+    card_id: int | None
+    match: str
+
+
+class JournalOut(BaseModel):
+    taken: bool | None
+    entry_fill_ts: datetime | None
+    entry_fill: float | None
+    entry_qty: int | None
+    exit_fill_ts: datetime | None
+    exit_fill: float | None
+    exit_qty: int | None
+    exit_reason: str | None
+    pnl: float | None
+    r_multiple: float | None
+    notes: str | None
+    source: str
+    updated_at: datetime
+
+
+class JournalEntry(BaseModel):
+    """A card with its lifecycle, what the trader did, and the matched fills."""
+
+    card: TradeCardOut
+    events: list[CardEventOut]
+    journal: JournalOut | None
+    fills: list[BrokerTradeOut]
+
+
+class JournalUpdate(BaseModel):
+    taken: bool | None = None
+    notes: str | None = Field(None, max_length=4000)
+
+
+class TradeLink(BaseModel):
+    """Link a fill to a card, or ``card_id`` null to mark it a manual trade outside TradePilot."""
+
+    card_id: int | None

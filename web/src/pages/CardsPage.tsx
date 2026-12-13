@@ -9,6 +9,7 @@ import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
 import { BiasPanel } from "../components/BiasPanel";
+import { CardDetail, CardStatusChip, fmtR } from "../components/CardDetail";
 import { GradeChip } from "./EventsPage";
 
 const CONVICTION_COLOR: Record<string, "success" | "warning" | "default"> = { High: "success", Medium: "warning", Low: "default" };
@@ -26,6 +27,7 @@ function Level({ label, value, sub, color }: { label: string; value: string; sub
 
 function Card({ c }: { c: Schemas["TradeCardOut"] }) {
   const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
   const seen = useMutation({
     mutationFn: async () =>
       unwrap(await api.POST("/api/v1/cards/{card_id}/seen", { params: { path: { card_id: c.id } } })),
@@ -48,7 +50,8 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
           </Tooltip>
         )}
         <Box sx={{ flex: 1 }} />
-        <Chip size="small" variant="outlined" label={c.status} />
+        <CardStatusChip status={c.status} />
+        {c.theoretical_r != null && <Typography variant="body2" sx={{ fontWeight: 600 }}>{fmtR(c.theoretical_r)}</Typography>}
         {c.seen_at ? (
           <Typography variant="caption" sx={{ opacity: 0.7 }}>seen {fmtIst(c.seen_at)}</Typography>
         ) : (
@@ -57,7 +60,14 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
           </Button>
         )}
       </Stack>
-      <Typography sx={{ mt: 1 }}>{c.why}</Typography>
+      <Typography sx={{ mt: 1 }}>
+        {c.why}
+        {c.why_source === "template" && (
+          <Tooltip title="Written from the card's numbers (the LLM sentence was off, slow or not grounded)">
+            <Typography component="span" variant="caption" sx={{ ml: 1, opacity: 0.6 }}>template</Typography>
+          </Tooltip>
+        )}
+      </Typography>
       <Stack direction="row" spacing={4} useFlexGap sx={{ mt: 2, flexWrap: "wrap" }}>
         <Level label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`} sub={`valid until ${fmtIst(c.valid_until)}`} />
         <Level label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} color="error.main" />
@@ -70,6 +80,13 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         {c.regime ?? "n/a"} · reaction {c.reaction_state ?? "n/a"} · issued {fmtIst(c.approved_at)} · flat by{" "}
         {fmtIst(c.force_exit_at)}
       </Typography>
+      <Button size="small" sx={{ mt: 1 }} onClick={() => setOpen(!open)}
+        endIcon={open ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}>
+        Chart & journal
+      </Button>
+      <Collapse in={open} unmountOnExit>
+        <CardDetail c={c} />
+      </Collapse>
     </Paper>
   );
 }
@@ -97,9 +114,12 @@ function CandidateRow({ c }: { c: Schemas["CandidateOut"] }) {
         <TableCell><GradeChip grade={c.evidence_grade} /></TableCell>
         <TableCell><Chip size="small" color={STATUS_COLOR[c.status]} label={c.status.replace("_", " ")} /></TableCell>
         <TableCell>{c.reason}</TableCell>
+        <TableCell sx={{ whiteSpace: "nowrap" }}>
+          {c.theoretical_outcome ? `${c.theoretical_outcome.replace("_", " ")} ${fmtR(c.theoretical_r)}` : "–"}
+        </TableCell>
       </TableRow>
       <TableRow>
-        <TableCell colSpan={10} sx={{ py: 0 }}>
+        <TableCell colSpan={11} sx={{ py: 0 }}>
           <Collapse in={open} unmountOnExit>
             <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", my: 1 }}>
               {c.veto_results.length === 0 && (
@@ -128,7 +148,7 @@ export function CardsPage() {
   const cards = useQuery({
     queryKey: ["cards"],
     queryFn: async () => unwrap(await api.GET("/api/v1/cards")),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000, // live updates come over the WebSocket
   });
   const cands = useQuery({
     queryKey: ["candidates"],
@@ -175,13 +195,18 @@ export function CardsPage() {
                 <TableCell>Grade</TableCell>
                 <TableCell>Result</TableCell>
                 <TableCell>Why it stopped</TableCell>
+                <TableCell>
+                  <Tooltip title="What the battle plan would have done, priced after the 15:15 exit (veto counterfactual)">
+                    <span>If taken</span>
+                  </Tooltip>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {shown.map((c) => <CandidateRow key={c.id} c={c} />)}
               {!cands.isLoading && shown.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10}>
+                  <TableCell colSpan={11}>
                     <Typography sx={{ opacity: 0.7, py: 2 }}>
                       No pipeline run yet today. Runs start at every 5-minute candle close in session (Kite login needed).
                     </Typography>
