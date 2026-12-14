@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import IST, Clock
 from app.core.config import AppConfig
+from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
 from app.ingest.calendar import TradingCalendar
 from app.ingest.candles import (
@@ -239,6 +240,7 @@ async def refresh_reference(
     async with sessions.begin() as s:
         await market_repo.upsert_instruments(s, ref.instruments)
         await market_repo.replace_universe(s, today, ref.universe)
+        await datasets_repo.apply_universe_flags(s, today)  # ban, MWPL, surveillance, ADV for the new rows
     log.info(
         "reference refreshed", extra={"universe": len(ref.universe), "instruments": len(ref.instruments)}
     )

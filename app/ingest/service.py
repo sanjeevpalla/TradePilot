@@ -137,6 +137,8 @@ async def universe(session: AsyncSession, redis: Redis, day: date) -> list[dict[
     missing = [s for s in symbols if s not in prev]
     if missing:  # no daily candle yet (stocks before their first backfill): NSE's bhavcopy close
         prev |= await market_repo.prev_bhavcopy_close(session, missing, day)
+    for sym, f in (await market_repo.ex_today_factors(session, list(prev), day)).items():
+        prev[sym] /= f  # a split or bonus goes ex today: yesterday's close on today's share count
     ltps = await redis.mget([f"ltp:{s}" for s in symbols]) if symbols else []
     ltp = {s: float(v) for s, v in zip(symbols, ltps, strict=True) if v is not None}
 

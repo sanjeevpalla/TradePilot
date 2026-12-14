@@ -2,18 +2,145 @@
 
 from __future__ import annotations
 
+import math
+import time as _time
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
-from app.db.models import BrokerSession, Candle, Instrument, Universe
+from app.db.models import BrokerSession, Candle, CorporateAction, Instrument, Universe
 from app.ingest.candles import INTERVAL_SECONDS, Bar
 
 _CHUNK = 2000  # 10 columns per candle row: 20k bind parameters
+IST = ZoneInfo("Asia/Kolkata")
+ADJUSTING = ("split", "bonus")  # price-changing actions with a factor (dividends are not adjusted)
+
+
+# -- split / bonus back-adjustment (HLD §5.1.4) ------------------------------------------------------------
+# Stored candles stay as recorded. Readers get bars before an ex-date divided by the action's factor (volume
+# multiplied), so indicators never see a split as a crash. A source that already delivered adjusted history
+# (a backfill fetched after the ex-date) is detected from the data: the action is applied only where the
+# stored series still jumps across the ex-date.
+
+
+def _ex_start(ex: date) -> datetime:
+    return datetime.combine(ex, time(0), IST)
+
+
+async def _still_raw(session: AsyncSession, symbol: str, interval: str, ex: date, factor: float) -> bool:
+    """Does the stored series still jump across the ex-date (last close before vs first open after)?"""
+    start = _ex_start(ex)
+    before = await session.scalar(
+        select(Candle.c).where(Candle.symbol == symbol, Candle.interval == interval, Candle.ts < start)
+        .order_by(Candle.ts.desc()).limit(1)
+    )  # fmt: skip
+    after = await session.scalar(
+        select(Candle.o).where(Candle.symbol == symbol, Candle.interval == interval, Candle.ts >= start)
+        .order_by(Candle.ts).limit(1)
+    )  # fmt: skip
+    if before is None:
+        return False  # nothing before the ex-date to adjust
+    if after is None or after <= 0:
+        return True  # recorded before the ex-date: raw
+    return before / after > math.sqrt(factor)  # closer to the factor than to no jump
+
+
+async def adjustments(
+    session: AsyncSession, symbol: str, interval: str, t: datetime
+) -> list[tuple[date, float]]:
+    """(ex-date, factor) of splits and bonuses gone ex by ``t`` that the stored ``interval`` series needs.
+
+    Point in time by the ex-date: once a stock trades ex, the whole market prices it adjusted."""
+    day = ensure_utc(t).astimezone(IST).date()
+    rows = (
+        await session.execute(
+            select(CorporateAction.ex_date, CorporateAction.adjustment_factor).where(
+                CorporateAction.symbol == symbol,
+                CorporateAction.action_type.in_(ADJUSTING),
+                CorporateAction.adjustment_factor > 0,
+                CorporateAction.adjustment_factor != 1,
+                CorporateAction.ex_date <= day,
+            )
+        )
+    ).all()
+    return [(ex, f) for ex, f in rows if await _still_raw(session, symbol, interval, ex, f)]
+
+
+def adjust(rows: Sequence[Candle], adj: Sequence[tuple[date, float]]) -> list[Candle]:
+    """Copies of ``rows``, bars before each ex-date divided by its factor (pure; the rows are untouched)."""
+    if not adj:
+        return list(rows)
+    out = []
+    for r in rows:
+        f = math.prod(k for ex, k in adj if r.ts < _ex_start(ex))
+        if f == 1:
+            out.append(r)
+            continue
+        out.append(
+            Candle(
+                symbol=r.symbol,
+                interval=r.interval,
+                ts=r.ts,
+                o=r.o / f,
+                h=r.h / f,
+                l=r.l / f,
+                c=r.c / f,
+                volume=int(round(r.volume * f)),
+                oi=r.oi,
+                source=r.source,
+            )  # fmt: skip
+        )
+    return out
+
+
+_ADJ_CACHE: dict[str, tuple[float, frozenset[str]]] = {}
+_ADJ_TTL_S = 60.0
+
+
+async def _symbols_with_actions(session: AsyncSession) -> frozenset[str]:
+    """Symbols with any split or bonus on record, cached a minute (most reads skip the per-symbol query)."""
+    hit = _ADJ_CACHE.get("symbols")
+    if hit is not None and _time.monotonic() - hit[0] < _ADJ_TTL_S:
+        return hit[1]
+    rows = await session.scalars(
+        select(CorporateAction.symbol)
+        .where(CorporateAction.action_type.in_(ADJUSTING), CorporateAction.adjustment_factor > 0)
+        .distinct()
+    )
+    syms = frozenset(rows.all())
+    _ADJ_CACHE["symbols"] = (_time.monotonic(), syms)
+    return syms
+
+
+async def adjusted(session: AsyncSession, rows: list[Candle], t: datetime) -> list[Candle]:
+    if not rows or rows[0].ts >= _ex_start(ensure_utc(t).astimezone(IST).date()):
+        return rows  # all from today: no ex-date can fall inside
+    if rows[0].symbol not in await _symbols_with_actions(session):
+        return rows
+    return adjust(rows, await adjustments(session, rows[0].symbol, rows[0].interval, t))
+
+
+async def ex_today_factors(session: AsyncSession, symbols: Sequence[str], day: date) -> dict[str, float]:
+    """Combined split / bonus factor of stocks going ex on ``day`` (for the change against yesterday)."""
+    if not symbols:
+        return {}
+    rows = await session.execute(
+        select(CorporateAction.symbol, CorporateAction.adjustment_factor).where(
+            CorporateAction.symbol.in_(list(symbols)),
+            CorporateAction.action_type.in_(ADJUSTING),
+            CorporateAction.adjustment_factor > 0,
+            CorporateAction.ex_date == day,
+        )
+    )
+    out: dict[str, float] = {}
+    for sym, f in rows.all():
+        out[sym] = out.get(sym, 1.0) * f
+    return out
 
 
 async def upsert_instruments(session: AsyncSession, rows: list[dict]) -> None:
@@ -101,7 +228,7 @@ async def candles_as_of(
         .order_by(Candle.ts.desc())
         .limit(limit)
     )
-    return list(reversed((await session.scalars(stmt)).all()))
+    return await adjusted(session, list(reversed((await session.scalars(stmt)).all())), t)
 
 
 async def daily_candle_count(session: AsyncSession, ts: datetime, symbols: Sequence[str]) -> int:
@@ -236,7 +363,7 @@ async def candles_range(
     if end:
         stmt = stmt.where(Candle.ts <= end)
     rows = (await session.scalars(stmt.order_by(Candle.ts.desc()).limit(limit))).all()
-    return list(reversed(rows))
+    return await adjusted(session, list(reversed(rows)), end or datetime.now(IST))
 
 
 async def broker_session_status(session: AsyncSession, broker: str) -> BrokerSession | None:

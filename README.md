@@ -219,6 +219,14 @@ pipeline runs in a row, clock drift over 1 s (SNTP to `pool.ntp.org`), a source 
 without a usable timestamp, LLM fact-check failures or FinBERT-LLM disagreement at twice their 30-day
 average, the database unreachable, and each excluded gap. Settings: `guard:` in `config/tradepilot.yaml`.
 
+**Milestone 13 — Reference data correctness.** Splits and bonuses are back-adjusted when candles are read
+(stored candles stay as recorded): bars before the ex-date are divided by the factor and volumes multiplied,
+from the ex-date on, so indicators, RVOL and the chart never see a split as a crash. History a source already
+delivered adjusted is detected from the data (no jump across the ex-date) and left alone. The Market tab's
+change % uses yesterday's close on today's share count. Each universe row now carries `adv_cr`, the average
+daily traded value over the last 30 sessions (NSE bhavcopy turnover, else daily candles; at least 5
+sessions), so veto 6 (liquidity, Rs 100 crore minimum) is active.
+
 ## Run
 
 ```bash

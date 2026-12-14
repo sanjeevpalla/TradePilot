@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,11 +94,55 @@ async def universe_symbols(session: AsyncSession, day: date) -> list[str]:
     return list((await session.scalars(select(Universe.symbol).where(Universe.date == latest))).all())
 
 
+ADV_DAYS = 30  # average daily traded value over the last N sessions before the day (veto 6)
+ADV_MIN_DAYS = 5  # fewer sessions on record: no ADV (veto 6 notes it and passes)
+
+
+async def adv_cr(
+    session: AsyncSession,
+    symbols: Sequence[str],
+    day: date,
+    days: int = ADV_DAYS,
+    min_days: int = ADV_MIN_DAYS,
+) -> dict[str, float]:
+    """Average daily traded value in Rs crore over the last ``days`` sessions before ``day``.
+
+    NSE's bhavcopy turnover (EQ series) first; stocks with too few bhavcopy days fall back to daily candles
+    (close x volume). Only sessions before ``day``, so the value is known at the open."""
+    if not symbols:
+        return {}
+    bhav = await session.execute(
+        text(
+            "SELECT symbol, avg(turnover_lacs) / 100, count(*) FROM ("
+            "  SELECT symbol, turnover_lacs, row_number() OVER (PARTITION BY symbol ORDER BY date DESC) rn"
+            "  FROM eq_bhavcopy WHERE symbol = ANY(:s) AND series = 'EQ' AND date < :d"
+            "  AND turnover_lacs IS NOT NULL) x WHERE rn <= :n GROUP BY symbol"
+        ),
+        {"s": list(symbols), "d": day, "n": days},
+    )
+    out = {sym: float(v) for sym, v, n in bhav.all() if n >= min_days and v is not None}
+    missing = [s for s in symbols if s not in out]
+    if missing:
+        candles = await session.execute(
+            text(
+                "SELECT symbol, avg(c * volume) / 1e7, count(*) FROM ("
+                "  SELECT symbol, c, volume, row_number() OVER (PARTITION BY symbol ORDER BY ts DESC) rn"
+                "  FROM candle WHERE interval = '1d' AND symbol = ANY(:s)"
+                "  AND ts < (CAST(:d AS date)::timestamp AT TIME ZONE 'Asia/Kolkata')) x"
+                " WHERE rn <= :n GROUP BY symbol"
+            ),
+            {"s": missing, "d": day, "n": days},
+        )
+        out |= {sym: float(v) for sym, v, n in candles.all() if n >= min_days and v is not None}
+    return out
+
+
 async def apply_universe_flags(session: AsyncSession, day: date) -> int:
     """Copy the risk lists into the universe row of ``day`` (HLD §8.2 universe columns).
 
     The source tables stay the point-in-time record; these columns are the day's convenient view:
-    ban list for that trade date, MWPL % at the previous close, ASM/GSM stage as last published.
+    ban list for that trade date, MWPL % at the previous close, ASM/GSM stage as last published, and the
+    30-session average traded value (``adv_cr``, veto 6).
     """
     symbols = (await session.scalars(select(Universe.symbol).where(Universe.date == day))).all()
     if not symbols:
@@ -122,11 +166,13 @@ async def apply_universe_flags(session: AsyncSession, day: date) -> int:
         for sym, lst, stage in rows:
             target = gsm if lst == "GSM" else asm
             target.setdefault(sym, stage or lst)
+    adv = await adv_cr(session, symbols, day)
     for sym in symbols:
         await session.execute(
             update(Universe)
             .where(Universe.date == day, Universe.symbol == sym)
             .values(
+                adv_cr=round(adv[sym], 2) if sym in adv else None,
                 in_ban=sym in banned,
                 mwpl_pct=mwpl.get(sym),
                 asm_stage=asm.get(sym),
