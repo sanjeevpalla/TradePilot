@@ -1,0 +1,91 @@
+# CI (HLD §13): lint, import contracts, migrations and tests on an empty database, web type check and build,
+# and the Docker images. Nothing is pushed or deployed: the stack runs on the workstation (phase 1).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: timescale/timescaledb-ha:pg16   # the same image as docker-compose: TimescaleDB + pgvector
+        env:
+          POSTGRES_USER: tradepilot
+          POSTGRES_PASSWORD: tradepilot
+          POSTGRES_DB: tradepilot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tradepilot -d tradepilot"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TP_DATABASE_URL: postgresql+asyncpg://tradepilot:tradepilot@localhost:5432/tradepilot
+      TP_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Format
+        run: uv run ruff format --check
+      - name: Lint
+        run: uv run ruff check --output-format github
+      - name: Import contracts
+        run: uv run lint-imports
+      - name: Migrations
+        run: uv run alembic upgrade head
+      - name: Tests
+        run: uv run pytest -q
+      - name: OpenAPI schema committed
+        run: |
+          uv run python -c "import json; from app.api.main import app; print(json.dumps(app.openapi()))" > web/openapi.json
+          git diff --exit-code -- web/openapi.json || (echo "::error::web/openapi.json is stale: run 'npm run gen:api' in web/" && exit 1)
+      - name: Grafana dashboard committed
+        run: |
+          uv run python scripts/build_grafana_dashboard.py
+          git diff --exit-code -- ops/grafana/dashboards || (echo "::error::run scripts/build_grafana_dashboard.py" && exit 1)
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Type check and build
+        run: npm run build
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: App image (ingestor, nlp, worker, api, migrate)
+        run: docker build -t tradepilot-app:ci .
+      - name: Web image
+        run: docker build -t tradepilot-web:ci web

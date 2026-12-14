@@ -237,6 +237,11 @@ stay the worker's Telegram ones. Grafana at <http://127.0.0.1:3000> opens on the
 `TP_GRAFANA_DB_PASSWORD`), instead of a separate Langfuse stack. Prompt inputs are hardened: news text can no
 longer open or close the `<report>`, `<headlines>`, `<card>` or `<review>` blocks the prompts use.
 
+**Milestone 15 — CI.** GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and every pull
+request: ruff format and lint, the import contracts, all migrations and the full test suite on an empty
+TimescaleDB and Redis, a check that `web/openapi.json` and the Grafana dashboard are regenerated, the web type
+check and build, and both Docker images. Nothing is pushed or deployed.
+
 ## Run
 
 ```bash
