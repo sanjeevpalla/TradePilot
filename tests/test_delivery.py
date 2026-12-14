@@ -191,6 +191,9 @@ def test_card_text_lists_the_ladder():
     text = card_text(card())
     assert "TP1 104 (2.0R) · TP2 105 (2.5R) · TP3 106 (3.0R)" in text
     assert "Ladder ends at PDH at 3.2R · book ~83 at each TP · SL trails up" in text
+    assert "Value" not in text  # no pool
+    pooled = card_text(card(capital_free=300_000.0))
+    assert "Value ₹25,000 of ₹300,000 free" in pooled and "cut the qty to fit" in pooled
 
 
 class FakeLlm:

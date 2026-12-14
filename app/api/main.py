@@ -31,6 +31,7 @@ from app.api.routers import (
     system,
     ws,
 )
+from app.api.routers import settings as settings_router
 from app.core.clock import SystemClock
 from app.core.config import Settings, load_config
 from app.core.logging import setup_logging
@@ -75,6 +76,7 @@ routers = (
     metrics,
     learning,
     evaluation,
+    settings_router,
 )
 for r in (m.router for m in routers):
     v1.include_router(r)

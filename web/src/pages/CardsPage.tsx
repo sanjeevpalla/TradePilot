@@ -76,6 +76,10 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
             sub={`${rr(x)}, then SL to ${i === 0 ? "entry" : `TP${i}`}`} color="success.main" />
         ))}
         <Level label="Quantity" value={`${c.qty.toLocaleString("en-IN")}`} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
+        {c.capital_free != null && (
+          <Level label="Value" value={`₹${inr(c.qty * (c.direction > 0 ? c.entry_high : c.entry_low))}`}
+            sub={`of ₹${inr(c.capital_free)} free when sent`} />
+        )}
       </Stack>
       <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.75 }}>
         Book an equal part (~{Math.floor(c.qty / c.targets.length).toLocaleString("en-IN")} shares) at each target ·

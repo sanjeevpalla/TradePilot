@@ -409,6 +409,7 @@ class TradeCardOut(BaseModel):
     qty: int
     risk_amount: float
     risk_pct: float
+    capital_free: float | None = None
     conviction: Literal["High", "Medium", "Low"]
     evidence_grade: str | None
     s: float
@@ -912,3 +913,50 @@ class LatencyReport(BaseModel):
     source_lag: list[LatencySource]  # published -> fetched per source (all items)
     segments: list[LatencySegment]  # the chain to the entry fill, taken cards
     trader_delay: TraderDelayOut
+
+
+# -- Settings (trader settings over the config file) ---------------------------------------------------------
+
+SettingValue = bool | int | float | str | list[int] | None
+
+
+class SettingOut(BaseModel):
+    key: str
+    group: str
+    kind: Literal["number", "integer", "bool", "choice", "time", "multi"]
+    meaning: str
+    unit: str
+    min: float | str | None
+    max: float | str | None
+    choices: list[str | int]
+    file_value: SettingValue  # in the config file
+    value: SettingValue  # what runs now
+    overridden: bool  # set on the dashboard
+    updated_at: datetime | None
+
+
+class SettingChangeOut(BaseModel):
+    id: int
+    ts: datetime
+    key: str
+    old: SettingValue
+    new: SettingValue
+    note: str
+
+
+class SettingsOut(BaseModel):
+    base_version: str
+    effective_version: str
+    settings: list[SettingOut]
+    history: list[SettingChangeOut]
+
+
+class SettingsIn(BaseModel):
+    changes: dict[str, SettingValue] = Field(
+        description="Setting key -> new value; null: back to the config file"
+    )
+    note: str = Field("", max_length=500)
+
+
+class SettingsResetIn(BaseModel):
+    note: str = Field("", max_length=500)

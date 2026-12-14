@@ -244,6 +244,12 @@ async def _delivery(sm, cfg, t):
         fill_ts = (await s.get(Journal, c.id)).entry_fill_ts
         assert await strategy_repo.taken_count(s, DAY, fill_ts) == 1
         assert await strategy_repo.taken_count(s, DAY, fill_ts - timedelta(seconds=1)) == 0
+        # capital pool: the filled position holds its value until the exit fill
+        j = await s.get(Journal, c.id)
+        held = await strategy_repo.deployed_value(s, DAY, fill_ts)
+        assert held == pytest.approx(c.qty * c.entry_high)
+        assert await strategy_repo.deployed_value(s, DAY, j.exit_fill_ts) == 0
+        assert await strategy_repo.deployed_value(s, DAY, fill_ts - timedelta(seconds=1)) == 0
     # counterfactuals after the forced exit
     n = await price_candidates(sm, cfg, DAY, datetime.combine(DAY, time(15, 30), IST))
     assert n >= 1

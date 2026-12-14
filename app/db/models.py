@@ -6,6 +6,7 @@ Only repositories (app/db/repos) issue queries against these tables.
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
@@ -569,6 +570,7 @@ class TradeCard(Base):
     qty: Mapped[int] = mapped_column(Integer)
     risk_amount: Mapped[float] = mapped_column(Float)
     risk_pct: Mapped[float] = mapped_column(Float)
+    capital_free: Mapped[float | None] = mapped_column(Float)  # pool left when sized (None: no pool)
     conviction: Mapped[str] = mapped_column(String(6))
     evidence_grade: Mapped[str | None] = mapped_column(String(1))
     s: Mapped[float] = mapped_column(Float)
@@ -595,6 +597,29 @@ class TradeCard(Base):
     theoretical_r: Mapped[float | None] = mapped_column(Float)
     why_draft: Mapped[str | None] = mapped_column(Text)
     replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
+
+
+class Setting(Base):
+    """A trader setting from the dashboard (``learning.overrides.SETTINGS``), over the config file."""
+
+    __tablename__ = "setting"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SettingChange(Base):
+    """Each change of a setting (``new`` None: back to the config file)."""
+
+    __tablename__ = "setting_change"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    key: Mapped[str] = mapped_column(String(64))
+    old: Mapped[Any | None] = mapped_column(JSONB)
+    new: Mapped[Any | None] = mapped_column(JSONB)
+    note: Mapped[str] = mapped_column(Text)
 
 
 # -- Milestone 7: delivery (HLD §5.6, §7.3) -----------------------------------------------------------------

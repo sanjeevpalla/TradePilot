@@ -124,8 +124,9 @@ def test_overrides_are_whitelisted_bounded_and_versioned():
     assert cfg.strategy.s_weight == 0.6  # the base is untouched
     with pytest.raises(ValueError, match="not learnable"):
         ov.validate({"strategy.risk_pct": 2})
-    with pytest.raises(ValueError, match="not learnable"):
-        ov.validate({"strategy.plan.tp1_r": 1.0})  # the trader's RRR decision
+    # the trader's RRR decision is a setting (Settings page), never learned: proposals refuse it
+    assert ov.validate({"strategy.plan.tp1_r": 1.0}) == {"strategy.plan.tp1_r": 1.0}
+    assert "strategy.plan.tp1_r" not in ov.LEARNABLE
     with pytest.raises(ValueError, match="between"):
         ov.validate({"strategy.s_min": 0.9})
     with pytest.raises(ValueError, match="below"):

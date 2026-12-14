@@ -136,6 +136,14 @@ def test_position_size(cfg):
         == "margin"
     )
     assert tick_round(995.62, 0.05, "down") == 995.6 and tick_round(995.61, 0.05, "up") == 995.65
+    # capital pool: what open trades leave of it caps the position value; no pool keeps free None
+    assert s.free is None
+    pooled = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=300_000)
+    assert pooled.capped_by == "capital" and pooled.free == 300_000
+    assert pooled.qty == 300_000 // p.entry_high and pooled.qty * p.entry_high <= 300_000
+    big = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=5_000_000)
+    assert big.qty == 852 and big.capped_by == "risk"
+    assert position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=-10.0).qty == 0
 
 
 # -- vetoes ------------------------------------------------------------------------------------------------
@@ -245,6 +253,18 @@ def test_taken_limit_issues_every_card_until_trades_are_taken(cfg):
     assert d.status == "not_selected" and d.reason == "daily limit: 2 of 2 trades taken"
     one = decide([inp("DDD", 0.9)], market(), DayState(taken=1), sc, cfg.vetoes, IST)[0]
     assert one.status == "card"
+
+
+def test_capital_pool_sizes_on_what_open_trades_leave(cfg):
+    sc = cfg.strategy.model_copy(update={"capital_pool": True, "pool_leverage": 1.0, "capital": 500_000})
+    d = decide([inp("AAA", 0.8)], market(), DayState(deployed=200_000), sc, cfg.vetoes, IST)[0]
+    assert d.status == "card" and d.size.free == 300_000
+    assert d.size.qty * d.plan.entry_high <= 300_000
+    full = decide([inp("BBB", 0.8)], market(), DayState(deployed=499_990), sc, cfg.vetoes, IST)[0]
+    assert full.status == "vetoed" and full.reason == "capital: ₹499,990 of ₹500,000 in open trades"
+    off = decide([inp("CCC", 0.8)], market(), DayState(deployed=499_990),
+                 sc.model_copy(update={"capital_pool": False}), cfg.vetoes, IST)[0]  # fmt: skip
+    assert off.status == "card" and off.size.free is None
 
 
 def test_vetoed_leader_lets_the_next_one_through(cfg):

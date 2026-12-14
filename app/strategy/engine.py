@@ -48,6 +48,7 @@ class DayState:
     stops: int = 0
     loss_r: float = 0.0
     taken: int = 0  # trades taken today (card_limit taken)
+    deployed: float = 0.0  # Rs of position value in open trades (capital pool)
 
 
 @dataclass
@@ -197,11 +198,16 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
             f"veto 4 directionless: only High conviction allowed (was {d.conviction})",
         )
         return
+    pool = sc.capital * sc.pool_leverage
+    free = pool - day.deployed if sc.capital_pool else None
     d.size = position_size(
-        d.plan, d.direction, d.conviction, sc, reduced=reduced, avg_5m_value=x.avg_5m_value
+        d.plan, d.direction, d.conviction, sc, reduced=reduced, avg_5m_value=x.avg_5m_value, free=free
     )
     if d.size.qty < 1:
-        d.status, d.reason = "vetoed", f"size: quantity 0 (capped by {d.size.capped_by})"
+        if d.size.capped_by == "capital":
+            d.status, d.reason = "vetoed", f"capital: ₹{day.deployed:,.0f} of ₹{pool:,.0f} in open trades"
+        else:
+            d.status, d.reason = "vetoed", f"size: quantity 0 (capped by {d.size.capped_by})"
         return
     if market.paused:
         d.status, d.reason = "vetoed", f"kill switch: cards paused ({market.paused})"

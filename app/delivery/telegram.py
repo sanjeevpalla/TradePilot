@@ -58,11 +58,23 @@ def card_text(c: TradeCard) -> str:
         ladder,
         f"Ladder ends at {html.escape(c.targets_basis)} · book {part} at each TP · SL trails up",
         f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)",
+        *pool_lines(c),
         f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "
         f"{c.force_exit_at.astimezone(IST):%H:%M} IST",
         f"S {c.s:+.2f} · T {c.t:+.2f} · Score {c.score:+.2f} · bias {c.bias_label or '-'} · "
         f"regime {c.regime or '-'}",
     ])  # fmt: skip
+
+
+def pool_lines(c: TradeCard) -> list[str]:
+    """Position value against the capital pool; a warning that it was sized before any other fill."""
+    if c.capital_free is None:
+        return []
+    worst = c.entry_high if c.direction > 0 else c.entry_low
+    return [
+        f"Value ₹{c.qty * worst:,.0f} of ₹{c.capital_free:,.0f} free · sized on open trades when sent: "
+        "if you fill another card first, cut the qty to fit"
+    ]
 
 
 def status_text(c: TradeCard, status: str, price: float | None) -> str:

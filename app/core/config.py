@@ -566,6 +566,10 @@ class StrategyConfig(_Strict):
     capital: float = 500_000  # Rs, for sizing
     risk_pct: dict[str, float] = Field(default_factory=lambda: {"High": 1.0, "Medium": 0.75, "Low": 0.5})
     mis_leverage: float = 5  # position value <= capital x this (broker MIS margin)
+    # One pool for the day: a card's position value <= capital x pool_leverage less what open trades hold
+    # (filled in the journal, not yet exited; replays: triggered, not closed). Off: each card on its own.
+    capital_pool: bool = False
+    pool_leverage: float = Field(1.0, gt=0)
     liquidity_cap_pct: float = 1.0  # position value <= this % of the average 5-minute traded value
     high_at: float = 0.65  # |Score| for High conviction
     medium_at: float = 0.45

@@ -635,6 +635,8 @@ strategy:
   capital: 500000             # Rs used for sizing: set it to your trading capital
   risk_pct: {High: 1.0, Medium: 0.75, Low: 0.5}   # % of capital at risk per card; halved on a reduced-size day
   mis_leverage: 5             # position value capped at capital x this
+  capital_pool: true          # one pool: a card's position value <= capital x pool_leverage less open trades
+  pool_leverage: 1            # (open = filled in Kite, not yet exited; freed on exit)
   liquidity_cap_pct: 1.0      # ... and at 1% of the stock's average 5-minute traded value
   high_at: 0.65
   medium_at: 0.45

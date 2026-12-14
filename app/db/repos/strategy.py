@@ -96,6 +96,48 @@ async def taken_count(session: AsyncSession, day: date, t: datetime, replay_id: 
     return int(await session.scalar(stmt) or 0)
 
 
+async def deployed_value(
+    session: AsyncSession, day: date, t: datetime, replay_id: int | None = None
+) -> float:
+    """Rs of position value in the day's open trades at ``t`` (capital pool). Live: journal entry fills not
+    yet exited (entry qty less exits by ``t``, at the entry fill); a replay: cards triggered and not closed,
+    at the worst entry."""
+    t = ensure_utc(t)
+    if replay_id is None:
+        rows = await session.execute(
+            select(
+                Journal.entry_qty,
+                Journal.entry_fill,
+                Journal.exit_qty,
+                Journal.exit_fill_ts,
+                TradeCard.qty,
+                TradeCard.entry_high,
+            )  # fmt: skip
+            .join(TradeCard, TradeCard.id == Journal.card_id)
+            .where(
+                TradeCard.trading_day == day,
+                TradeCard.replay_id.is_(None),
+                Journal.entry_fill_ts.is_not(None),
+                Journal.entry_fill_ts <= t,
+            )
+        )
+        total = 0.0
+        for eq, ef, xq, xts, qty, hi in rows:
+            held = (eq or qty) - (xq or 0 if xts is not None and xts <= t else 0)
+            total += max(held, 0) * (ef or hi)
+        return round(total, 2)
+    rows = await session.execute(
+        select(TradeCard.qty, TradeCard.direction, TradeCard.entry_low, TradeCard.entry_high).where(
+            TradeCard.trading_day == day,
+            TradeCard.replay_id == replay_id,
+            TradeCard.triggered_at.is_not(None),
+            TradeCard.triggered_at <= t,
+            (TradeCard.closed_at.is_(None)) | (TradeCard.closed_at > t),
+        )
+    )
+    return round(sum(q * (hi if d > 0 else lo) for q, d, lo, hi in rows), 2)
+
+
 async def universe_map(session: AsyncSession, day: date) -> dict[str, Universe]:
     """The universe of the latest date on or before ``day`` (point in time)."""
     last = await session.scalar(select(func.max(Universe.date)).where(Universe.date <= day))

@@ -14,6 +14,7 @@ const TABS = [
   { path: "/proposals", label: "Proposals" },
   { path: "/evaluation", label: "Evaluation" },
   { path: "/metrics", label: "Metrics" },
+  { path: "/settings", label: "Settings" },
   { path: "/system", label: "System" },
   { path: "/news", label: "News" },
   { path: "/events", label: "Events" },

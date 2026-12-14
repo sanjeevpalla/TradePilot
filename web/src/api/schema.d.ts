@@ -1051,6 +1051,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_v1_settings_get"];
+        /**
+         * Put Settings
+         * @description Change settings (null: back to the config file); they run from the next pipeline run.
+         */
+        put: operations["put_settings_api_v1_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Settings
+         * @description Every setting back to the config file.
+         */
+        post: operations["reset_settings_api_v1_settings_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2654,6 +2695,88 @@ export interface components {
             /** Items */
             items: components["schemas"]["TickerSentimentOut"][];
         };
+        /** SettingChangeOut */
+        SettingChangeOut: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Key */
+            key: string;
+            /** Old */
+            old: boolean | number | string | number[] | null;
+            /** New */
+            new: boolean | number | string | number[] | null;
+            /** Note */
+            note: string;
+        };
+        /** SettingOut */
+        SettingOut: {
+            /** Key */
+            key: string;
+            /** Group */
+            group: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "integer" | "bool" | "choice" | "time" | "multi";
+            /** Meaning */
+            meaning: string;
+            /** Unit */
+            unit: string;
+            /** Min */
+            min: number | string | null;
+            /** Max */
+            max: number | string | null;
+            /** Choices */
+            choices: (string | number)[];
+            /** File Value */
+            file_value: boolean | number | string | number[] | null;
+            /** Value */
+            value: boolean | number | string | number[] | null;
+            /** Overridden */
+            overridden: boolean;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /** SettingsIn */
+        SettingsIn: {
+            /**
+             * Changes
+             * @description Setting key -> new value; null: back to the config file
+             */
+            changes: {
+                [key: string]: boolean | number | string | number[] | null;
+            };
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** SettingsOut */
+        SettingsOut: {
+            /** Base Version */
+            base_version: string;
+            /** Effective Version */
+            effective_version: string;
+            /** Settings */
+            settings: components["schemas"]["SettingOut"][];
+            /** History */
+            history: components["schemas"]["SettingChangeOut"][];
+        };
+        /** SettingsResetIn */
+        SettingsResetIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** SourceHealth */
         SourceHealth: {
             /** Name */
@@ -2851,6 +2974,8 @@ export interface components {
             risk_amount: number;
             /** Risk Pct */
             risk_pct: number;
+            /** Capital Free */
+            capital_free?: number | null;
             /**
              * Conviction
              * @enum {string}
@@ -4810,6 +4935,92 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_v1_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+        };
+    };
+    put_settings_api_v1_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_settings_api_v1_settings_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsResetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsOut"];
                 };
             };
             /** @description Validation Error */

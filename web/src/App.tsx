@@ -16,6 +16,7 @@ import { ReviewsPage } from "./pages/ReviewsPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { MetricsPage } from "./pages/MetricsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
   const { authed, setAuthed } = useAuth();
@@ -41,6 +42,7 @@ export function App() {
         <Route path="/proposals" element={<ProposalsPage />} />
         <Route path="/evaluation" element={<EvaluationPage />} />
         <Route path="/metrics" element={<MetricsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/system" element={<SystemPage />} />
         <Route path="/news" element={<NewsPage />} />
         <Route path="/events" element={<EventsPage />} />

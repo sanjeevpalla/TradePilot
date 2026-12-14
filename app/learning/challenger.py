@@ -20,6 +20,7 @@ from app.db.models import ModelVersion
 from app.db.repos import learning as repo
 from app.db.repos import metrics as metrics_repo
 from app.db.repos import reference as ref_repo
+from app.db.repos import settings as settings_repo
 from app.ingest.calendar import TradingCalendar
 from app.learning import overrides as ov
 from app.metrics import service as metrics
@@ -35,21 +36,33 @@ class ProposalError(ValueError):
 class Effective:
     cfg: AppConfig
     version: str
-    overrides: dict
+    overrides: dict  # trader settings and the champion's learned values, as run
     champion_id: int | None
 
 
+def _settings(overrides: dict) -> dict:
+    return {k: v for k, v in overrides.items() if k in ov.SETTINGS}
+
+
 async def effective(s: AsyncSession, base: AppConfig, base_version: str) -> Effective:
-    """The config the pipeline runs with: the file plus the champion's overrides."""
+    """The config the pipeline runs with: the file plus the trader's settings and the champion's overrides
+    (disjoint keys). When they no longer apply (the file changed under them), the champion alone, then the
+    settings alone, then the file, loudly."""
+    settings = await settings_repo.current(s)
     ch = await repo.champion(s)
-    if ch is None or not ch.overrides:
-        return Effective(base, base_version, {}, ch.id if ch else None)
-    try:
-        return Effective(ov.apply(base, ch.overrides), ov.effective_version(base_version, ch.overrides),
-                         dict(ch.overrides), ch.id)  # fmt: skip
-    except ValueError as e:  # the file changed under the overrides: run the file, loudly
-        log.error("champion overrides no longer apply", extra={"model_version": ch.id, "error": str(e)})
-        return Effective(base, base_version, {}, None)
+    champ = ov.learnable_part(ch.overrides or {}) if ch else {}
+    cid = ch.id if ch else None
+    for o, c in ((settings | champ, cid), (champ, cid), (settings, None)):
+        o = dict(sorted(o.items()))
+        if not o:
+            break
+        try:
+            return Effective(ov.apply(base, o), ov.effective_version(base_version, o), o, c)
+        except ValueError as e:
+            log.error(
+                "overrides no longer apply", extra={"model_version": c, "keys": list(o), "error": str(e)}
+            )
+    return Effective(base, base_version, {}, cid if not champ else None)
 
 
 async def ensure_version(s: AsyncSession, loaded: LoadedConfig, overrides: dict) -> str:
@@ -77,15 +90,20 @@ async def propose(
 ) -> tuple[ModelVersion, int]:  # fmt: skip
     """New challenger (champion's overrides + ``changes``) and its paired replays; returns (model, run id)."""
     try:
+        if bad := [k for k in changes if k not in ov.LEARNABLE]:
+            raise ValueError(f"{bad[0]} is not learnable")
         changes = ov.validate(changes)
     except ValueError as e:
         raise ProposalError(str(e)) from e
     if not changes:
         raise ProposalError("a proposal needs at least one change")
     cur = await effective(s, loaded.config, loaded.version)
-    full = dict(sorted((cur.overrides | changes).items()))
+    full = dict(
+        sorted((ov.learnable_part(cur.overrides) | changes).items())
+    )  # the model: learned values only
+    run_full = dict(sorted((_settings(cur.overrides) | full).items()))  # replayed with today's settings
     try:
-        new = ov.apply(loaded.config, full)
+        new = ov.apply(loaded.config, run_full)
     except ValueError as e:
         raise ProposalError(str(e)) from e
     if ov.current(new) == ov.current(cur.cfg):
@@ -97,12 +115,12 @@ async def propose(
     )  # fmt: skip
     note = f"challenger #{mv.id}"
     champ_v = await ensure_version(s, loaded, cur.overrides)
-    chall_v = await ensure_version(s, loaded, full)
+    chall_v = await ensure_version(s, loaded, run_full)
     period = {"start_day": start, "end_day": end}
     a = await metrics_repo.add_replay(s, **period, config_version=champ_v, status="queued",
                                       note=f"{note}: champion", overrides=cur.overrides or None)  # fmt: skip
     b = await metrics_repo.add_replay(s, **period, config_version=chall_v, status="queued",
-                                      note=f"{note}: challenger", overrides=full)  # fmt: skip
+                                      note=f"{note}: challenger", overrides=run_full)  # fmt: skip
     run = await repo.add_run(s, challenger_id=mv.id, champion_id=cur.champion_id, **period,
                              champion_replay_id=a.id, challenger_replay_id=b.id,
                              status="running")  # fmt: skip
@@ -192,7 +210,7 @@ async def approve(
     except ValueError as e:
         raise ProposalError(f"no longer applies to the current config file: {e}") from e
     await _crown(s, mv, now, note)
-    await ensure_version(s, loaded, mv.overrides)
+    await ensure_version(s, loaded, await settings_repo.current(s) | mv.overrides)
     return mv
 
 
@@ -221,6 +239,7 @@ async def restore(
     """Roll back: make an earlier champion the champion again, or (None) run the config file as is."""
     if model_id is None:
         await _crown(s, None, now, note)
+        await ensure_version(s, loaded, await settings_repo.current(s))
         return
     mv = await s.get(ModelVersion, model_id)
     if mv is None:
@@ -232,7 +251,7 @@ async def restore(
     except ValueError as e:
         raise ProposalError(f"no longer applies to the current config file: {e}") from e
     await _crown(s, mv, now, note)
-    await ensure_version(s, loaded, mv.overrides)
+    await ensure_version(s, loaded, await settings_repo.current(s) | mv.overrides)
 
 
 __all__ = ["Effective", "ProposalError", "approve", "default_period", "effective", "ensure_version", "judge",

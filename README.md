@@ -262,6 +262,24 @@ journal, count a card whose entry triggered. The 09:30-13:30 window, the daily l
 2R), one card per stock a day and the kill switch still apply. `card_limit: per_side` restores the old
 1 Long + 1 Short a day (`cards_per_side`). Baselines and the re-fit still compare scorers on N per side.
 
+**One capital pool.** With `strategy.capital_pool: true`, a card's position value is capped at
+`capital × pool_leverage` (₹5 L × 1) less what open trades hold: positions filled in the journal and not
+yet exited, at their entry fill. Exits free the capital again; cards still waiting for entry hold none. So if
+card 1 holds ₹3 L, card 2 can be at most ₹2 L, and while a trade holds the whole pool new candidates are
+vetoed ("capital: ₹… of ₹… in open trades"). The risk-based quantity still applies under the cap. Each card
+shows its value and the pool left when it was sized; if you fill another waiting card first, cut the
+quantity to fit.
+
+**Settings page.** The dashboard's Settings tab edits the trader's settings without touching the YAML:
+the card limit and max trades, the daily loss limit, capital, the capital pool, risk per conviction, the
+MIS and liquidity caps, the target ladder and flat-by time, the entry window, vetoes 5-7 and which of
+vetoes 4, 9 and 10 are off, and the safety pause. Each has bounds; a bad value or combination (entry
+window ending after the flat-by time, Low risk above High) is refused. Saved values sit over the config
+file in the database and the strategy worker uses them from its next pipeline run; each run records a
+config version that includes them, every change is logged with a note, and one click puts a setting (or
+all) back to the file. Learned values (score cut-offs, stop distance, RSI) still change only through
+Proposals; replays and challengers run with the current settings, which never become part of a champion.
+
 ## Run
 
 ```bash

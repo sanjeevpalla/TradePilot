@@ -126,7 +126,8 @@ class Size:
     qty: int
     risk_pct: float
     risk_amount: float  # qty x R
-    capped_by: str | None  # risk / margin / liquidity
+    capped_by: str | None  # risk / margin / liquidity / capital
+    free: float | None = None  # capital pool left when sized (None: no pool)
 
 
 def position_size(
@@ -137,8 +138,10 @@ def position_size(
     *,
     reduced: bool,
     avg_5m_value: float | None,
+    free: float | None = None,
 ) -> Size:
-    """Qty = floor(capital x r / R), capped by MIS margin and 1% of the average 5-minute traded value."""
+    """Qty = floor(capital x r / R), capped by MIS margin, 1% of the average 5-minute traded value and,
+    with a capital pool, by what the open trades leave of it (``free``, Rs of position value)."""
     worst = plan.entry_high if direction > 0 else plan.entry_low
     r_pct = cfg.risk_pct[conviction] / (2 if reduced else 1)
     qty, by = math.floor(cfg.capital * r_pct / 100 / plan.r), "risk"
@@ -149,5 +152,9 @@ def position_size(
         liq = math.floor(avg_5m_value * cfg.liquidity_cap_pct / 100 / worst)
         if liq < qty:
             qty, by = liq, "liquidity"
+    if free is not None:
+        cap = math.floor(max(free, 0.0) / worst)
+        if cap < qty:
+            qty, by = cap, "capital"
     qty = max(qty, 0)
-    return Size(qty, r_pct, round(qty * plan.r, 2), by)
+    return Size(qty, r_pct, round(qty * plan.r, 2), by, None if free is None else round(free, 2))
