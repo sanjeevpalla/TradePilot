@@ -24,7 +24,7 @@ from app.db.repos import news as news_repo
 from app.db.repos import ops as ops_repo
 from app.ingest import broker_login
 from app.ingest.broker_login import BrokerLoginError, LoginResult
-from app.ingest.candles import ist_midnight
+from app.ingest.candles import Bar, ist_midnight, with_forming
 
 __all__ = ["BrokerLoginError", "LoginResult"]
 
@@ -134,6 +134,9 @@ async def universe(session: AsyncSession, redis: Redis, day: date) -> list[dict[
     indices = await market_repo.index_instruments(session)
     symbols = [i.symbol for _, i in rows] + [i.symbol for i in indices]
     prev = await market_repo.prev_daily_close(session, symbols, ist_midnight(day))
+    missing = [s for s in symbols if s not in prev]
+    if missing:  # no daily candle yet (stocks before their first backfill): NSE's bhavcopy close
+        prev |= await market_repo.prev_bhavcopy_close(session, missing, day)
     ltps = await redis.mget([f"ltp:{s}" for s in symbols]) if symbols else []
     ltp = {s: float(v) for s, v in zip(symbols, ltps, strict=True) if v is not None}
 
@@ -155,10 +158,37 @@ async def universe(session: AsyncSession, redis: Redis, day: date) -> list[dict[
 
 
 async def candles(
-    session: AsyncSession, symbol: str, interval: str, days: int, now: datetime, limit: int
-) -> list[Candle]:
+    session: AsyncSession,
+    symbol: str,
+    interval: str,
+    days: int,
+    now: datetime,
+    limit: int,
+    redis: Redis | None = None,
+    cfg: AppConfig | None = None,
+) -> list[Bar]:
+    """Stored bars, brought up to now with the forming bar and the live price when ``redis`` is given."""
     start = now - timedelta(days=days)
-    return await market_repo.candles_range(session, symbol, interval, start, None, limit)
+    rows = [_bar(r) for r in await market_repo.candles_range(session, symbol, interval, start, None, limit)]
+    if redis is None or cfg is None:
+        return rows
+    today = ist_midnight(now.astimezone(IST).date())
+    since = max(today, rows[-1].ts) if rows and interval not in ("1m", "1d") else today
+    today_1m = (
+        [_bar(r) for r in await market_repo.candles_range(session, symbol, "1m", since, None, 400)]
+        if interval != "1m"
+        else []
+    )
+    try:
+        v = await redis.get(f"ltp:{symbol}")
+    except Exception:
+        v = None
+    ltp = float(v) if v is not None else None
+    return with_forming(rows, today_1m, interval, ltp, now, cfg.session.market_close)[-limit:]
+
+
+def _bar(r: Candle) -> Bar:
+    return Bar(r.symbol, r.interval, r.ts, r.o, r.h, r.l, r.c, r.volume, r.oi, r.source)
 
 
 async def dataset_tables(session: AsyncSession) -> list[dict[str, Any]]:

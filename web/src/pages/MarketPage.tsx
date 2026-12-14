@@ -31,7 +31,7 @@ export function MarketPage() {
     queryKey: ["candles", symbol, interval],
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/market/candles/{symbol}", { params: { path: { symbol }, query: { interval } } })),
-    refetchInterval: live && interval !== "1d" ? 15_000 : false,
+    refetchInterval: live ? 5_000 : false, // the forming bar follows the live price
   });
 
   const rows = useMemo(() => {
@@ -113,10 +113,11 @@ export function MarketPage() {
             No {interval} candles stored for {symbol} yet. They arrive with the backfill or the live session.
           </Alert>
         )}
-        <CandleChart candles={candles.data ?? []} intraday={interval !== "1d"} />
+        <CandleChart candles={candles.data ?? []} intraday={interval !== "1d"} fitKey={`${symbol}|${interval}`} />
         {candles.data && candles.data.length > 0 && (
           <Typography variant="caption" sx={{ opacity: 0.7 }}>
-            {candles.data.length} candles · source {[...new Set(candles.data.map((c) => c.source))].join(", ")} · IST
+            {candles.data.length} candles · source {[...new Set(candles.data.map((c) => c.source))].join(", ")}
+            {candles.data.some((c) => c.source === "live") ? " (live: forming bar from 1-minute candles and the last price)" : ""} · IST
           </Typography>
         )}
       </Paper>

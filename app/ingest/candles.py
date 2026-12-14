@@ -87,6 +87,42 @@ def resample(bars: Iterable[Bar], interval: str) -> list[Bar]:
     return out
 
 
+def with_forming(stored: list[Bar], today_1m: list[Bar], interval: str, ltp: float | None,
+                 now: datetime, session_close: time) -> list[Bar]:  # fmt: skip
+    """The chart view of ``stored`` bars brought up to ``now`` (dashboard only, never stored).
+
+    Higher bars that the stream has not written yet (the one forming, or a partial one left to the
+    gap-fill) are built from today's 1-minute bars; the last bar of today then follows the live price
+    (``ltp``). In session, a 1-minute chart also gets the minute that is forming. Bars added here carry the
+    source ``live``.
+    """
+    out = list(stored)
+    last = out[-1].ts if out else None
+    if today_1m and interval != "1m":
+        sym = today_1m[0].symbol
+        if interval == "1d":
+            day = ist_midnight(today_1m[0].ts.astimezone(IST).date())
+            g = sorted(today_1m, key=lambda b: b.ts)
+            fresh = [Bar(sym, "1d", day, g[0].o, max(b.h for b in g), min(b.l for b in g), g[-1].c,
+                         sum(b.volume for b in g), g[-1].oi, "live")]  # fmt: skip
+        else:
+            fresh = [replace(b, source="live") for b in resample(today_1m, interval)]
+        out += [b for b in fresh if last is None or b.ts > last]
+    if not out or ltp is None:
+        return out
+    b = out[-1]
+    local = now.astimezone(IST)
+    if b.ts.astimezone(IST).date() != local.date() and interval != "1d":
+        return out  # nothing today yet: the price is not this bar's
+    if interval == "1d" and b.ts != ist_midnight(local.date()):
+        return out
+    if interval == "1m" and local.time() < session_close and floor_ts(now, 1) > b.ts:
+        out.append(Bar(b.symbol, "1m", floor_ts(now, 1), ltp, ltp, ltp, ltp, 0, b.oi, "live"))
+        return out
+    out[-1] = replace(b, h=max(b.h, ltp), l=min(b.l, ltp), c=ltp)
+    return out
+
+
 @dataclass
 class _Building:
     bar: Bar

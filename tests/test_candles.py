@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, time, timedelta
 
 from app.core.clock import IST
-from app.ingest.candles import Aggregator, Bar, MinuteBarBuilder, floor_ts, resample
+from app.ingest.candles import Aggregator, Bar, MinuteBarBuilder, floor_ts, resample, with_forming
 
 
 def ist(h, m, s=0):
@@ -83,3 +83,47 @@ def test_aggregator_emits_only_buckets_seen_from_start():
     out = agg.close_due(ist(9, 20, 3), 2, first)
     assert [(b.symbol, b.volume) for b in out["5m"]] == [("X", 5)]
     assert agg.close_due(ist(9, 20, 3) + timedelta(minutes=10), 2, first)["5m"] == []
+
+
+def _m(h: int, mi: int, o: float, hi: float, lo: float, c: float, iv: str = "1m") -> Bar:
+    ts = datetime(2026, 12, 14, h, mi, tzinfo=IST).astimezone(UTC)
+    return Bar("WIPRO", iv, ts, o, hi, lo, c, 10, None, "kite")
+
+
+def test_chart_view_builds_the_forming_bar_and_follows_the_price():
+    close = time(15, 30)
+    now = datetime(2026, 12, 14, 9, 22, 30, tzinfo=IST)
+    old5 = [
+        Bar(
+            "WIPRO",
+            "5m",
+            datetime(2026, 12, 11, 15, 25, tzinfo=IST).astimezone(UTC),
+            1,
+            1,
+            1,
+            1,
+            5,
+            None,
+            "kite",
+        )
+    ]
+    today = [
+        _m(9, 15, 197, 198, 196.5, 197.5),
+        _m(9, 16, 197.5, 197.9, 197, 197.2),
+        _m(9, 20, 197.2, 197.4, 197, 197.3),
+    ]
+    out = with_forming(old5, today, "5m", 197.6, now, close)
+    assert [b.ts.astimezone(IST).strftime("%H:%M") for b in out] == ["15:25", "09:15", "09:20"]
+    assert out[1].h == 198 and out[1].c == 197.2 and out[1].source == "live"
+    assert out[2].c == 197.6 and out[2].h == 197.6  # the forming bar follows the live price
+    # the stream already wrote 09:15: not duplicated
+    stored = [*old5, _m(9, 15, 197, 198, 196.5, 197.2, "5m")]
+    assert len(with_forming(stored, today, "5m", None, now, close)) == 3
+    # daily: today's bar from the minutes, at the live price
+    d = with_forming([], today, "1d", 197.6, now, close)
+    assert len(d) == 1 and d[0].o == 197 and d[0].c == 197.6 and d[0].ts == datetime(2026, 12, 14, tzinfo=IST)
+    # 1m: the minute that is forming, from the price
+    m = with_forming(today, [], "1m", 197.6, now, close)
+    assert m[-1].ts.astimezone(IST).strftime("%H:%M") == "09:22" and m[-1].c == 197.6
+    # nothing today yet (before the open): the price is not attached to yesterday's bar
+    assert with_forming(old5, [], "5m", 197.6, now, close) == old5

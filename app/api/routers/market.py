@@ -40,7 +40,7 @@ async def candles(
     session: AsyncSession = Depends(db),
 ) -> list[CandleOut]:
     rows = await ingest.candles(
-        session, symbol, interval, days or _DEFAULT_DAYS[interval], st.clock.now(), limit
+        session, symbol, interval, days or _DEFAULT_DAYS[interval], st.clock.now(), limit, st.redis, st.cfg
     )
     return [
         CandleOut(ts=r.ts, o=r.o, h=r.h, l=r.l, c=r.c, volume=r.volume, oi=r.oi, source=r.source)

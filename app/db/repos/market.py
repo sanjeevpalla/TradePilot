@@ -41,6 +41,10 @@ async def universe_as_of(session: AsyncSession, day: date) -> list[Universe]:
     return list((await session.scalars(select(Universe).where(Universe.date == latest))).all())
 
 
+async def first_universe_date(session: AsyncSession) -> date | None:
+    return await session.scalar(select(func.min(Universe.date)))
+
+
 async def universe_symbols_nearest(session: AsyncSession, day: date) -> set[str]:
     """Universe symbols as of ``day``; before the first recorded universe, the earliest one (the F&O list
     changes monthly, so it is the best available stand-in for those first days)."""
@@ -186,6 +190,21 @@ async def prev_daily_close(
             "WHERE interval = '1d' AND symbol = ANY(:s) AND ts < :b ORDER BY symbol, ts DESC"
         ),
         {"s": list(symbols), "b": before},
+    )
+    return {r[0]: r[1] for r in rows}
+
+
+async def prev_bhavcopy_close(session: AsyncSession, symbols: Sequence[str], day: date) -> dict[str, float]:
+    """Close of the last NSE bhavcopy day before ``day`` per symbol (EQ series first)."""
+    if not symbols:
+        return {}
+    rows = await session.execute(
+        text(
+            "SELECT DISTINCT ON (symbol) symbol, close FROM eq_bhavcopy "
+            "WHERE symbol = ANY(:s) AND date < :d AND close IS NOT NULL "
+            "ORDER BY symbol, date DESC, (series = 'EQ') DESC"
+        ),
+        {"s": list(symbols), "d": day},
     )
     return {r[0]: r[1] for r in rows}
 

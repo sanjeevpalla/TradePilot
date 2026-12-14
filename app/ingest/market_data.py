@@ -194,10 +194,15 @@ async def refresh_reference(
 
 
 async def load_stream_instruments(
-    sessions: async_sessionmaker[AsyncSession], today: date
+    sessions: async_sessionmaker[AsyncSession], today: date, nearest: bool = False
 ) -> list[StreamInstrument]:
+    """Stocks, current futures and indices of the universe as of ``today``. ``nearest``: for a past day
+    before the first recorded universe, use the earliest one (history repair), not indices alone."""
     async with sessions() as s:
         uni = await market_repo.universe_as_of(s, today)
+        if not uni and nearest:
+            first = await market_repo.first_universe_date(s)
+            uni = await market_repo.universe_as_of(s, first) if first else []
         symbols = [u.symbol for u in uni] + [u.future_symbol for u in uni if u.future_symbol]
         rows = await market_repo.instruments(s, symbols) + await market_repo.index_instruments(s)
     return [StreamInstrument(r.symbol, r.token, r.instrument_type) for r in rows if r.token]
@@ -241,7 +246,7 @@ async def fill_from_kite(
 async def eod_reconcile(
     sessions: async_sessionmaker[AsyncSession], kite: KiteRest, cfg: AppConfig, day: date
 ) -> None:
-    instruments = await load_stream_instruments(sessions, day)
+    instruments = await load_stream_instruments(sessions, day, nearest=True)
     o, c = cfg.session.market_open, cfg.session.market_close
     n = await fill_from_kite(sessions, kite, instruments, _at(day, o), _at(day, c), True, o, c)
     daily: list[Bar] = []
@@ -270,7 +275,9 @@ async def missed_days(
         if not calendar.is_trading_day(day):
             continue
         # Futures are left out of the check: an expired contract has no Kite history.
-        symbols = [i.symbol for i in await load_stream_instruments(sessions, day) if i.kind != "FUT"]
+        symbols = [
+            i.symbol for i in await load_stream_instruments(sessions, day, nearest=True) if i.kind != "FUT"
+        ]
         if not symbols:
             continue
         async with sessions() as s:

@@ -23,18 +23,20 @@ interface Props {
   intraday: boolean;
   height?: number;
   levels?: Level[];
+  fitKey?: string; // the view is fitted again only when this changes (e.g. symbol and interval)
 }
 
 /**
  * Candle chart with volume; on a Trade Card the entry zone, SL, TP1 and TP2 are price lines (HLD §5.6).
  * TradingView attribution stays on, as the Apache 2.0 licence notes require.
  */
-export function CandleChart({ candles, intraday, height = 520, levels }: Props) {
+export function CandleChart({ candles, intraday, height = 520, levels, fitKey }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const price = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volume = useRef<ISeriesApi<"Histogram"> | null>(null);
   const lines = useRef<IPriceLine[]>([]);
+  const fitted = useRef<string | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
@@ -64,8 +66,13 @@ export function CandleChart({ candles, intraday, height = 520, levels }: Props) 
     volume.current?.setData(
       candles.map((b) => ({ time: toTime(b.ts), value: b.volume, color: b.c >= b.o ? `${UP}66` : `${DOWN}66` })),
     );
-    chart.current?.timeScale().fitContent();
-  }, [candles, intraday]);
+    // refreshes (the live price, the forming bar) keep the trader's zoom; a new series is fitted once
+    const key = `${fitKey ?? ""}|${intraday}|${candles.length ? candles[0].ts : ""}`;
+    if (candles.length && fitted.current !== key) {
+      chart.current?.timeScale().fitContent();
+      fitted.current = key;
+    }
+  }, [candles, intraday, fitKey]);
 
   useEffect(() => {
     const s = price.current;
