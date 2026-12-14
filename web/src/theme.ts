@@ -1,9 +1,9 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
 import { alpha, createTheme, useTheme, type Theme } from "@mui/material/styles";
 
 export type Mode = "light" | "dark";
 
-const FONT = "'Inter Variable', Inter, 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif";
+const FONT = "'Manrope Variable', Manrope, 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
 /** Design tokens of one mode: a surface ladder, one accent pair, soft borders and the up / down colours. */
 export interface Tokens {
@@ -107,14 +107,14 @@ export function makeTheme(mode: Mode) {
     shape: { borderRadius: 10 },
     typography: {
       fontFamily: FONT,
-      fontSize: 13,
+      fontSize: 14.5,
       h4: { fontWeight: 700, letterSpacing: "-0.02em" },
       h5: { fontWeight: 700, letterSpacing: "-0.015em" },
       h6: { fontWeight: 650, letterSpacing: "-0.01em" },
       subtitle1: { fontWeight: 650, letterSpacing: "-0.005em" },
       subtitle2: { fontWeight: 600 },
       button: { textTransform: "none", fontWeight: 600, letterSpacing: 0 },
-      overline: { fontWeight: 650, letterSpacing: "0.08em", fontSize: 10.5, lineHeight: 1.6 },
+      overline: { fontWeight: 700, letterSpacing: "0.08em", fontSize: 11.5, lineHeight: 1.6 },
       caption: { letterSpacing: 0.1 },
     },
     components: {
@@ -184,13 +184,13 @@ export function makeTheme(mode: Mode) {
               border: `1px solid ${tone ? alpha(tone.main, dark ? 0.24 : 0.2) : "transparent"}`,
             };
           },
-          sizeSmall: { height: 22, fontSize: 11.5 },
+          sizeSmall: { height: 24, fontSize: 12.5 },
         },
       },
       MuiTableCell: {
         styleOverrides: {
           root: { borderColor: t.border, fontVariantNumeric: "tabular-nums" },
-          head: { color: t.muted, fontSize: 11, fontWeight: 650, textTransform: "uppercase", letterSpacing: "0.06em" },
+          head: { color: t.muted, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" },
         },
       },
       MuiTableRow: { styleOverrides: { root: { "&.MuiTableRow-hover:hover": { backgroundColor: t.wash(0.04) } } } },
@@ -220,7 +220,7 @@ export function makeTheme(mode: Mode) {
         styleOverrides: {
           tooltip: {
             backgroundColor: dark ? "#2a3650" : "#1d2436", color: "#f1f4fa", border: `1px solid ${dark ? t.borderStrong : "transparent"}`,
-            fontSize: 12, padding: "6px 10px", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+            fontSize: 13, padding: "6px 10px", borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
           },
         },
       },

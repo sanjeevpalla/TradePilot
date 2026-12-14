@@ -12,7 +12,7 @@ from app.db.models import BrokerTrade, TradeCard
 from app.delivery import alerts
 from app.delivery.deliver import Notifier, card_facts, explain
 from app.delivery.journal import journal_values, match_trades, parse_trades
-from app.delivery.telegram import Telegram, card_text, status_text
+from app.delivery.telegram import Telegram, card_text, status_text, target_parts
 from app.llm.client import LlmResult
 from tests.test_reaction import IST
 
@@ -187,10 +187,17 @@ def test_status_text():
     assert status_text(c, "expired", 100.0).endswith("expired: entry not reached in time")
 
 
+def test_target_parts_add_up_to_the_quantity():
+    assert target_parts(250, 3) == [84, 83, 83]
+    assert target_parts(300, 6) == [50] * 6
+    assert target_parts(2, 3) == [1, 1, 0]
+    assert sum(target_parts(1234, 5)) == 1234 and target_parts(10, 0) == []
+
+
 def test_card_text_lists_the_ladder():
     text = card_text(card())
-    assert "TP1 104 (2.0R) · TP2 105 (2.5R) · TP3 106 (3.0R)" in text
-    assert "Ladder ends at PDH at 3.2R · book ~83 at each TP · SL trails up" in text
+    assert "TP1 104 (2.0R) sell 84 · TP2 105 (2.5R) sell 83 · TP3 106 (3.0R) sell 83" in text
+    assert "Ladder ends at PDH at 3.2R · SL trails up" in text
     assert "Value" not in text  # no pool
     pooled = card_text(card(capital_free=300_000.0))
     assert "Value ₹25,000 of ₹300,000 free" in pooled and "cut the qty to fit" in pooled

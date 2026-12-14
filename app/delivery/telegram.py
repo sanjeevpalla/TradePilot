@@ -42,13 +42,27 @@ def _n(x: float) -> str:
     return f"{x:,.2f}".rstrip("0").rstrip(".")
 
 
+def target_parts(qty: int, n: int) -> list[int]:
+    """Whole shares to book at each of ``n`` targets: equal parts, the odd shares on the first targets."""
+    if n <= 0:
+        return []
+    base, extra = divmod(qty, n)
+    return [base + (1 if i < extra else 0) for i in range(n)]
+
+
+def _verb(c: TradeCard) -> str:
+    return "sell" if c.direction > 0 else "buy"
+
+
 def card_text(c: TradeCard) -> str:
     side = "LONG" if c.direction > 0 else "SHORT"
     setup = "Breakout" if c.setup == "breakout" else "Pullback to EMA9 / VWAP"
     worst = c.entry_high if c.direction > 0 else c.entry_low
-    ladder = " · ".join(f"TP{i} {_n(x)} ({abs(x - worst) / c.r:.1f}R)" for i, x in enumerate(c.targets, 1))
-    n = len(c.targets)
-    part = f"{c.qty // n}" if c.qty % n == 0 else f"~{c.qty / n:.0f}"
+    parts = target_parts(c.qty, len(c.targets))
+    ladder = " · ".join(
+        f"TP{i} {_n(x)} ({abs(x - worst) / c.r:.1f}R) {_verb(c)} {q}"
+        for i, (x, q) in enumerate(zip(c.targets, parts, strict=True), 1)
+    )
     late = " · LATE" if c.late else ""
     return "\n".join([
         f"<b>{html.escape(c.symbol)} · {side}</b> · {html.escape(c.conviction)} conviction{late}",
@@ -56,7 +70,7 @@ def card_text(c: TradeCard) -> str:
         html.escape(c.why),
         f"Entry <b>{_n(c.entry_low)} – {_n(c.entry_high)}</b> · SL <b>{_n(c.sl)}</b>",
         ladder,
-        f"Ladder ends at {html.escape(c.targets_basis)} · book {part} at each TP · SL trails up",
+        f"Ladder ends at {html.escape(c.targets_basis)} · SL trails up",
         f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)",
         *pool_lines(c),
         f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "

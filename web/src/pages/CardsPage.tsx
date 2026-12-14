@@ -19,11 +19,18 @@ import { GradeChip } from "./EventsPage";
 const CONVICTION_COLOR: Record<string, "success" | "warning" | "default"> = { High: "success", Medium: "warning", Low: "default" };
 const inr = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
+/** Whole shares booked at each target: equal parts, the odd shares on the first targets (as in Telegram). */
+function targetParts(qty: number, n: number): number[] {
+  if (n <= 0) return [];
+  const base = Math.floor(qty / n), extra = qty % n;
+  return Array.from({ length: n }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
 type Tone = "primary" | "error" | "success" | "neutral";
 
 /** One price level of the battle plan: a tinted tile with a label, the value and a note. */
-function Level({ label, value, sub, tone = "neutral", done, wide }: {
-  label: string; value: string; sub?: string; tone?: Tone; done?: boolean; wide?: boolean;
+function Level({ label, value, sub, shares, tone = "neutral", done, wide }: {
+  label: string; value: string; sub?: string; shares?: string; tone?: Tone; done?: boolean; wide?: boolean;
 }) {
   const theme = useTheme();
   const main = tone === "neutral" ? theme.palette.text.secondary : theme.palette[tone].main;
@@ -37,10 +44,15 @@ function Level({ label, value, sub, tone = "neutral", done, wide }: {
         {done && <CheckCircleRounded sx={{ fontSize: 14, color: main }} />}
       </Stack>
       <Typography sx={{
-        fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: 18, letterSpacing: "-0.01em", lineHeight: 1.3,
+        fontVariantNumeric: "tabular-nums", fontWeight: 750, fontSize: 21, letterSpacing: "-0.01em", lineHeight: 1.3,
         color: tone === "neutral" ? "text.primary" : tone === "primary" ? (theme.palette.mode === "dark" ? "primary.light" : "primary.main") : main,
       }}>{value}</Typography>
-      {sub && <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>{sub}</Typography>}
+      {shares && (
+        <Typography sx={{ fontWeight: 700, fontSize: 14, color: main, fontVariantNumeric: "tabular-nums", mt: 0.25 }}>
+          {shares}
+        </Typography>
+      )}
+      {sub && <Typography variant="caption" sx={{ color: "text.secondary", display: "block", fontSize: 12.5 }}>{sub}</Typography>}
     </Box>
   );
 }
@@ -64,6 +76,7 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
   const long = c.direction > 0;
   const worst = long ? c.entry_high : c.entry_low;
   const rr = (x: number) => `${(Math.abs(x - worst) / c.r).toFixed(1)}R`;
+  const parts = targetParts(c.qty, c.targets.length);
   return (
     <Paper variant="outlined" sx={{
       p: { xs: 2, md: 2.5 }, position: "relative", overflow: "hidden",
@@ -109,16 +122,17 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         )}
       </Typography>
       <Box sx={{
-        mt: 2, display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))",
+        mt: 2, display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
       }}>
         <Level wide tone="primary" label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`}
           sub={`valid until ${fmtIst(c.valid_until)}`} />
         <Level tone="error" label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} />
         {c.targets.map((x, i) => (
           <Level key={i} tone="success" done={i < c.targets_hit} label={`TP${i + 1} · ${rr(x)}`} value={inr(x)}
+            shares={`${c.direction > 0 ? "Sell" : "Buy"} ${parts[i].toLocaleString("en-IN")} shares`}
             sub={`then SL to ${i === 0 ? "entry" : `TP${i}`}`} />
         ))}
-        <Level label="Quantity" value={c.qty.toLocaleString("en-IN")} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
+        <Level label={`Quantity · ${c.direction > 0 ? "buy" : "sell"}`} value={c.qty.toLocaleString("en-IN")} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
         {c.capital_free != null && (
           <Level label="Value" value={`₹${inr(c.qty * (c.direction > 0 ? c.entry_high : c.entry_low))}`}
             sub={`of ₹${inr(c.capital_free)} free`} />
@@ -126,7 +140,6 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
       </Box>
       <Stack spacing={0.5} sx={{ mt: 1.5 }}>
         <Meta items={[
-          `Book ~${Math.floor(c.qty / c.targets.length).toLocaleString("en-IN")} shares at each target`,
           `ladder ends at ${c.targets_basis}`, "the stop moves up after each target",
           `flat by ${fmtIst(c.force_exit_at)}`,
         ]} />
