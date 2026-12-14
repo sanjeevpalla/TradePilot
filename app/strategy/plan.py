@@ -57,12 +57,13 @@ def battle_plan(
     if not atr or atr <= 0 or math.isnan(atr):
         return None
     lo_ref, hi_ref = sorted((tech.ema9, tech.vwap))
-    orng = tech.opening_range
+    # opening range: ``indicators.opening_range`` gives (high, low); read it by value, not by position
+    or_low, or_high = (min(tech.opening_range), max(tech.opening_range)) if tech.opening_range else (0.0, 0.0)
     loud = tech.rvol is not None and tech.rvol >= cfg.breakout_rvol
-    if direction > 0 and orng and price > orng[1] and loud:
-        setup, lo, hi = "breakout", orng[1], orng[1] + cfg.breakout_zone_atr * atr
-    elif direction < 0 and orng and price < orng[0] and loud:
-        setup, lo, hi = "breakout", orng[0] - cfg.breakout_zone_atr * atr, orng[0]
+    if direction > 0 and tech.opening_range and price > or_high and loud:
+        setup, lo, hi = "breakout", or_high, or_high + cfg.breakout_zone_atr * atr
+    elif direction < 0 and tech.opening_range and price < or_low and loud:
+        setup, lo, hi = "breakout", or_low - cfg.breakout_zone_atr * atr, or_low
     else:
         setup, lo, hi = "pullback", lo_ref, hi_ref
     lo, hi = tick_round(lo, tick, "down"), tick_round(hi, tick, "up")

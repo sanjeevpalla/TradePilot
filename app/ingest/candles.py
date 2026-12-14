@@ -221,12 +221,14 @@ class Aggregator:
     """Rolls closed 1-minute bars into 5 / 15-minute bars as they arrive (live path).
 
     A higher bar is emitted only if the stream saw the instrument from the bar's start; otherwise it is
-    partial and left to the historical gap-fill.
+    partial (the stream joined mid-bar: start-up, reconnect) and is listed in ``partial`` so the caller can
+    complete it from the stored 1-minute bars (the gap-fill stores the minutes before the join).
     """
 
     def __init__(self, intervals: tuple[str, ...] = ("5m", "15m")):
         self._intervals = intervals
         self._pending: dict[tuple[str, str, datetime], list[Bar]] = {}
+        self.partial: list[tuple[str, str, datetime]] = []  # (interval, symbol, start) dropped as partial
 
     def add(self, bars: Iterable[Bar]) -> None:
         for b in bars:
@@ -243,6 +245,7 @@ class Aggregator:
             bars = self._pending.pop(key)
             seen_from = first_minute.get(symbol)
             if seen_from is None or seen_from > start:
-                continue  # stream joined mid-bar
+                self.partial.append(key)  # stream joined mid-bar: completed from stored minutes
+                continue
             out[iv] += resample(bars, iv)
         return out

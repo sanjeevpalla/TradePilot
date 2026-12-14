@@ -194,6 +194,18 @@ async def prev_daily_close(
     return {r[0]: r[1] for r in rows}
 
 
+async def minute_bars_between(
+    session: AsyncSession, symbols: Sequence[str], start: datetime, end: datetime
+) -> list[Candle]:
+    """1-minute candles of ``symbols`` that start in [start, end), oldest first."""
+    stmt = (
+        select(Candle)
+        .where(Candle.interval == "1m", Candle.symbol.in_(list(symbols)), Candle.ts >= start, Candle.ts < end)
+        .order_by(Candle.symbol, Candle.ts)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 async def prev_bhavcopy_close(session: AsyncSession, symbols: Sequence[str], day: date) -> dict[str, float]:
     """Close of the last NSE bhavcopy day before ``day`` per symbol (EQ series first)."""
     if not symbols:

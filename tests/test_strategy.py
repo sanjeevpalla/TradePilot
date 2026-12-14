@@ -42,7 +42,7 @@ def tech(**kw) -> Technicals:
         rvol=1.2,
         rs_pct=0.5,
         gap_pct=0.2,
-        opening_range=(994.0, 1001.0),
+        opening_range=(1001.0, 994.0),  # (high, low), as indicators.opening_range gives it
         oi_state="long_buildup",
         levels=daily_levels(1015.0, 985.0, 995.0),
         swing_high=1004.0,
@@ -92,6 +92,21 @@ def test_breakout_plan_and_short_mirror(cfg):
     )  # 995 + 1.5 ATR; swing 1003.4 is looser
     # TP1 at 2R = 983, but PDL 985 sits before it: veto 11 rejects this one
     assert s.blocked_by == "PDL at 1.7R" and s.targets == [983.0] and s.targets_basis == "S1 at 2.2R"
+
+
+def test_breakout_needs_price_above_the_opening_range_high(cfg):
+    """SUNPHARMA 14 Dec 10:20: price 1980 inside the opening range 1957.3-1995.8 on RVOL 11. It is not a
+    breakout (the zone was put at the range low, 23 below the price, with TP1 under the price); it is a
+    pullback to VWAP / EMA9, and a breakout only once the price is above the range high."""
+    t = tech(price=1980.0, session_open=1957.3, vwap=1976.1, ema9=1969.8, ema21=1960.5, atr=8.75, rvol=11.1,
+             opening_range=(1995.8, 1957.3), swing_low=1952.5, swing_high=1995.8,
+             levels=daily_levels(1939.0, 1912.0, 1931.7))  # fmt: skip
+    p = battle_plan(t, 1, 1980.0, T, cfg.strategy.plan, IST)
+    assert p.setup == "pullback" and (p.entry_low, p.entry_high) == (1969.8, 1976.1)
+    p = battle_plan(t, 1, 1998.0, T, cfg.strategy.plan, IST)
+    assert p.setup == "breakout" and p.entry_low == 1995.8 and p.entry_high > 1995.8
+    s = battle_plan(t, -1, 1950.0, T, cfg.strategy.plan, IST)
+    assert s.setup == "breakout" and s.entry_high == 1957.3 and s.entry_low < 1957.3
 
 
 def test_open_ladder_and_validity_end(cfg):

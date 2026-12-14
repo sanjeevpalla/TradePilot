@@ -63,6 +63,11 @@ class CandleSink(Protocol):
     async def publish_closed(self, interval: str, ts: datetime, count: int) -> None: ...
     async def set_ltp(self, prices: dict[str, float]) -> None: ...
     async def set_feed_status(self, status: str, detail: str) -> None: ...
+    async def minute_bars(self, symbols: list[str], start: datetime, end: datetime) -> list[Bar]: ...
+
+
+PARTIAL_RETRY_S = 15  # how often bars dropped as partial are retried from stored minutes
+PARTIAL_GIVE_UP = timedelta(minutes=5)  # after this, built from the minutes there are (EOD makes it exact)
 
 
 def _at(day: date, t: time) -> datetime:
@@ -82,8 +87,12 @@ class MarketDataService:
         self._ltp: dict[str, float] = {}
         self._last_ltp_flush: datetime | None = None
         self.last_tick_at: datetime | None = None
+        self.started_at: datetime | None = None  # first clock call: silence is measured from here
         self.feed_up: bool | None = None
         self._pending: list[Bar] = []
+        # (interval, start) -> symbols still to complete: higher bars the stream joined mid-way
+        self._partial: dict[tuple[str, datetime], set[str]] = {}
+        self._partial_tried: datetime | None = None
 
     def on_ticks(self, ticks: list[Tick], now: datetime) -> None:
         self.last_tick_at = now
@@ -98,6 +107,8 @@ class MarketDataService:
 
     async def on_clock(self, now: datetime) -> None:
         """Called about once a second: close due bars, write them, publish events, flush LTP, watchdog."""
+        if self.started_at is None:
+            self.started_at = now
         grace = self.md.candle_close_grace_s
         closed_1m = self._pending + self.builder.close_due(now, grace)
         self._pending = []
@@ -109,6 +120,14 @@ class MarketDataService:
         for iv, group in (("1m", closed_1m), *higher.items()):
             for ts in sorted({b.ts for b in group}):
                 await self.sink.publish_closed(iv, ts, sum(1 for b in group if b.ts == ts))
+        for iv, sym, start in self.agg.partial:
+            self._partial.setdefault((iv, start), set()).add(sym)
+        self.agg.partial = []
+        if self._partial and (
+            self._partial_tried is None or (now - self._partial_tried).total_seconds() >= PARTIAL_RETRY_S
+        ):
+            self._partial_tried = now
+            await self._complete_partial(now)
 
         if self._ltp and (
             self._last_ltp_flush is None
@@ -119,10 +138,9 @@ class MarketDataService:
             await self.sink.set_ltp(prices)
 
         if self.builder.in_session(now):
-            silent = (
-                self.last_tick_at is None
-                or (now - self.last_tick_at).total_seconds() > self.md.no_tick_alert_s
-            )
+            # a fresh connection gets the alert window for its first tick, not an alarm at once
+            since = self.last_tick_at or self.started_at
+            silent = (now - since).total_seconds() > self.md.no_tick_alert_s
             if silent and self.feed_up is not False:
                 self.feed_up = False
                 log.error(
@@ -130,10 +148,39 @@ class MarketDataService:
                     extra={"alert": True, "no_tick_alert_s": self.md.no_tick_alert_s},
                 )
                 await self.sink.set_feed_status("down", "no ticks")
-            elif not silent and self.feed_up is not True:
+            elif not silent and self.last_tick_at is not None and self.feed_up is not True:
                 self.feed_up = True
                 log.info("kite feed up")
                 await self.sink.set_feed_status("up", "")
+
+    async def _complete_partial(self, now: datetime) -> None:
+        """Higher bars dropped as partial (the stream joined mid-bar), rebuilt from the stored 1-minute bars:
+        once every minute is there, or after ``PARTIAL_GIVE_UP`` from whatever minutes there are. Each
+        completed bar is written and announced like a live one, so the pipeline's scheduled run happens."""
+        for (iv, start), symbols in list(self._partial.items()):
+            minutes = INTERVAL_MINUTES[iv]
+            end = start + timedelta(minutes=minutes)
+            try:
+                got = await self.sink.minute_bars(sorted(symbols), start, end)
+            except Exception:
+                log.warning("partial bar completion failed", exc_info=True)
+                return
+            by_sym: dict[str, list[Bar]] = {}
+            for b in got:
+                by_sym.setdefault(b.symbol, []).append(b)
+            late = now >= end + PARTIAL_GIVE_UP
+            done = [s for s, bs in by_sym.items() if len(bs) >= minutes or (late and bs)]
+            bars = resample([b for s in done for b in by_sym[s]], iv)
+            if bars:
+                await self.sink.write_bars(bars)
+                await self.sink.publish_closed(iv, start, len(bars))
+            symbols -= set(done)
+            if not symbols or late:
+                del self._partial[(iv, start)]
+                if bars or symbols:
+                    log.info("partial bars completed from stored minutes",
+                             extra={"interval": iv, "start": start.isoformat(), "bars": len(bars),
+                                    "left": len(symbols)})  # fmt: skip
 
 
 class RedisDbSink:
@@ -154,6 +201,11 @@ class RedisDbSink:
                 maxlen=self._maxlen,
                 approximate=True,
             )
+
+    async def minute_bars(self, symbols: list[str], start: datetime, end: datetime) -> list[Bar]:
+        async with self._sessions() as s:
+            rows = await market_repo.minute_bars_between(s, symbols, start, end)
+        return [Bar(r.symbol, "1m", r.ts, r.o, r.h, r.l, r.c, r.volume, r.oi, r.source) for r in rows]
 
     async def set_ltp(self, prices: dict[str, float]) -> None:
         try:
