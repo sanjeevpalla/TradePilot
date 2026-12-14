@@ -603,6 +603,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/strategy/guard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strategy Guard
+         * @description Live system checks that pause new cards: Kite session, live feed, news sources, market bias.
+         */
+        get: operations["strategy_guard_api_v1_strategy_guard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategy/resume": {
         parameters: {
             query?: never;
@@ -1246,7 +1266,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "card" | "vetoed" | "not_selected" | "no_technicals";
+            status: "card" | "vetoed" | "not_selected" | "no_technicals" | "excluded";
             /** Reason */
             reason: string;
             /** Rank */
@@ -1741,6 +1761,20 @@ export interface components {
             runs_today: number;
             /** Next Run At */
             next_run_at: string | null;
+        };
+        /**
+         * GuardOut
+         * @description System guard (HLD §11): while ``paused``, no new card is issued; ``reasons`` say why.
+         */
+        GuardOut: {
+            /** In Session */
+            in_session: boolean;
+            /** Paused */
+            paused: boolean;
+            /** Reasons */
+            reasons: string[];
+            /** Checked At */
+            checked_at: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3970,6 +4004,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StrategyStateOut"];
+                };
+            };
+        };
+    };
+    strategy_guard_api_v1_strategy_guard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardOut"];
                 };
             };
         };

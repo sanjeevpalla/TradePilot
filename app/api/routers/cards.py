@@ -55,7 +55,7 @@ async def seen(
 @router.get("/candidates", response_model=list[CandidateOut])
 async def candidates(
     day: date | None = Query(None, description="Default: today (IST)"),
-    status: str | None = Query(None, pattern="^(card|vetoed|not_selected|no_technicals)$"),
+    status: str | None = Query(None, pattern="^(card|vetoed|not_selected|no_technicals|excluded)$"),
     symbol: str | None = Query(None, max_length=32),
     limit: int = Query(300, ge=1, le=2000),
     replay_id: int | None = Query(None),

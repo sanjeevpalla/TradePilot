@@ -4,7 +4,8 @@
 - Each closed 1-minute candle (``candle.closed``), and at least once a minute: the lifecycle of open cards.
 - After the forced exit: the theoretical outcome of every candidate that was not issued (once a day).
 - Every ``journal_sync_s`` in session: the day's Kite fills (read-only), matched to cards.
-- Once a minute: system alerts on a transition, and the No-Trade Day note.
+- Once a minute: system alerts on a transition (HLD §11), the 08:30 Kite reminder, excluded gaps, and the
+  No-Trade Day note.
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock
 from app.core.config import AppConfig, Settings
+from app.core.ntp import clock_offset
+from app.db.repos import health as health_repo
 from app.db.repos import intel as intel_repo
+from app.db.repos import strategy as strategy_repo
 from app.delivery import alerts
 from app.delivery.deliver import Notifier, announce_changes, deliver_new_cards, publish
 from app.delivery.journal import sync_journal
@@ -34,6 +38,7 @@ from app.ingest.kite import KiteError, KiteRest
 from app.ingest.sessions import SessionStore, TokenCipher
 from app.llm.client import LlmClient
 from app.metrics.service import evaluate_kill_switch
+from app.strategy.guard import GuardState, system_pause
 
 log = logging.getLogger("app.delivery")
 
@@ -66,20 +71,61 @@ async def _workers(redis: Redis, now: datetime) -> dict[str, str]:
     return out
 
 
+class ClockCheck:
+    """SNTP offset, refreshed every ``guard.ntp_every_min`` (the last good value is kept between checks)."""
+
+    def __init__(self) -> None:
+        self.at = -1e9
+        self.offset: float | None = None
+
+    async def offset_now(self, cfg: AppConfig) -> float | None:
+        if _time.monotonic() - self.at >= cfg.guard.ntp_every_min * 60:
+            self.at = _time.monotonic()
+            try:
+                self.offset = await clock_offset(cfg.guard.ntp_server)
+            except Exception as e:  # no network: the feed and source alerts cover that
+                log.warning("clock check failed", extra={"error": f"{type(e).__name__}: {e}"[:200]})
+                self.offset = None
+        return self.offset
+
+
 async def check_alerts(
     sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, settings: Settings, calendar: TradingCalendar,
-    notifier: Notifier, redis: Redis, now: datetime,
+    notifier: Notifier, redis: Redis, now: datetime, clock: ClockCheck | None = None,
 ) -> None:  # fmt: skip
     tz = ZoneInfo(cfg.timezone)
     local = now.astimezone(tz)
-    trading = calendar.is_trading_day(local.date())
-    async with sessions() as s:
-        kite = await ingest.broker_status(s, "kite", now)
-        bias = await intel_repo.bias_as_of(s, local.date(), now) if trading else None
+    day = local.date()
+    trading = calendar.is_trading_day(day)
+    g = cfg.guard
+    kite_ok, bias, guard, failed, excluded = True, None, GuardState(False), 0, {}
+    inferred: dict[str, tuple[int, int]] = {}
+    inferred_base: dict[str, tuple[int, int]] = {}
+    llm = db_error = None
+    try:
+        async with sessions() as s:
+            kite_ok = (await ingest.broker_status(s, "kite", now)).valid
+            if trading:
+                bias = await intel_repo.bias_as_of(s, day, now)
+                guard = await system_pause(s, redis, cfg, calendar, now)
+                runs = await strategy_repo.recent_runs(s, max(g.pipeline_fail_alert, 1))
+                for r in runs:
+                    if r.status != "failed" or r.trading_day != day:
+                        break
+                    failed += 1
+                excluded = await strategy_repo.excluded_today(s, day)
+            midnight = datetime.combine(day, datetime.min.time(), tz)
+            inferred = await health_repo.inferred_by_source(s, midnight)
+            base_from = midnight - timedelta(days=g.inferred_ts_base_days)
+            inferred_base = await health_repo.inferred_by_source(s, base_from, midnight)
+            llm = await health_repo.llm_rates(s, now, g.llm_window, g.llm_baseline_days)
+    except Exception as e:
+        db_error = type(e).__name__
+        log.warning("alert check: database unreachable", extra={"error": str(e)[:200]})
     bad = alerts.problems(
         sources=await ingest.source_health(redis, cfg, settings),
         feed=await ingest.feed_status(redis),
-        kite_logged_in=kite.valid,
+        kite_logged_in=kite_ok,
         workers=await _workers(redis, now),
         local=local,
         trading_day=trading,
@@ -87,8 +133,22 @@ async def check_alerts(
         market_close=cfg.session.market_close,
         kite_check_at=cfg.delivery.kite_login_check_at,
     )
+    bad |= alerts.health_problems(
+        g, guard=guard.reasons, in_session=guard.in_session, failed_runs=failed,
+        clock_offset=await clock.offset_now(cfg) if clock is not None else None,
+        inferred=inferred, inferred_base=inferred_base, llm=llm, db_error=db_error,
+    )  # fmt: skip
     for msg in await alerts.transitions(redis, bad):
         await notifier.once(f"alert:{abs(hash(msg)) % 10**8}:{local:%Y%m%d%H%M}", msg)
+    if (
+        trading
+        and not kite_ok
+        and db_error is None
+        and g.kite_reminder_at <= local.time() < cfg.session.market_close
+    ):
+        await notifier.once(f"kite_reminder:{day}", alerts.kite_reminder_text(g.dashboard_url), 86_400)
+    for sym, reason in excluded.items():
+        await notifier.once(f"gap:{day}:{sym}", alerts.gap_text(sym, reason), 86_400)
     risk_off = bias is not None and bias.label == "risk_off"
     if trading and risk_off and local.time() >= cfg.delivery.no_trade_day_at:
         text = alerts.no_trade_day_text(bias.risk_off_reasons if bias else None)
@@ -132,6 +192,7 @@ async def run_delivery(
     tz = ZoneInfo(cfg.timezone)
     ids = {"candle.closed": "$", "cards.new": "$"}
     track_t, alert_t = _Timer(TRACK_EVERY_S), _Timer(ALERT_EVERY_S)
+    clock_check = ClockCheck()
     journal_t = _Timer(cfg.delivery.journal_sync_s)
     store = SessionStore(sessions, TokenCipher(settings.token_key.get_secret_value())) \
         if settings.token_key.get_secret_value() else None  # fmt: skip
@@ -178,6 +239,6 @@ async def run_delivery(
                     except KiteError as e:
                         log.warning("journal sync failed", extra={"error": str(e)[:200]})
             if alert_t.due():
-                await check_alerts(sessions, cfg, settings, calendar, notifier, redis, now)
+                await check_alerts(sessions, cfg, settings, calendar, notifier, redis, now, clock_check)
         except Exception:
             log.exception("delivery pass failed")

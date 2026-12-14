@@ -10,7 +10,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
-from app.db.models import Candidate, Candle, CorporateEvent, Instrument, PipelineRun, TradeCard, Universe
+from app.db.models import (
+    Candidate,
+    Candle,
+    CorporateAction,
+    CorporateEvent,
+    Instrument,
+    PipelineRun,
+    TradeCard,
+    Universe,
+)
 
 CLOSED_LOSS = ("sl",)
 
@@ -87,6 +96,35 @@ async def results_today(session: AsyncSession, symbols: Sequence[str], day: date
         CorporateEvent.first_seen_at <= ensure_utc(t),
     )
     return set((await session.scalars(stmt)).all())
+
+
+async def ex_today(session: AsyncSession, symbols: Sequence[str], day: date, t: datetime) -> set[str]:
+    """Stocks with a corporate action going ex today, known by ``t``: a big opening gap is explained."""
+    stmt = select(CorporateAction.symbol).where(
+        CorporateAction.symbol.in_(list(symbols)),
+        CorporateAction.ex_date == day,
+        CorporateAction.first_seen_at <= ensure_utc(t),
+    )
+    return set((await session.scalars(stmt)).all())
+
+
+async def recent_runs(session: AsyncSession, n: int) -> list[PipelineRun]:
+    """The last ``n`` live pipeline runs that finished (done or failed), newest first."""
+    stmt = (
+        select(PipelineRun)
+        .where(PipelineRun.replay_id.is_(None), PipelineRun.status.in_(["done", "failed"]))
+        .order_by(PipelineRun.id.desc())
+        .limit(n)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
+async def excluded_today(session: AsyncSession, day: date) -> dict[str, str]:
+    """Live candidates excluded today (unexplained gap): symbol -> reason."""
+    stmt = select(Candidate.symbol, Candidate.reason).where(
+        Candidate.trading_day == day, Candidate.status == "excluded", Candidate.replay_id.is_(None)
+    )
+    return {sym: reason for sym, reason in (await session.execute(stmt)).all()}
 
 
 async def avg_5m_value(

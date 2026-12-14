@@ -661,6 +661,31 @@ class LatencyConfig(_Strict):
     report_days: int = 30
 
 
+class GuardConfig(_Strict):
+    """Failure handling (HLD §11): when cards pause, what is excluded, and the system alerts."""
+
+    feed_stale_s: float = 180  # in session: no candle closed for this long -> feed treated as down
+    feed_grace_s: float = 180  # ... counted from the open, so the first minute bar has time to close
+    news_silent_min: float = 10  # no news source polled successfully for this long -> cards pause
+    require_bias: bool = True  # no market bias today -> no cards (fail safe)
+    unexplained_gap_pct: float = 15  # open this far from the previous close, no corporate action today
+    kite_reminder_at: time = time(8, 30)  # Telegram reminder when Kite is not logged in
+    dashboard_url: str = "http://localhost:8080"  # in the reminder
+    pipeline_fail_alert: int = 2  # consecutive failed live runs before an alert
+    clock_drift_s: float = 1.0
+    ntp_server: str = "pool.ntp.org"
+    ntp_every_min: float = 15
+    inferred_ts_pct: float = 5  # items of a source today with an inferred timestamp ...
+    inferred_ts_base_days: int = 14  # ... unless the source was already above it over these days (by design)
+    inferred_ts_min_items: int = 20
+    llm_window: int = 100  # last N researched cluster versions ...
+    llm_baseline_days: int = 30  # ... against the average over this many days
+    llm_ratio: float = 2.0  # alert when a failure rate reaches this multiple of its average
+    llm_min_rate: float = 0.05  # and is at least this (a 0% average would alert on one failure)
+
+    _hhmm = field_validator("kite_reminder_at", mode="before")(_parse_hhmm)
+
+
 class EvaluationConfig(_Strict):
     """Labelled evaluation set and evidence calibration (HLD §10.2, §5.3.1)."""
 
@@ -706,6 +731,7 @@ class AppConfig(_Strict):
     learning: LearningConfig = Field(default_factory=LearningConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
     latency: LatencyConfig = Field(default_factory=LatencyConfig)
+    guard: GuardConfig = Field(default_factory=GuardConfig)
 
     def enabled_sources(self) -> dict[str, SourceConfig]:
         return {k: v for k, v in self.sources.items() if v.enabled}

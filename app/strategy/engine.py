@@ -36,6 +36,7 @@ class TickerInput:
     results_today: bool = False
     avg_5m_value: float | None = None
     tick: float = 0.05
+    gap_explained: bool = False  # a corporate action goes ex today
 
 
 @dataclass
@@ -112,6 +113,7 @@ def decide(
     tz: ZoneInfo,
     *,
     late_s_multiplier: float = 0.5,  # reaction.late_s_multiplier (Spec v2 §7.5)
+    gap_pct: float | None = None,  # guard.unexplained_gap_pct (HLD §11): such a stock is excluded today
 ) -> list[Decision]:
     out: list[Decision] = []
     ranked: list[Decision] = []
@@ -125,6 +127,11 @@ def decide(
         out.append(d)
         if x.tech is None:
             d.status, d.reason = "no_technicals", "no closed 5-minute candle today"
+            continue
+        gap = x.tech.gap_pct
+        if gap_pct is not None and gap is not None and abs(gap) > gap_pct and not x.gap_explained:
+            d.status = "excluded"
+            d.reason = f"unexplained gap {gap:+.1f}% from the previous close: excluded today"
             continue
         d.t = x.tech.score.t
         d.score = round(sc.s_weight * s + sc.t_weight * d.t, 4)
@@ -192,6 +199,9 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
         return
     if market.paused:
         d.status, d.reason = "vetoed", f"kill switch: cards paused ({market.paused})"
+        return
+    if market.guard:
+        d.status, d.reason = "vetoed", f"system pause: {market.guard}"
         return
     d.status, d.reason = "card", ""
     day.cards[d.direction] = day.cards.get(d.direction, 0) + 1

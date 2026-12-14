@@ -58,7 +58,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 9a | Card reviews | `945d44b` | `app/learning`: review facts of each closed, entered card (best / worst move in R, news → card → entry minutes, Nifty during the trade, reaction state, journal fill and slippage), rule-based first guess of the cause, `draft_card_review` (Claude Opus 5.5, high effort, 60 s, grounded reason) for losing cards, light review for winners; background loop in the pipeline-worker; `card_review` (migration 0013); `/reviews` endpoints; Reviews tab |
 | 9b | Champion and challenger | `3b82fe7` | `app/learning/overrides.py` (whitelisted, bounded learned overrides over the YAML file; effective config version), `challenger.py` (propose → paired replays of champion and challenger on the same days → judged after costs: +0.05R expectancy, ≥ 30 cards, no deeper drawdown; approve / reject / restore), `refit.py` (walk-forward re-fit of S/T weights and minimums on all priced candidates, 4 months fit / 1 month test, gated on 100 closed paper cards, quarterly); strategy worker runs the champion from its next run; replays carry their overrides; `model_version`, `challenger_run` (migration 0014); Proposals tab |
 | 10 | Evaluation set, calibration, alpha decay | `b04a577` | `app/evaluation/` (blind stratified labelling queue, second pass, accuracy vs the §10.2 targets with LLM and FinBERT apart, calibration cells, JSONL export; alpha-decay study per event type and tier with the trader's p75 delay from the journal); Researcher grades from `evidence_calibration` when a cell has ≥ 30 labels; learning loop rebuilds calibration and studies last month outside market hours; `strategy.excluded_event_types`; fix: `reaction.late_s_multiplier` now reaches `decide()`; `eval_label`, `evidence_calibration`, `alpha_decay_result` (migration 0015); Evaluation tab |
-| 11 | Latency budget and realistic fills | (this commit) | `app/metrics/latency.py` (stage and segment percentiles against `latency.budgets_s`, trader delay), `latency_report.py` (chain per live card from news item, cluster versions, run, card and journal; source lag per source); `GET /metrics/latency`; tracker fills only from `tradable_from` (sent + trader p75 delay, 120 s assumed until 20 fills), `missed` status; counterfactuals, baselines and replays use the same delay; `trade_card.tradable_from` (migration 0016); latency section on the Metrics tab |
+| 11 | Latency budget and realistic fills | `f81d407` | `app/metrics/latency.py` (stage and segment percentiles against `latency.budgets_s`, trader delay), `latency_report.py` (chain per live card from news item, cluster versions, run, card and journal; source lag per source); `GET /metrics/latency`; tracker fills only from `tradable_from` (sent + trader p75 delay, 120 s assumed until 20 fills), `missed` status; counterfactuals, baselines and replays use the same delay; `trade_card.tradable_from` (migration 0016); latency section on the Metrics tab |
+| 12 | Failure handling | (this commit) | `app/strategy/guard.py`: system guard pauses cards (no Kite session, feed down or no candle for 3 min, no news source polled for 10 min, no market bias) and lifts by itself; reasons on the run and each candidate (`system pause`), `GET /strategy/guard`, Cards banner; unexplained gap > 15% with no corporate action ex today → stock excluded for the day; alerts (`app/delivery/alerts.health_problems`): 08:30 Kite reminder, guard pause, 2 failed runs, clock drift (`app/core/ntp.py`), inferred timestamps vs the source's own 14 days, LLM quality vs 30 days, database unreachable, excluded gaps; `guard:` config |
 
 ---
 
@@ -343,19 +344,19 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 | Failure | Status | Notes |
 |---|---|---|
-| Kite not logged in | 🟡 | Stream stays off, alert log, dashboard warning on trading days; Telegram reminder ⬜ |
-| Kite token expired / WebSocket down | 🟡 | 30 s no-tick alert, reconnect with backoff, gap-fill ✅; switch to Fyers ⬜; pausing cards n/a yet |
-| Fyers backup also down | ⬜ | |
+| Kite not logged in | ✅ | 08:30 Telegram reminder, 09:00 alert, cards paused by the guard until login (M12) |
+| Kite token expired / WebSocket down | 🟡 | 30 s no-tick alert, reconnect with backoff, gap-fill, cards paused while the feed is down or no candle closes for 3 min ✅ (M12); switch to Fyers ⬜ (no Fyers session yet) |
+| Fyers backup also down | 🟡 | Cards stay paused while Kite is down (M12); Fyers live feed ⬜ |
 | Exchange website JSON blocked | ✅ | |
 | Option chain unavailable | 🟡 | Failures counted and shown; veto fallback n/a yet |
-| Unexplained price gap | ⬜ | |
+| Unexplained price gap | ✅ | Open > 15% from the previous close, no corporate action ex today: excluded for the day, alert (M12) |
 | Trading calendar missing | ✅ | Alert on fetch failure; weekdays treated as trading days |
 | News source down | ✅ | Stale after 3 failures; others continue |
-| All news sources stale > 10 min | ⬜ | Needs card pausing |
-| Item without a usable timestamp | 🟡 | Stored as `inferred` with `published_at = fetched_at` ✅; 5%-per-day alert ⬜ |
-| LLM failures, market bias missing, pipeline crash, kill switch, journal sync | 🟡 | Template "Why" on LLM failure, failed runs stored, kill switch pause + Telegram, journal sync errors logged ✅; full §11 matrix ⬜ |
-| Database unavailable | 🟡 | Collectors record a failed poll and retry; feeds that keep recent items lose nothing; card stop n/a yet |
-| Clock drift | ⬜ | |
+| All news sources stale > 10 min | ✅ | No successful poll from any source for 10 min pauses cards (M12) |
+| Item without a usable timestamp | ✅ | Stored as `inferred` with `published_at = fetched_at`; alert when a source passes 5% today but was below it over 14 days (deals, filings RSS, RBI and PIB are dated by day only, so inferred by design) (M12) |
+| LLM failures, market bias missing, pipeline crash, kill switch, journal sync | 🟡 | Template "Why" on LLM failure, failed runs stored, kill switch pause + Telegram, journal sync errors logged; no cards without today's market bias, alert after 2 failed runs, LLM quality alert (fact-check failures or FinBERT-LLM disagreement at 2× the 30-day average) ✅ (M12); conviction cap at Medium during an LLM outage ⬜ |
+| Database unavailable | ✅ | Collectors record a failed poll and retry; feeds that keep recent items lose nothing; no run can issue a card; Telegram alert (M12) |
+| Clock drift | ✅ | SNTP check every 15 min, alert over 1 s (M12) |
 | Power loss, internet down, reboot (phase 1) | 🟡 | Every source fills its own gap from what it stored (README "If the PC loses power or network"): filings 30 days, RSS via sitemaps / Google News, deals history, missed trading days' candles from Kite, option-chain gaps rebuilt from Kite, archives 10 days, NSDL archive, Yahoo bars, GDELT files. Ingestor run log and **Recorder uptime** on the System page. Not recoverable on one PC: GIFT Nifty, option IV, ASM/GSM daily changes, RBI beyond feed depth. UPS / NUT integration ⬜ |
 
 ---
@@ -438,6 +439,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
 3. **Reference gaps**: 30-day ADV in `universe`, special sessions in the calendar, candle back-adjustment from corporate actions.
-4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10; ~~latency budget and realistic fills~~ done in 11. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
-5. **Telegram notifier**: route existing alerts (stale sources, no Kite session) to the phone.
+4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10; ~~latency budget and realistic fills~~ done in 11; ~~failure handling~~ done in 12. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
+5. **Telegram**: set `TP_TELEGRAM_BOT_TOKEN` and `TP_TELEGRAM_CHAT_ID` in `.env`; until then cards and every alert (M7, M12) reach only the dashboard and the log.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.

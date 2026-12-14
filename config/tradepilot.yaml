@@ -765,3 +765,26 @@ latency:
   assumed_trader_delay_s: 120
   min_fills: 20
   report_days: 30
+
+# Failure handling (HLD §11). Cards pause (candidates are still scored and priced) while: Kite is not
+# logged in, the live feed is down or no candle has closed for feed_stale_s, no news source has polled
+# successfully for news_silent_min, or there is no market bias today. The reasons show on the Cards page.
+guard:
+  feed_stale_s: 180
+  feed_grace_s: 180
+  news_silent_min: 10
+  require_bias: true
+  unexplained_gap_pct: 15     # such a stock is excluded for the day (no corporate action ex today)
+  kite_reminder_at: "08:30"
+  dashboard_url: http://localhost:8080
+  pipeline_fail_alert: 2
+  clock_drift_s: 1.0
+  ntp_server: pool.ntp.org
+  ntp_every_min: 15
+  inferred_ts_pct: 5          # alert when a source passes this today, but was below it over
+  inferred_ts_base_days: 14   # these days (sources dated by day only, like deals, are inferred by design)
+  inferred_ts_min_items: 20
+  llm_window: 100
+  llm_baseline_days: 30
+  llm_ratio: 2.0
+  llm_min_rate: 0.05

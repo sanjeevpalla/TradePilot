@@ -68,6 +68,8 @@ def _rejected(c: Candidate) -> Rejected | None:
         n, name = int(v["n"]), str(v["name"])
     elif c.reason.startswith("kill switch"):
         n, name = 98, "kill_switch"
+    elif c.reason.startswith("system pause"):
+        n, name = 97, "system_pause"
     else:
         n, name = 99, "sizing / conviction"  # rejected after the chain (veto 4 High-only, quantity 0)
     plan = c.plan if isinstance(c.plan, dict) else None

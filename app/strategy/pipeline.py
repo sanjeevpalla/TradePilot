@@ -103,6 +103,7 @@ async def gather(
         return []
     ticks = await repo.ticks(session, syms)
     results = await repo.results_today(session, syms, today, t)
+    ex = await repo.ex_today(session, syms, today, t)
     avg5 = await repo.avg_5m_value(
         session, syms, t, cfg.quant.rvol_days, cfg.market_data.candle_available_delay_s
     )
@@ -136,6 +137,7 @@ async def gather(
                 results_today=sym in results,
                 avg_5m_value=avg5.get(sym),
                 tick=ticks.get(sym, 0.05),
+                gap_explained=sym in ex,
             )  # fmt: skip
         )
     return out
@@ -153,9 +155,11 @@ async def run_pipeline(
     redis: Redis | None = None,
     replay_id: int | None = None,
     paused: str | None = None,
+    guard: str | None = None,
 ) -> PipelineRun:
     """``replay_id``: the run belongs to a replay (its rows are kept apart from live ones). ``paused``: the
-    kill switch is on; candidates are still evaluated and priced, but none becomes a card."""
+    kill switch is on; ``guard``: the system guard pauses cards (HLD §11). Either way candidates are still
+    evaluated and priced, but none becomes a card."""
     tz = ZoneInfo(cfg.timezone)
     today = t.astimezone(tz).date()
     t0 = _time.monotonic()
@@ -170,11 +174,18 @@ async def run_pipeline(
             regime = await regime_as_of(s, cfg, t)
             day = await day_state(s, today, t, replay_id)
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
-            m.paused = paused
+            m.paused, m.guard = paused, guard
             inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
             wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         decisions = decide(
-            inputs, m, day, cfg.strategy, cfg.vetoes, tz, late_s_multiplier=cfg.reaction.late_s_multiplier
+            inputs,
+            m,
+            day,
+            cfg.strategy,
+            cfg.vetoes,
+            tz,
+            late_s_multiplier=cfg.reaction.late_s_multiplier,
+            gap_pct=cfg.guard.unexplained_gap_pct,
         )
         ticks = {x.symbol: x.tick for x in inputs}
         market = {
@@ -185,6 +196,8 @@ async def run_pipeline(
             "first_hour_range_pct": m.first_hour_range_pct,
             "stops_today": day.stops,
             "cards_before": {str(k): v for k, v in day.cards.items()},
+            "paused": paused,
+            "guard": guard,
         }
         cards = []
         async with sessions.begin() as s:

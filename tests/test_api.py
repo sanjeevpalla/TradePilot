@@ -163,6 +163,8 @@ async def test_login_and_read_endpoints(client):
     assert (await client.get("/api/v1/metrics/latency", params={"days": 0})).status_code == 422
     ks = (await client.get("/api/v1/strategy/state")).json()
     assert set(ks) >= {"paused", "rolling", "enabled"}
+    gd = (await client.get("/api/v1/strategy/guard")).json()
+    assert set(gd) == {"in_session", "paused", "reasons", "checked_at"} and isinstance(gd["reasons"], list)
     if not ks["paused"]:
         assert (
             await client.post("/api/v1/strategy/resume", json={"note": "reviewed it all"})

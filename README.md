@@ -209,6 +209,16 @@ trader can trade them: only from the sent time plus the trader's p75 delay from 
 20 journal fills exist); an entry zone touched only before then is `missed`, not a trade. Vetoed
 candidates, baselines and replays are priced the same way. The Metrics tab shows the latency section.
 
+**Milestone 12 — Failure handling (HLD §11).** A system guard pauses new cards, as the kill switch does
+(candidates are still scored and priced), while Kite is not logged in, the live feed is down or no candle
+has closed for 3 minutes, no news source has polled successfully for 10 minutes, or there is no market bias
+for today. It lifts by itself once the cause is fixed; the Cards tab shows why (`GET /strategy/guard`).
+A stock that opens more than 15% from its previous close with no corporate action going ex today is excluded
+for the day. New Telegram alerts: an 08:30 Kite login reminder, cards paused by the guard, 2 failed
+pipeline runs in a row, clock drift over 1 s (SNTP to `pool.ntp.org`), a source suddenly delivering items
+without a usable timestamp, LLM fact-check failures or FinBERT-LLM disagreement at twice their 30-day
+average, the database unreachable, and each excluded gap. Settings: `guard:` in `config/tradepilot.yaml`.
+
 ## Run
 
 ```bash

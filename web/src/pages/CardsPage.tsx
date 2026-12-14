@@ -98,7 +98,7 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
 }
 
 const STATUS_COLOR: Record<string, "success" | "error" | "default" | "warning"> = {
-  card: "success", vetoed: "error", not_selected: "default", no_technicals: "warning",
+  card: "success", vetoed: "error", not_selected: "default", no_technicals: "warning", excluded: "warning",
 };
 
 function CandidateRow({ c }: { c: Schemas["CandidateOut"] }) {
@@ -166,6 +166,11 @@ export function CardsPage() {
     queryFn: async () => unwrap(await api.GET("/api/v1/strategy/state")),
     refetchInterval: 60_000,
   });
+  const guard = useQuery({
+    queryKey: ["strategy-guard"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/strategy/guard")),
+    refetchInterval: 30_000,
+  });
   const all = cands.data ?? [];
   const shown = filter === "all" ? all : all.filter((c, i) => all.findIndex((x) => x.symbol === c.symbol) === i);
 
@@ -175,6 +180,14 @@ export function CardsPage() {
         <Alert severity="error">
           New cards are paused by the kill switch: {ks.data.reason}. Review and resume on the Metrics page.
         </Alert>
+      )}
+      {guard.data?.paused && (
+        <Alert severity="warning">
+          New cards are paused: {guard.data.reasons.join("; ")}. They resume by themselves once this is fixed.
+        </Alert>
+      )}
+      {guard.data && !guard.data.in_session && guard.data.reasons.length > 0 && (
+        <Alert severity="info">Before the session: {guard.data.reasons.join("; ")}.</Alert>
       )}
       <BiasPanel />
       {cards.error && <Alert severity="error">{cards.error.message}</Alert>}

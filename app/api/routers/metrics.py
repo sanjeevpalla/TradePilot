@@ -12,6 +12,7 @@ from app.api.deps import AppState, db, require_user, state
 from app.api.schemas import (
     BaselinesReport,
     BreakdownsReport,
+    GuardOut,
     LatencyReport,
     PerformanceReport,
     ReplayIn,
@@ -24,6 +25,7 @@ from app.db.repos import metrics as repo
 from app.intel.service import day_of
 from app.learning.challenger import effective, ensure_version
 from app.metrics import latency_report, service
+from app.strategy.guard import system_pause
 
 router = APIRouter(tags=["metrics"], dependencies=[Depends(require_user)])
 
@@ -99,6 +101,15 @@ async def strategy_state(
     st: AppState = Depends(state), session: AsyncSession = Depends(db)
 ) -> StrategyStateOut:
     return StrategyStateOut(**await service.state(session, st.cfg))
+
+
+@router.get("/strategy/guard", response_model=GuardOut)
+async def strategy_guard(st: AppState = Depends(state), session: AsyncSession = Depends(db)) -> GuardOut:
+    """Live system checks that pause new cards: Kite session, live feed, news sources, market bias."""
+    g = await system_pause(session, st.redis, st.cfg, st.calendar, st.clock.now())
+    return GuardOut(
+        in_session=g.in_session, paused=g.reason is not None, reasons=g.reasons, checked_at=g.checked_at
+    )
 
 
 @router.post("/strategy/resume", response_model=StrategyStateOut)

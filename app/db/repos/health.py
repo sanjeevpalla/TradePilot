@@ -1,0 +1,60 @@
+"""Queries behind the system alerts of HLD §11: timestamp quality per source, LLM output quality."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import Integer, case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.clock import ensure_utc
+from app.db.models import EventClusterVersion, NewsItem
+
+
+async def inferred_by_source(
+    session: AsyncSession, since: datetime, until: datetime | None = None
+) -> dict[str, tuple[int, int]]:
+    """source -> (items fetched in [since, until), of which with an inferred timestamp)."""
+    inferred = func.sum(case((NewsItem.ts_quality == "inferred", 1), else_=0)).cast(Integer)
+    stmt = (
+        select(NewsItem.source, func.count(), inferred)
+        .where(NewsItem.fetched_at >= ensure_utc(since))
+        .where(NewsItem.fetched_at < ensure_utc(until) if until is not None else True)
+        .group_by(NewsItem.source)
+    )
+    return {src: (int(n), int(k or 0)) for src, n, k in (await session.execute(stmt)).all()}
+
+
+@dataclass(frozen=True)
+class LlmRates:
+    n: int
+    fact_fail: float  # share of researched versions with a fact dropped by the grounding check
+    disagree: float  # share where FinBERT and the LLM disagree on direction (of those with both)
+
+
+def _rates(rows: list[tuple[int, bool | None]]) -> LlmRates:
+    n = len(rows)
+    both = [a for _, a in rows if a is not None]
+    return LlmRates(
+        n,
+        sum(1 for d, _ in rows if d > 0) / n if n else 0.0,
+        sum(1 for a in both if not a) / len(both) if both else 0.0,
+    )
+
+
+async def llm_rates(
+    session: AsyncSession, now: datetime, window: int, days: int
+) -> tuple[LlmRates, LlmRates]:
+    """(the last ``window`` researched cluster versions, all researched versions in the last ``days``)."""
+    base = select(EventClusterVersion.facts_dropped, EventClusterVersion.model_agreement).where(
+        EventClusterVersion.stage == "research"
+    )
+    recent = await session.execute(base.order_by(EventClusterVersion.created_at.desc()).limit(window))
+    month = await session.execute(
+        base.where(EventClusterVersion.created_at >= ensure_utc(now) - timedelta(days=days))
+    )
+    return _rates([tuple(r) for r in recent.all()]), _rates([tuple(r) for r in month.all()])
+
+
+__all__ = ["LlmRates", "inferred_by_source", "llm_rates"]

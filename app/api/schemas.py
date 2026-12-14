@@ -451,7 +451,7 @@ class CandidateOut(BaseModel):
     regime: str | None
     plan: dict | None
     veto_results: list[dict]
-    status: Literal["card", "vetoed", "not_selected", "no_technicals"]
+    status: Literal["card", "vetoed", "not_selected", "no_technicals", "excluded"]
     reason: str
     rank: int | None
     conviction: str | None
@@ -633,6 +633,15 @@ class StrategyStateOut(BaseModel):
     note: str | None
     rolling: dict
     enabled: bool
+
+
+class GuardOut(BaseModel):
+    """System guard (HLD §11): while ``paused``, no new card is issued; ``reasons`` say why."""
+
+    in_session: bool
+    paused: bool
+    reasons: list[str]
+    checked_at: datetime | None
 
 
 class ResumeIn(BaseModel):
