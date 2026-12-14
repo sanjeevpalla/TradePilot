@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,12 +6,28 @@ import {
   Paper, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import UndoIcon from "@mui/icons-material/Undo";
+import FlagOutlined from "@mui/icons-material/FlagOutlined";
+import AccountBalanceWalletOutlined from "@mui/icons-material/AccountBalanceWalletOutlined";
+import TrackChangesOutlined from "@mui/icons-material/TrackChangesOutlined";
+import ScheduleOutlined from "@mui/icons-material/ScheduleOutlined";
+import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
+import TuneOutlined from "@mui/icons-material/TuneOutlined";
+import { alpha } from "@mui/material/styles";
+import { useTokens } from "../theme";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
 
 type Row = Schemas["SettingOut"];
 type Value = Row["value"];
 type Draft = string | boolean | number[];
+
+const GROUP_ICON: Record<string, React.ReactElement> = {
+  "Cards and daily limits": <FlagOutlined />,
+  "Capital and sizing": <AccountBalanceWalletOutlined />,
+  "Stop, targets and exit": <TrackChangesOutlined />,
+  "Entry window and filters": <ScheduleOutlined />,
+  "Safety pause": <ShieldOutlined />,
+};
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -92,6 +108,7 @@ function Field({ r, d, error, onChange }: { r: Row; d: Draft; error?: string; on
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const tokens = useTokens();
   const q = useQuery({ queryKey: ["settings"], queryFn: async () => unwrap(await api.GET("/api/v1/settings")) });
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [resets, setResets] = useState<Set<string>>(new Set());
@@ -149,10 +166,9 @@ export function SettingsPage() {
   };
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 1100 }}>
+    <Stack spacing={2} sx={{ maxWidth: 1180 }}>
       <Box>
-        <Typography variant="h5">Settings</Typography>
-        <Typography variant="body2" sx={{ opacity: 0.75 }}>
+        <Typography variant="body2" sx={{ color: "text.secondary", maxWidth: 900 }}>
           Sizing, daily limits, the target ladder, the entry window and the safety pause. Saved over the config file and
           used from the next pipeline run (within a minute in session); cards already sent keep their numbers. Learned
           values (score cut-offs, stop distance, RSI limits) change only through{" "}
@@ -160,7 +176,11 @@ export function SettingsPage() {
         </Typography>
       </Box>
 
-      <Paper variant="outlined" sx={{ p: 1.5, position: "sticky", top: 72, zIndex: 2 }}>
+      <Paper variant="outlined" sx={{
+        p: 1.5, position: "sticky", top: 76, zIndex: 2, backdropFilter: "blur(14px)",
+        background: alpha(tokens.raised, 0.88), boxShadow: n ? tokens.shadow : "none",
+        borderColor: n ? alpha(tokens.accent, 0.45) : tokens.border,
+      }}>
         <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
           <Chip size="small" color={overridden ? "primary" : "default"}
             label={overridden ? `${overridden} changed from the file` : "all from the config file"} />
@@ -189,49 +209,63 @@ export function SettingsPage() {
         {blocked && <Alert severity="warning" sx={{ mt: 1 }}>Fix the highlighted values to save.</Alert>}
       </Paper>
 
-      {groups.map((g) => (
-        <Paper key={g} variant="outlined" sx={{ p: 2 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>{g}</Typography>
-          <Table size="small">
-            <TableBody>
-              {rows.filter((r) => r.group === g).map((r) => {
-                const d = r.key in drafts ? drafts[r.key] : toDraft(r, resets.has(r.key) ? r.file_value : r.value);
-                const changed = r.key in pending.changes;
-                return (
-                  <TableRow key={r.key} sx={changed ? { bgcolor: "action.selected" } : undefined}>
-                    <TableCell sx={{ width: "45%", verticalAlign: "top", pt: 1.5 }}>
-                      <Typography variant="body2">{r.meaning}</Typography>
-                      <Typography variant="caption" sx={{ opacity: 0.6, fontFamily: "monospace" }}>{r.key}</Typography>
-                    </TableCell>
-                    <TableCell sx={{ verticalAlign: "top" }}>
-                      <Field r={r} d={d} error={pending.errors[r.key]} onChange={(x) => edit(r.key, x)} />
-                    </TableCell>
-                    <TableCell sx={{ width: 230, verticalAlign: "top", pt: 1.5 }}>
-                      {resets.has(r.key) ? (
-                        <Chip size="small" color="warning" label="back to the file on save" />
-                      ) : r.overridden ? (
-                        <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-                          <Tooltip title={r.updated_at ? `changed ${fmtIst(r.updated_at)}` : ""}>
-                            <Chip size="small" color="primary" variant="outlined" label={`file: ${show(r, r.file_value)}`} />
-                          </Tooltip>
-                          <Tooltip title="Back to the config file value">
-                            <IconButton size="small" onClick={() => toFile(r.key)}><UndoIcon fontSize="small" /></IconButton>
-                          </Tooltip>
-                        </Stack>
-                      ) : (
-                        <Typography variant="caption" sx={{ opacity: 0.6 }}>from the config file</Typography>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </Paper>
-      ))}
+      {groups.map((g) => {
+        const list = rows.filter((r) => r.group === g);
+        const changedHere = list.filter((r) => r.overridden).length;
+        return (
+          <Paper key={g} variant="outlined" sx={{ p: 0, overflow: "hidden" }}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", px: 2.5, py: 1.75, borderBottom: 1, borderColor: "divider" }}>
+              <Box sx={{
+                width: 32, height: 32, borderRadius: "9px", display: "grid", placeItems: "center", color: tokens.mode === "dark" ? "primary.light" : "primary.dark",
+                bgcolor: alpha(tokens.accent, 0.12), "& svg": { fontSize: 18 },
+              }}>{GROUP_ICON[g] ?? <TuneOutlined />}</Box>
+              <Typography variant="subtitle1" sx={{ flex: 1 }}>{g}</Typography>
+              {changedHere > 0 && <Chip size="small" color="primary" label={`${changedHere} changed`} />}
+            </Stack>
+            {list.map((r, i) => {
+              const d = r.key in drafts ? drafts[r.key] : toDraft(r, resets.has(r.key) ? r.file_value : r.value);
+              const changed = r.key in pending.changes;
+              return (
+                <Box key={r.key} sx={{
+                  display: "grid", gap: 2, alignItems: "start", px: 2.5, py: 1.5,
+                  gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 260px 220px" },
+                  borderTop: i ? 1 : 0, borderColor: "divider",
+                  bgcolor: changed ? alpha(tokens.accent, 0.07) : undefined,
+                  boxShadow: changed ? `inset 3px 0 0 ${tokens.accent}` : undefined,
+                  transition: "background-color 120ms",
+                }}>
+                  <Box sx={{ pt: 0.75 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 550 }}>{r.meaning}</Typography>
+                    <Typography variant="caption" sx={{ color: "text.secondary", fontFamily: "ui-monospace, monospace", fontSize: 11 }}>
+                      {r.key}
+                    </Typography>
+                  </Box>
+                  <Box><Field r={r} d={d} error={pending.errors[r.key]} onChange={(x) => edit(r.key, x)} /></Box>
+                  <Box sx={{ pt: 0.75 }}>
+                    {resets.has(r.key) ? (
+                      <Chip size="small" color="warning" label="back to the file on save" />
+                    ) : r.overridden ? (
+                      <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+                        <Tooltip title={r.updated_at ? `changed ${fmtIst(r.updated_at)}` : ""}>
+                          <Chip size="small" color="primary" variant="outlined" label={`file: ${show(r, r.file_value)}`} />
+                        </Tooltip>
+                        <Tooltip title="Back to the config file value">
+                          <IconButton size="small" onClick={() => toFile(r.key)}><UndoIcon fontSize="small" /></IconButton>
+                        </Tooltip>
+                      </Stack>
+                    ) : (
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>config file</Typography>
+                    )}
+                  </Box>
+                </Box>
+              );
+            })}
+          </Paper>
+        );
+      })}
 
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>Change history</Typography>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>Change history</Typography>
         {data.history.length === 0 ? (
           <Typography variant="body2" sx={{ opacity: 0.7 }}>No changes yet: everything runs from the config file.</Typography>
         ) : (

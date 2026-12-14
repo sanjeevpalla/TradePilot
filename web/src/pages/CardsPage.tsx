@@ -6,6 +6,10 @@ import {
 } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
+import CheckCircleRounded from "@mui/icons-material/CheckCircleRounded";
+import TrendingUpRounded from "@mui/icons-material/TrendingUpRounded";
+import TrendingDownRounded from "@mui/icons-material/TrendingDownRounded";
+import { alpha, useTheme } from "@mui/material/styles";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
 import { BiasPanel } from "../components/BiasPanel";
@@ -15,13 +19,37 @@ import { GradeChip } from "./EventsPage";
 const CONVICTION_COLOR: Record<string, "success" | "warning" | "default"> = { High: "success", Medium: "warning", Low: "default" };
 const inr = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
-function Level({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
+type Tone = "primary" | "error" | "success" | "neutral";
+
+/** One price level of the battle plan: a tinted tile with a label, the value and a note. */
+function Level({ label, value, sub, tone = "neutral", done, wide }: {
+  label: string; value: string; sub?: string; tone?: Tone; done?: boolean; wide?: boolean;
+}) {
+  const theme = useTheme();
+  const main = tone === "neutral" ? theme.palette.text.secondary : theme.palette[tone].main;
   return (
-    <Box>
-      <Typography variant="caption" sx={{ opacity: 0.7 }}>{label}</Typography>
-      <Typography variant="h6" sx={{ fontVariantNumeric: "tabular-nums", color, lineHeight: 1.2 }}>{value}</Typography>
-      {sub && <Typography variant="caption" sx={{ opacity: 0.7 }}>{sub}</Typography>}
+    <Box sx={{
+      gridColumn: wide ? { sm: "span 2" } : undefined, p: 1.25, borderRadius: "12px", border: 1,
+      borderColor: alpha(main, done ? 0.6 : 0.2), bgcolor: alpha(main, done ? 0.16 : 0.06),
+    }}>
+      <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>
+        <Typography variant="overline" sx={{ color: "text.secondary", lineHeight: 1.4 }}>{label}</Typography>
+        {done && <CheckCircleRounded sx={{ fontSize: 14, color: main }} />}
+      </Stack>
+      <Typography sx={{
+        fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: 18, letterSpacing: "-0.01em", lineHeight: 1.3,
+        color: tone === "neutral" ? "text.primary" : tone === "primary" ? (theme.palette.mode === "dark" ? "primary.light" : "primary.main") : main,
+      }}>{value}</Typography>
+      {sub && <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>{sub}</Typography>}
     </Box>
+  );
+}
+
+function Meta({ items }: { items: (string | null | false)[] }) {
+  return (
+    <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", columnGap: 1.5, rowGap: 0.5, color: "text.secondary" }}>
+      {items.filter(Boolean).map((x, i) => <Typography key={i} variant="caption">{x}</Typography>)}
+    </Stack>
   );
 }
 
@@ -37,10 +65,17 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
   const worst = long ? c.entry_high : c.entry_low;
   const rr = (x: number) => `${(Math.abs(x - worst) / c.r).toFixed(1)}R`;
   return (
-    <Paper variant="outlined" sx={{ p: 2, borderLeft: 4, borderLeftColor: long ? "success.main" : "error.main" }}>
+    <Paper variant="outlined" sx={{
+      p: { xs: 2, md: 2.5 }, position: "relative", overflow: "hidden",
+      "&::before": {
+        content: '""', position: "absolute", inset: "0 auto 0 0", width: 3,
+        bgcolor: long ? "success.main" : "error.main",
+      },
+    }}>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}>{c.symbol}</Typography>
-        <Chip label={long ? "LONG" : "SHORT"} color={long ? "success" : "error"} />
+        <Typography variant="h5" sx={{ fontWeight: 750, mr: 0.5 }}>{c.symbol}</Typography>
+        <Chip label={long ? "Long" : "Short"} color={long ? "success" : "error"}
+          icon={long ? <TrendingUpRounded /> : <TrendingDownRounded />} />
         <Chip variant="outlined" label={c.setup === "breakout" ? "Breakout" : "Pullback to EMA9 / VWAP"} />
         <Chip color={CONVICTION_COLOR[c.conviction]} label={`${c.conviction} conviction`} />
         <GradeChip grade={c.evidence_grade} />
@@ -51,7 +86,12 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         )}
         <Box sx={{ flex: 1 }} />
         <CardStatusChip status={c.status} />
-        {c.theoretical_r != null && <Typography variant="body2" sx={{ fontWeight: 600 }}>{fmtR(c.theoretical_r)}</Typography>}
+        {c.theoretical_r != null && (
+          <Typography sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums",
+            color: c.theoretical_r > 0 ? "success.light" : c.theoretical_r < 0 ? "error.light" : "text.primary" }}>
+            {fmtR(c.theoretical_r)}
+          </Typography>
+        )}
         {c.seen_at ? (
           <Typography variant="caption" sx={{ opacity: 0.7 }}>seen {fmtIst(c.seen_at)}</Typography>
         ) : (
@@ -60,7 +100,7 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
           </Button>
         )}
       </Stack>
-      <Typography sx={{ mt: 1 }}>
+      <Typography sx={{ mt: 1.25, color: "text.primary", opacity: 0.88, maxWidth: 1100 }}>
         {c.why}
         {c.why_source === "template" && (
           <Tooltip title="Written from the card's numbers (the LLM sentence was off, slow or not grounded)">
@@ -68,29 +108,34 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
           </Tooltip>
         )}
       </Typography>
-      <Stack direction="row" spacing={4} useFlexGap sx={{ mt: 2, flexWrap: "wrap" }}>
-        <Level label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`} sub={`valid until ${fmtIst(c.valid_until)}`} />
-        <Level label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} color="error.main" />
+      <Box sx={{
+        mt: 2, display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))",
+      }}>
+        <Level wide tone="primary" label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`}
+          sub={`valid until ${fmtIst(c.valid_until)}`} />
+        <Level tone="error" label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} />
         {c.targets.map((x, i) => (
-          <Level key={i} label={`TP${i + 1}${i < c.targets_hit ? " ✓" : ""}`} value={inr(x)}
-            sub={`${rr(x)}, then SL to ${i === 0 ? "entry" : `TP${i}`}`} color="success.main" />
+          <Level key={i} tone="success" done={i < c.targets_hit} label={`TP${i + 1} · ${rr(x)}`} value={inr(x)}
+            sub={`then SL to ${i === 0 ? "entry" : `TP${i}`}`} />
         ))}
-        <Level label="Quantity" value={`${c.qty.toLocaleString("en-IN")}`} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
+        <Level label="Quantity" value={c.qty.toLocaleString("en-IN")} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
         {c.capital_free != null && (
           <Level label="Value" value={`₹${inr(c.qty * (c.direction > 0 ? c.entry_high : c.entry_low))}`}
-            sub={`of ₹${inr(c.capital_free)} free when sent`} />
+            sub={`of ₹${inr(c.capital_free)} free`} />
         )}
+      </Box>
+      <Stack spacing={0.5} sx={{ mt: 1.5 }}>
+        <Meta items={[
+          `Book ~${Math.floor(c.qty / c.targets.length).toLocaleString("en-IN")} shares at each target`,
+          `ladder ends at ${c.targets_basis}`, "the stop moves up after each target",
+          `flat by ${fmtIst(c.force_exit_at)}`,
+        ]} />
+        <Meta items={[
+          `S ${c.s.toFixed(2)}`, `T ${c.t.toFixed(2)}`, `Score ${c.score.toFixed(2)}`, `bias ${c.bias_label ?? "n/a"}`,
+          `regime ${c.regime ?? "n/a"}`, `reaction ${c.reaction_state ?? "n/a"}`, `issued ${fmtIst(c.approved_at)}`,
+        ]} />
       </Stack>
-      <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.75 }}>
-        Book an equal part (~{Math.floor(c.qty / c.targets.length).toLocaleString("en-IN")} shares) at each target ·
-        ladder ends at {c.targets_basis} · after each target the stop moves up
-      </Typography>
-      <Typography variant="caption" sx={{ display: "block", mt: 1.5, opacity: 0.75 }}>
-        S {c.s.toFixed(2)} · T {c.t.toFixed(2)} · Score {c.score.toFixed(2)} · bias {c.bias_label ?? "n/a"} · regime{" "}
-        {c.regime ?? "n/a"} · reaction {c.reaction_state ?? "n/a"} · issued {fmtIst(c.approved_at)} · flat by{" "}
-        {fmtIst(c.force_exit_at)}
-      </Typography>
-      <Button size="small" sx={{ mt: 1 }} onClick={() => setOpen(!open)}
+      <Button size="small" sx={{ mt: 1, ml: -1 }} onClick={() => setOpen(!open)}
         endIcon={open ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}>
         Chart & journal
       </Button>

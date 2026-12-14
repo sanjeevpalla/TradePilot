@@ -7,7 +7,7 @@ import {
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import { api, unwrap, type Schemas } from "../api/client";
-import { fmtIst } from "../format";
+import { fmtDay, fmtIst, fmtTime } from "../format";
 import { CardDetail, CardStatusChip, fmtR } from "../components/CardDetail";
 
 const isoDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -33,7 +33,8 @@ function Row({ e }: { e: Schemas["JournalEntry"] }) {
             {open ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
           </IconButton>
         </TableCell>
-        <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtIst(c.approved_at)}</TableCell>
+        <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtDay(c.trading_day)}</TableCell>
+        <TableCell sx={{ whiteSpace: "nowrap" }}>{fmtTime(c.approved_at)}</TableCell>
         <TableCell sx={{ fontWeight: 600 }}>{c.symbol}</TableCell>
         <TableCell>{c.direction > 0 ? "Long" : "Short"}</TableCell>
         <TableCell>{c.conviction}</TableCell>
@@ -46,7 +47,7 @@ function Row({ e }: { e: Schemas["JournalEntry"] }) {
         </TableCell>
       </TableRow>
       <TableRow>
-        <TableCell colSpan={10} sx={{ py: 0, borderBottom: open ? undefined : 0 }}>
+        <TableCell colSpan={11} sx={{ py: 0, borderBottom: open ? undefined : 0 }}>
           <Collapse in={open} unmountOnExit>
             <Box sx={{ pb: 2 }}>
               <Typography variant="body2" sx={{ mt: 1 }}>{c.why}</Typography>
@@ -161,6 +162,7 @@ export function JournalPage() {
             <TableHead>
               <TableRow>
                 <TableCell />
+                <TableCell>Date</TableCell>
                 <TableCell>Issued</TableCell>
                 <TableCell>Stock</TableCell>
                 <TableCell>Side</TableCell>
@@ -176,7 +178,7 @@ export function JournalPage() {
               {rows.map((e) => <Row key={e.card.id} e={e} />)}
               {!q.isLoading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={10}>
+                  <TableCell colSpan={11}>
                     <Typography sx={{ opacity: 0.7, py: 2 }}>No cards in this range.</Typography>
                   </TableCell>
                 </TableRow>

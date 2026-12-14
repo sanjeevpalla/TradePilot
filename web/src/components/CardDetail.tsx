@@ -6,7 +6,7 @@ import {
 } from "@mui/material";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
-import { DOWN, UP } from "../theme";
+import { useTokens } from "../theme";
 import { CandleChart, type Level } from "./CandleChart";
 
 const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error" | "warning"> = {
@@ -48,13 +48,14 @@ function CardChart({ c }: { c: Schemas["TradeCardOut"] }) {
       })),
     refetchInterval: days <= 2 ? 60_000 : false,
   });
+  const tokens = useTokens();
   const bars = useMemo(() => (q.data ?? []).filter((b) => IST_DAY(b.ts) === c.trading_day), [q.data, c.trading_day]);
   const levels: Level[] = useMemo(() => [
-    { price: c.entry_high, color: "#58a6ff", title: "entry", dashed: true },
-    { price: c.entry_low, color: "#58a6ff", title: "entry", dashed: true },
-    { price: c.sl, color: DOWN, title: "SL" },
-    ...c.targets.map((x, i) => ({ price: x, color: UP, title: `TP${i + 1}`, dashed: i < c.targets.length - 1 })),
-  ], [c]);
+    { price: c.entry_high, color: tokens.accent, title: "entry", dashed: true },
+    { price: c.entry_low, color: tokens.accent, title: "entry", dashed: true },
+    { price: c.sl, color: tokens.down, title: "SL" },
+    ...c.targets.map((x, i) => ({ price: x, color: tokens.up, title: `TP${i + 1}`, dashed: i < c.targets.length - 1 })),
+  ], [c, tokens]);
   if (q.error) return <Alert severity="error">{q.error.message}</Alert>;
   if (!q.isLoading && bars.length === 0)
     return <Typography variant="body2" sx={{ opacity: 0.7 }}>No candles recorded for {c.symbol} on {c.trading_day}.</Typography>;

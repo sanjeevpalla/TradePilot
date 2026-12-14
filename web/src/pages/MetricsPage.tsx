@@ -304,8 +304,8 @@ export function MetricsPage() {
       )}
 
       {p && (
-        <Stack direction={{ xs: "column", lg: "row" }} spacing={2}>
-          <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+        <Stack direction={{ xs: "column", xl: "row" }} spacing={2}>
+          <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Go-live gates</Typography>
             <Table size="small">
               <TableBody>
@@ -316,13 +316,13 @@ export function MetricsPage() {
                     </TableCell>
                     <TableCell>{g.name}</TableCell>
                     <TableCell sx={{ opacity: 0.75 }}>{g.target}</TableCell>
-                    <TableCell sx={num0}>{g.value}</TableCell>
+                    <TableCell sx={{ ...num0, whiteSpace: "nowrap" }}>{g.value}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </Paper>
-          <Paper variant="outlined" sx={{ p: 2, flex: 1 }}>
+          <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0, overflowX: "auto" }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>By month</Typography>
             <Table size="small">
               <TableHead><TableRow><TableCell>Month</TableCell>{PERF_HEAD.map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>

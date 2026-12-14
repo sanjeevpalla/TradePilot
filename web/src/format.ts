@@ -13,6 +13,21 @@ export function fmtIst(iso: string | null | undefined): string {
   return dayFmt.format(d) === dayFmt.format(new Date()) ? timeFmt.format(d) : dateTimeFmt.format(d);
 }
 
+const dayNameFmt = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "UTC", weekday: "short", day: "2-digit", month: "short", year: "numeric",
+});
+
+/** "Mon, 14 Dec 2026" for a trading day ("2026-12-14"). */
+export function fmtDay(day: string | null | undefined): string {
+  if (!day) return "—";
+  return dayNameFmt.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** "14:32" in IST, whatever the day. */
+export function fmtTime(iso: string | null | undefined): string {
+  return iso ? timeFmt.format(new Date(iso)) : "—";
+}
+
 export function fmtAgo(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return "never";
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));

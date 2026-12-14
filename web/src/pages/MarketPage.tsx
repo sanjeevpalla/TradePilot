@@ -9,12 +9,13 @@ import { api, unwrap } from "../api/client";
 import { CandleChart } from "../components/CandleChart";
 import { useHealth } from "../components/Layout";
 import { fmtInt, fmtPct, fmtPrice } from "../format";
-import { DOWN, UP } from "../theme";
+import { useTokens } from "../theme";
 
 const INTERVALS = ["1m", "5m", "15m", "1d"] as const;
 type Interval = (typeof INTERVALS)[number];
 
 export function MarketPage() {
+  const tokens = useTokens();
   const [params, setParams] = useSearchParams();
   const symbol = params.get("symbol") ?? "NIFTY";
   const interval = (params.get("interval") as Interval | null) ?? "5m";
@@ -76,7 +77,7 @@ export function MarketPage() {
                   <TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
                     {fmtPrice(r.ltp)}
                   </TableCell>
-                  <TableCell align="right" sx={{ color: r.change_pct == null ? undefined : r.change_pct >= 0 ? UP : DOWN }}>
+                  <TableCell align="right" sx={{ color: r.change_pct == null ? undefined : r.change_pct >= 0 ? tokens.up : tokens.down }}>
                     {fmtPct(r.change_pct)}
                   </TableCell>
                 </TableRow>
