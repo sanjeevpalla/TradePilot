@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     calendar = TradingCalendar()
     async with sessions() as s:
-        calendar.load(await ref_repo.holidays(s, loaded.config.calendar.segment))
+        await ref_repo.load_calendar(s, calendar, loaded.config.calendar.segment)
     app.state.tp = AppState(settings, loaded, sessions, redis, SystemClock(), calendar, LoginThrottle())
     yield
     await redis.aclose()

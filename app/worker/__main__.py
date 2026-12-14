@@ -47,7 +47,7 @@ async def main() -> None:
     calendar = TradingCalendar()
     async with sessions.begin() as s:
         await ref_repo.ensure_config_version(s, loaded.version, loaded.text)
-        calendar.load(await ref_repo.holidays(s, cfg.calendar.segment))
+        await ref_repo.load_calendar(s, calendar, cfg.calendar.segment)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

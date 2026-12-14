@@ -110,6 +110,19 @@ def health_problems(
     return out
 
 
+def special_session_problems(specials) -> dict[str, str]:
+    """Upcoming special sessions marked by NSE without configured times: the feed cannot record them."""
+    return {
+        f"calendar:special:{sp.date}": (
+            f"special session on <b>{sp.date:%d %b %Y}</b> ({html.escape(sp.description or 'NSE')}) "
+            "has no times: "
+            "add them to calendar.special_sessions in config/tradepilot.yaml (from NSE's circular)"
+        )
+        for sp in specials
+        if sp.open is None or sp.close is None
+    }
+
+
 def kite_reminder_text(dashboard_url: str) -> str:
     return (
         "🔑 Kite is <b>not logged in</b> yet: no cards without a session. Log in on the System page: "
@@ -145,5 +158,5 @@ def no_trade_day_text(reasons: list[str] | None) -> str:
 
 __all__ = [
     "BAD_KEY", "gap_text", "health_problems", "kite_reminder_text", "no_trade_day_text", "problems",
-    "transitions",
+    "special_session_problems", "transitions",
 ]  # fmt: skip

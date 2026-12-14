@@ -77,13 +77,15 @@ def _at(day: date, t: time) -> datetime:
 
 class MarketDataService:
     def __init__(
-        self, instruments: list[StreamInstrument], cfg: AppConfig, sink: CandleSink, source: str = "kite"
-    ):
+        self, instruments: list[StreamInstrument], cfg: AppConfig, sink: CandleSink, source: str = "kite",
+        hours: tuple[time, time] | None = None,  # a special session's times instead of the normal session
+    ):  # fmt: skip
         self.by_token = {i.token: i for i in instruments}
         self.cfg = cfg
         self.md = cfg.market_data
         self.sink = sink
-        self.builder = MinuteBarBuilder(cfg.session.market_open, cfg.session.market_close, source)
+        o, c = hours or (cfg.session.market_open, cfg.session.market_close)
+        self.builder = MinuteBarBuilder(o, c, source)
         self.agg = Aggregator()
         self._ltp: dict[str, float] = {}
         self._last_ltp_flush: datetime | None = None
@@ -424,10 +426,18 @@ async def run_market_data(
     while not stop.is_set():
         now = clock.now()
         today = now.astimezone(IST).date()
-        window_start, window_end = _at(today, md.stream_window[0]), _at(today, md.stream_window[1])
-        if not (calendar.is_trading_day(today) and window_start <= now < window_end):
+        hours = calendar.market_hours(today, s.market_open, s.market_close)
+        special = hours is not None and not calendar.is_trading_day(today)
+        if special:  # Muhurat or another special session: stream it, 10 minutes either side
+            assert hours is not None
+            window_start = _at(today, hours[0]) - timedelta(minutes=10)
+            window_end = _at(today, hours[1]) + timedelta(minutes=10)
+        else:
+            window_start, window_end = _at(today, md.stream_window[0]), _at(today, md.stream_window[1])
+        if hours is None or not (window_start <= now < window_end):
             await _sleep(stop, 30)
             continue
+        open_t, close_t = hours
 
         sess = await store.load("kite", now)
         if sess is None:
@@ -448,15 +458,15 @@ async def run_market_data(
             if not instruments:
                 await refresh_reference(sessions, kite, cfg, today)
                 instruments = await load_stream_instruments(sessions, today)
-            service = MarketDataService(instruments, cfg, sink)
-            session_open = _at(today, s.market_open)
+            service = MarketDataService(instruments, cfg, sink, hours=hours)
+            if special:
+                log.info("special session: streaming", extra={"open": str(open_t), "close": str(close_t)})
+            session_open = _at(today, open_t)
             if now > session_open + timedelta(minutes=1) and _time.monotonic() - last_gapfill > 600:
                 last_gapfill = _time.monotonic()
-                end = min(floor_ts(now, 1), _at(today, s.market_close))
+                end = min(floor_ts(now, 1), _at(today, close_t))
                 gapfill = asyncio.create_task(
-                    fill_from_kite(
-                        sessions, kite, instruments, session_open, end, False, s.market_open, s.market_close
-                    )
+                    fill_from_kite(sessions, kite, instruments, session_open, end, False, open_t, close_t)
                 )
             dropped = await _run_connection(service, cfg, api_key, sess.access_token, clock, stop, window_end)
             failures = 0 if service.last_tick_at else failures + 1

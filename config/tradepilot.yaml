@@ -406,6 +406,11 @@ calendar:
   url: https://www.nseindia.com/api/holiday-master?type=trading
   segment: CM
   refresh_interval_s: 86400
+  # Special sessions (HLD §5.1.4): NSE marks the Muhurat day in its holiday list with "*" and announces the
+  # times by circular; add them here so the live feed records the session. No cards in special sessions.
+  # Example:  - {date: 2026-11-08, open: "18:00", close: "19:00", description: Muhurat trading}
+  special_sessions: []
+  special_warn_days: 7   # alert when a marked special session this close has no times here
 
 # Market data (HLD §5.1 "Market data", §5.1.3, §11). Kite is the main feed; Fyers is backfill now,
 # backup live feed later (build order in §5.1.3).

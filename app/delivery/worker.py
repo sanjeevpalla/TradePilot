@@ -147,6 +147,7 @@ async def check_alerts(
         clock_offset=await clock.offset_now(cfg, redis) if clock is not None else None,
         inferred=inferred, inferred_base=inferred_base, llm=llm, db_error=db_error,
     )  # fmt: skip
+    bad |= alerts.special_session_problems(calendar.upcoming_specials(day, cfg.calendar.special_warn_days))
     for msg in await alerts.transitions(redis, bad):
         await notifier.once(f"alert:{abs(hash(msg)) % 10**8}:{local:%Y%m%d%H%M}", msg)
     if (

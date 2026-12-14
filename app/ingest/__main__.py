@@ -43,7 +43,7 @@ async def refresh_calendar_once(
     except (FetchError, ValueError) as e:
         log.error("trading calendar refresh failed", extra={"error": str(e), "alert": True})
     async with sessions() as s:  # stored rows are used even when today's fetch failed
-        cal.load(await ref_repo.holidays(s, cfg.calendar.segment))
+        await ref_repo.load_calendar(s, cal, cfg.calendar.segment)
 
 
 async def refresh_calendar(

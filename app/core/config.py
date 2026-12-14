@@ -209,10 +209,23 @@ class DatasetConfig(_Strict):
         return self.interval_s[tier]
 
 
+class SpecialSessionConfig(_Strict):
+    """A special session (Muhurat trading, a weekend budget session): NSE announces its times by circular."""
+
+    date: date
+    open: time
+    close: time
+    description: str = "special session"
+
+    _hhmm = field_validator("open", "close", mode="before")(_parse_hhmm)
+
+
 class CalendarConfig(_Strict):
     url: str
     segment: str = "CM"
     refresh_interval_s: int = 86_400
+    special_sessions: list[SpecialSessionConfig] = Field(default_factory=list)
+    special_warn_days: int = 7  # alert when a marked special session this close has no times configured
 
 
 CandleInterval = Literal["1m", "5m", "15m", "1d"]

@@ -248,6 +248,12 @@ candles with gaps and flat bars, to 1e-9. ADX now starts on the second bar as `t
 TradingView 5-minute chart (EMA 9 / 21, RSI 14, ATR 14, DMI 14 / 14, session VWAP):
 `uv run python -m app.quant RELIANCE --at "2026-12-14 11:00" --bars 12`.
 
+**Milestone 17 — Special sessions.** The Muhurat day NSE marks with "*" in its holiday list is stored as a
+special session. When NSE's circular gives the times, add them to `calendar.special_sessions` in
+`config/tradepilot.yaml` (format: `- {date: 2026-11-08, open: "18:00", close: "19:00", description: Muhurat}`),
+then restart the ingestor: the live feed records the session (log in to Kite that day too). No cards are
+issued in special sessions. A Telegram alert reminds you a week ahead if a marked session has no times.
+
 ## Run
 
 ```bash

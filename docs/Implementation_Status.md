@@ -63,7 +63,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 13 | Reference data correctness | `1604b2b` | Split / bonus back-adjustment on read (`market_repo.adjust`, `candles_as_of`, `candles_range`), applied only where the stored series still jumps across the ex-date (already-adjusted history left alone); change % on the ex-date against the adjusted close; `universe.adv_cr` = 30-session average traded value (bhavcopy turnover, else daily candles, ≥ 5 sessions), so veto 6 is active |
 | 14 | Observability | `ffd7294` | `/metrics` (Prometheus, `app/metrics/exporter.py`, built per scrape from Redis and Postgres), `prometheus` (90 days, alert rules in `ops/prometheus/alerts.yml`) and `grafana` (provisioned TradePilot dashboard, `scripts/build_grafana_dashboard.py`) containers; LLM traces from `llm_call` through the read-only role `tp_readonly` (migration 0017) instead of Langfuse; prompt delimiters can no longer be opened or closed by news text |
 | 15 | CI | `4563500` | `.github/workflows/ci.yml`: ruff format and lint, import contracts, migrations and the full test suite on an empty TimescaleDB + Redis, committed OpenAPI schema and Grafana dashboard up to date, web type check and build, both Docker images built (nothing pushed or deployed) |
-| 16 | Indicator correctness | (this commit) | `tests/pine_ref.py` ports TradingView's Pine definitions bar by bar (`ta.ema`, `ta.rma`, `ta.tr`, `ta.atr`, `ta.rsi`, `ta.dmi`, `ta.vwap`); every indicator held to it at 1e-9 on random candles with gaps and flat bars; fix: RMA seeds on the first full window without a gap and DMI / ADX start on the second bar with `fixnan`, as in Pine (ADX moved up to 0.34% on a 60-bar window, unchanged on the 225-bar and 22-day windows used live); `python -m app.quant SYMBOL` prints the values bar by bar for the side-by-side check on a TradingView chart |
+| 16 | Indicator correctness | `b279057` | `tests/pine_ref.py` ports TradingView's Pine definitions bar by bar (`ta.ema`, `ta.rma`, `ta.tr`, `ta.atr`, `ta.rsi`, `ta.dmi`, `ta.vwap`); every indicator held to it at 1e-9 on random candles with gaps and flat bars; fix: RMA seeds on the first full window without a gap and DMI / ADX start on the second bar with `fixnan`, as in Pine (ADX moved up to 0.34% on a 60-bar window, unchanged on the 225-bar and 22-day windows used live); `python -m app.quant SYMBOL` prints the values bar by bar for the side-by-side check on a TradingView chart |
+| 17 | Special sessions | (this commit) | NSE's holiday list marks the Muhurat day ("*"): stored as `session_type = special`; times from `calendar.special_sessions` (NSE's circular), also for sessions not in the list (a weekend budget day); the live feed streams the special session's hours and builds bars as usual; no pipeline runs or cards in it (not a trading day, HLD default); Telegram alert when a marked session within 7 days has no times |
 
 ---
 
@@ -175,7 +176,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | EOD archives | ✅ | Bhavcopy, delivery, F&O bhavcopy, bulk/block deals |
 | Screeners | ⛔ | Chartink, access to confirm |
 | Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; sector and sector index from NSE index files ✅; **30-day ADV not computed** (`universe.adv_cr` empty); price bands ⬜ |
-| Trading calendar | 🟡 | NSE holiday list, refreshed daily ✅; special sessions (Muhurat) not marked |
+| Trading calendar | ✅ | NSE holiday list, refreshed daily; special sessions (Muhurat) marked, times from config, recorded by the live feed, no cards (M17) |
 | Corporate actions | 🟡 | Stored with split/bonus adjustment factors ✅; back-adjustment of stored candles ⬜ |
 | Corporate events | ✅ | |
 
@@ -442,7 +443,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 1. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 2. **Go live on market data**: keys, first login, Fyers backfill; verify candles against Kite and Fyers.
-3. **Reference gaps**: ~~30-day ADV in `universe`~~, ~~candle back-adjustment from corporate actions~~ (M13); special sessions (Muhurat) in the calendar.
+3. **Reference gaps**: ~~30-day ADV in `universe`~~, ~~candle back-adjustment from corporate actions~~ (M13); ~~special sessions (Muhurat) in the calendar~~ (M17).
 4. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ built in 5b (needs candles); ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10; ~~latency budget and realistic fills~~ done in 11; ~~failure handling~~ done in 12. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
 5. **Telegram**: set `TP_TELEGRAM_BOT_TOKEN` and `TP_TELEGRAM_CHAT_ID` in `.env`; until then cards and every alert (M7, M12) reach only the dashboard and the log.
 6. Then the HLD build order: intelligence → strategy → vetoes → cards → LangGraph pipeline → replay.
