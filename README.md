@@ -242,6 +242,12 @@ request: ruff format and lint, the import contracts, all migrations and the full
 TimescaleDB and Redis, a check that `web/openapi.json` and the Grafana dashboard are regenerated, the web type
 check and build, and both Docker images. Nothing is pushed or deployed.
 
+**Milestone 16 — Indicator correctness (Spec v2 §8.1).** Every indicator is tested bar by bar against a port of
+TradingView's Pine definitions (`tests/pine_ref.py`: EMA, RMA, true range, ATR, RSI, DMI / ADX, VWAP) on random
+candles with gaps and flat bars, to 1e-9. ADX now starts on the second bar as `ta.dmi` does. To compare with a
+TradingView 5-minute chart (EMA 9 / 21, RSI 14, ATR 14, DMI 14 / 14, session VWAP):
+`uv run python -m app.quant RELIANCE --at "2026-12-14 11:00" --bars 12`.
+
 ## Run
 
 ```bash

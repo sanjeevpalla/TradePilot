@@ -1,5 +1,6 @@
 """Quant indicators and T (Spec v2 §8). RSI is checked against Wilder's worked example as published by
-StockCharts; EMA, ATR and ADX against plain reference loops written from the textbook definitions."""
+StockCharts; EMA and ATR against plain reference loops; ADX and the rest against Pine in
+test_indicators_pine.py."""
 
 from __future__ import annotations
 
@@ -67,32 +68,7 @@ def test_atr_is_wilder_smoothed_true_range():
     assert a[13:] == pytest.approx(ref[13:])
 
 
-def test_adx_reference_loop():
-    _, h, lo, c, _ = candles(80)
-    n = 14
-    got = ind.adx(h, lo, c, n)
-
-    def rma(xs):
-        out = [math.nan] * (n - 1) + [sum(xs[:n]) / n]
-        for x in xs[n:]:
-            out.append((out[-1] * (n - 1) + x) / n)
-        return out
-
-    tr = [h[0] - lo[0]] + [
-        max(h[i] - lo[i], abs(h[i] - c[i - 1]), abs(lo[i] - c[i - 1])) for i in range(1, len(c))
-    ]
-    pdm, mdm = [0.0], [0.0]
-    for i in range(1, len(c)):
-        up, dn = h[i] - h[i - 1], lo[i - 1] - lo[i]
-        pdm.append(up if up > dn and up > 0 else 0.0)
-        mdm.append(dn if dn > up and dn > 0 else 0.0)
-    atr_, p, m = rma(tr), rma(pdm), rma(mdm)
-    dx = [abs(100 * p[i] / atr_[i] - 100 * m[i] / atr_[i]) / (100 * p[i] / atr_[i] + 100 * m[i] / atr_[i])
-          for i in range(n - 1, len(c))]  # fmt: skip
-    ref = rma(dx)
-    assert got[2 * n - 2 :] == pytest.approx([100 * x for x in ref[n - 1 :]])
-    assert np.isnan(got[: 2 * n - 2]).all()
-    assert ((got[2 * n - 2 :] >= 0) & (got[2 * n - 2 :] <= 100)).all()
+# ADX, DMI, RSI, ATR, EMA and VWAP against TradingView's Pine definitions: tests/test_indicators_pine.py
 
 
 def test_vwap_session_anchored():

@@ -3,8 +3,12 @@ match its charts within ±0.5% on the same candles (Spec v2 §8.1 release rule):
 
 - EMA: alpha = 2 / (n + 1), seeded with the first value (``ta.ema``).
 - RMA (Wilder): alpha = 1 / n, seeded with the simple mean of the first n values (``ta.rma``); used by RSI,
-  ATR and ADX.
-- ATR: RMA of the true range; the first bar's true range is high - low.
+  ATR and ADX. As in Pine, the seed is the first window of n values with no gap (NaN), and a gap re-seeds.
+- ATR: RMA of the true range; the first bar's true range is high - low (``ta.tr(true)``).
+- DMI / ADX: as ``ta.dmi``: the first bar has no change and no true range (``ta.tr``), so the smoothing
+  starts on the second bar; +DI / -DI carry the last value over a 0 / 0 bar (``fixnan``).
+
+``tests/pine_ref.py`` ports Pine's documented definitions bar by bar; the tests hold these to 1e-9.
 
 Arrays are float64, oldest first. Values before an indicator is defined are NaN.
 """
@@ -38,11 +42,21 @@ def ema(x: ArrayLike, n: int) -> F:
 def rma(x: ArrayLike, n: int) -> F:
     x = _a(x)
     out = np.full_like(x, np.nan)
-    if x.size < n:
-        return out
-    out[n - 1] = x[:n].mean()
-    for i in range(n, x.size):
-        out[i] = (out[i - 1] * (n - 1) + x[i]) / n
+    for i in range(n - 1, x.size):
+        if np.isnan(out[i - 1]) if i > 0 else True:
+            win = x[i - n + 1 : i + 1]
+            out[i] = win.mean() if not np.isnan(win).any() else np.nan  # seed: ta.sma(src, n)
+        else:
+            out[i] = (out[i - 1] * (n - 1) + x[i]) / n
+    return out
+
+
+def _fixnan(x: F) -> F:
+    """Pine ``fixnan``: a NaN after the first value takes the last value before it."""
+    out = x.copy()
+    for i in range(1, out.size):
+        if np.isnan(out[i]):
+            out[i] = out[i - 1]
     return out
 
 
@@ -80,19 +94,17 @@ def dmi(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> tuple[F, F, F
     down = np.concatenate(([np.nan], -np.diff(lo)))
     plus_dm = np.where((up > down) & (up > 0), up, 0.0)
     minus_dm = np.where((down > up) & (down > 0), down, 0.0)
-    plus_dm[0] = minus_dm[0] = 0.0
-    tr = rma(true_range(h, lo, c), n)
+    plus_dm[0] = minus_dm[0] = np.nan  # ta.change is na on the first bar
+    tr = true_range(h, lo, c)
+    if tr.size:
+        tr[0] = np.nan  # ta.tr (handle_na = false)
+    trur = rma(tr, n)
     with np.errstate(divide="ignore", invalid="ignore"):
-        plus = 100 * rma(plus_dm, n) / tr
-        minus = 100 * rma(minus_dm, n) / tr
+        plus = _fixnan(100 * rma(plus_dm, n) / trur)
+        minus = _fixnan(100 * rma(minus_dm, n) / trur)
         s = plus + minus
         dx = np.abs(plus - minus) / np.where(s == 0, 1, s)
-    out = np.full_like(h, np.nan)
-    ok = ~np.isnan(dx)
-    if ok.any():
-        first = int(np.argmax(ok))
-        out[first:] = 100 * rma(dx[first:], n)
-    return plus, minus, out
+    return plus, minus, 100 * rma(dx, n)
 
 
 def adx(h: ArrayLike, lo: ArrayLike, c: ArrayLike, n: int = 14) -> F:
