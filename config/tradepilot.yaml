@@ -663,6 +663,7 @@ delivery:
   telegram: true             # needs TP_TELEGRAM_BOT_TOKEN and TP_TELEGRAM_CHAT_ID
   no_trade_day_at: "09:20"
   kite_login_check_at: "09:00"
+  paper_auto_take: true      # paper trading: tracker fills journalled as Taken; set false for real money
 
 # Metrics, costs, gates and kill switch (Spec v2 §14, HLD §10.2).
 metrics:

@@ -103,3 +103,37 @@ def test_realistic_fill_waits_for_the_trader():
     # never touched at all: expired as before
     bs = bars(*[(101.5, 102.0)] * 50)
     assert track(late, bs, now_after(bs)).status == "expired"
+
+
+def test_paper_journal_takes_the_card_at_the_tracker_fills():
+    from types import SimpleNamespace
+
+    from app.db.models import Journal
+    from app.delivery.tracking import paper_journal, paper_may_write
+
+    card = SimpleNamespace(qty=90, r=2.0)
+    bs = bars((100.5, 101), (99.8, 100.4))
+    assert paper_journal(card, LONG, track(LONG, bars((100.5, 101)), T0 + timedelta(minutes=2))) is None
+    v = paper_journal(card, LONG, track(LONG, bs, now_after(bs)))
+    assert v == {"taken": True, "source": "paper", "order_ts": bs[1].ts, "entry_fill_ts": bs[1].ts,
+                 "entry_fill": 100.0, "entry_qty": 90}  # fmt: skip
+    bs = bars((99.5, 100.2), (100.5, 104.1), (99.9, 103.0))  # TP1, then back to entry: +2/3 R
+    v = paper_journal(card, LONG, track(LONG, bs, now_after(bs)))
+    assert v["exit_reason"] == "break_even" and v["exit_qty"] == 90
+    assert v["r_multiple"] == pytest.approx(2 / 3, abs=1e-3) and v["exit_fill"] == pytest.approx(
+        101.334, abs=1e-3
+    )
+    assert v["pnl"] == pytest.approx(2 / 3 * 2 * 90, abs=0.5)
+    bs = bars((100.0, 100.8), (101.9, 102.5))  # Short: stopped at 102 from the worst fill 100
+    v = paper_journal(card, SHORT, track(SHORT, bs, now_after(bs)))
+    assert (
+        v["entry_fill"] == 100.0
+        and v["exit_fill"] == 102.0
+        and v["pnl"] == -180.0
+        and v["exit_reason"] == "sl"
+    )
+    # the trader's own Taken / Skipped and Kite fills are never overwritten
+    assert paper_may_write(None) and paper_may_write(Journal(source="paper", taken=True))
+    assert paper_may_write(Journal(source="manual", taken=None))  # only notes so far
+    assert not paper_may_write(Journal(source="manual", taken=False))
+    assert not paper_may_write(Journal(source="kite", taken=None))

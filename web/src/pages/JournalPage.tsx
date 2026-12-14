@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Box, Chip, Collapse, IconButton, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Typography,
+  TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
@@ -40,7 +40,14 @@ function Row({ e }: { e: Schemas["JournalEntry"] }) {
         <TableCell>{c.conviction}</TableCell>
         <TableCell><CardStatusChip status={c.status} /></TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtR(c.theoretical_r)}</TableCell>
-        <TableCell>{j?.taken == null ? "–" : j.taken ? "Taken" : "Skipped"}</TableCell>
+        <TableCell sx={{ whiteSpace: "nowrap" }}>
+          {j?.taken == null ? "–" : j.taken ? "Taken" : "Skipped"}
+          {j?.source === "paper" && (
+            <Tooltip title="Taken automatically at the tracker's fills (paper trading)">
+              <Chip size="small" label="paper" sx={{ ml: 0.75 }} />
+            </Tooltip>
+          )}
+        </TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtR(j?.r_multiple)}</TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>
           {j?.pnl == null ? "–" : `₹${j.pnl.toLocaleString("en-IN")}`}

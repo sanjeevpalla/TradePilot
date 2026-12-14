@@ -282,7 +282,12 @@ async def trader_delays(s: AsyncSession) -> list[float]:
         select(Candidate.reaction, Journal.entry_fill_ts)
         .join(TradeCard, TradeCard.candidate_id == Candidate.id)
         .join(Journal, Journal.card_id == TradeCard.id)
-        .where(Journal.taken.is_(True), Journal.entry_fill_ts.is_not(None), TradeCard.replay_id.is_(None))
+        .where(
+            Journal.taken.is_(True),
+            Journal.entry_fill_ts.is_not(None),
+            TradeCard.replay_id.is_(None),
+            Journal.source != "paper",  # the trader's own delay only
+        )
     )
     out = []
     for rx, fill in (await s.execute(stmt)).all():

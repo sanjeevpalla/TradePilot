@@ -26,6 +26,7 @@ from app.db.models import (
     Replay,
     TradeCard,
 )
+from app.db.repos import delivery as repo_delivery
 from app.db.repos import learning as learning_repo
 from app.db.repos import strategy as strategy_repo
 from app.delivery.deliver import Notifier, deliver_new_cards
@@ -194,11 +195,23 @@ async def _delivery(sm, cfg, t):
                    c=(lo + hi) / 2, volume=100, oi=None, source="test")
             for i, (lo, hi) in enumerate(hl)
         )  # fmt: skip
-    # one minute in: only the trigger is visible (point in time)
-    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=1, seconds=3))
+    # one minute in: only the trigger is visible (point in time); paper trading takes it into the journal
+    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=1, seconds=3), auto_take=True)
     assert [x.status for x in ch] == ["triggered"]
-    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=4))
+    async with sm() as s:
+        j = await s.get(Journal, c.id)
+        assert j.taken and j.source == "paper" and j.entry_fill == c.entry_high and j.entry_qty == c.qty
+        assert j.entry_fill_ts == start and j.exit_fill is None
+        assert await strategy_repo.taken_count(s, DAY, start) == 1  # paper fills count for the card limit
+    ch = await track_cards(sm, cfg, DAY, start + timedelta(minutes=4), auto_take=True)
     assert [x.status for x in ch] == [*hits, "target"]
+    async with sm() as s:
+        j = await s.get(Journal, c.id)
+        c = await s.get(TradeCard, c.id)
+        assert j.exit_reason == "target" and j.exit_qty == c.qty and j.r_multiple == c.theoretical_r
+        assert j.pnl == pytest.approx(c.theoretical_r * c.r * c.qty, abs=0.01)
+        assert j.exit_fill == pytest.approx(c.entry_high + c.theoretical_r * c.r, abs=1e-3)
+        assert await repo_delivery.fill_delays(s) == []  # paper fills are not the trader's delay
     assert await track_cards(sm, cfg, DAY, start + timedelta(minutes=5)) == []  # final: nothing more
     async with sm() as s:
         c = await s.get(TradeCard, c.id)
@@ -235,7 +248,9 @@ async def _delivery(sm, cfg, t):
     assert out == {"fills": 2, "new": 2, "matched": 2}
     async with sm() as s:
         j = await s.get(Journal, c.id)
-        assert j.taken and j.entry_qty == c.qty and j.exit_reason == "target"
+        assert (
+            j.taken and j.entry_qty == c.qty and j.exit_reason == "target" and j.source == "kite"
+        )  # Kite wins
         assert j.r_multiple == pytest.approx((tps[-1] - c.entry_high) / c.r, abs=1e-3)
     again = await sync_journal(sm, kite, DAY, start + timedelta(minutes=6), cfg.delivery.match_window_min)
     assert again == {"fills": 2, "new": 0, "matched": 0}

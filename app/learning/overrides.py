@@ -62,9 +62,10 @@ class Setting:
 
 
 _CARDS, _SIZE, _EXIT = "Cards and daily limits", "Capital and sizing", "Stop, targets and exit"
-_ENTRY, _SAFE = "Entry window and filters", "Safety pause"
+_ENTRY, _SAFE, _EXEC = "Entry window and filters", "Safety pause", "Execution"
 S = Setting
-# dotted key -> setting; all read by the strategy pipeline on every run (the effective config)
+# dotted key -> setting; read by the strategy pipeline on every run (the effective config), and
+# delivery.paper_auto_take by the delivery loop on every tick
 SETTINGS: dict[str, Setting] = {
     # cards and daily limits
     "strategy.card_limit": S(
@@ -111,6 +112,12 @@ SETTINGS: dict[str, Setting] = {
                            unit="₹ cr"),
     "vetoes.max_spread_pct": S(_ENTRY, "number", "Veto 6: widest bid-ask spread", 0.01, 1, unit="%"),
     "vetoes.circuit_pct": S(_ENTRY, "number", "Veto 7: within this % of the price band", 0, 5, unit="%"),
+    # execution
+    "delivery.paper_auto_take": S(
+        _EXEC, "bool", "Paper trading: take every card automatically into the journal at the tracker's fill "
+        "(entry when the zone is reached, exit with the card). Turn off for real money: you take cards "
+        "yourself",
+    ),
     # safety
     "guard.require_bias": S(_SAFE, "bool", "Pause cards when today's market bias is missing"),
     "guard.unexplained_gap_pct": S(

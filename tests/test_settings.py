@@ -25,6 +25,11 @@ def test_every_setting_is_in_the_config_and_none_is_learnable():
     assert set(cur) == set(ov.SETTINGS)
     assert not set(ov.SETTINGS) & set(ov.LEARNABLE)
     assert cur["strategy.max_taken"] == 2 and cur["vetoes.start"] == "09:30" and cur["vetoes.disabled"] == []
+    assert (
+        cur["delivery.paper_auto_take"] is True
+    )  # paper trading: cards taken into the journal by themselves
+    off = ov.apply(CFG.config, {"delivery.paper_auto_take": False})
+    assert off.delivery.paper_auto_take is False and CFG.config.delivery.paper_auto_take is True
     # each file value passes its own bounds: the page never shows a value it would refuse
     assert ov.validate_settings(cur) == dict(sorted(cur.items()))
     for k, st in ov.SETTINGS.items():

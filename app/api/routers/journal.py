@@ -76,6 +76,10 @@ async def update_journal(
     if c is None:
         raise HTTPException(404, f"card {card_id} not found")
     values = body.model_dump(exclude_unset=True)
+    if "taken" in values:
+        row = (await repo.journal_for(session, [card_id])).get(card_id)
+        if row is not None and row.source == "paper":
+            values["source"] = "manual"  # the trader's Taken / Skipped wins; paper stops writing this card
     if values:
         await repo.upsert_journal(session, card_id, st.clock.now(), **values)
         await session.commit()

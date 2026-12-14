@@ -12,6 +12,7 @@ import TrackChangesOutlined from "@mui/icons-material/TrackChangesOutlined";
 import ScheduleOutlined from "@mui/icons-material/ScheduleOutlined";
 import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
+import SmartToyOutlined from "@mui/icons-material/SmartToyOutlined";
 import { alpha } from "@mui/material/styles";
 import { useTokens } from "../theme";
 import { api, unwrap, type Schemas } from "../api/client";
@@ -27,6 +28,7 @@ const GROUP_ICON: Record<string, React.ReactElement> = {
   "Stop, targets and exit": <TrackChangesOutlined />,
   "Entry window and filters": <ScheduleOutlined />,
   "Safety pause": <ShieldOutlined />,
+  Execution: <SmartToyOutlined />,
 };
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;

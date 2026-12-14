@@ -26,6 +26,7 @@ from app.core.config import AppConfig, Settings
 from app.core.ntp import clock_offset
 from app.db.repos import health as health_repo
 from app.db.repos import intel as intel_repo
+from app.db.repos import settings as settings_repo
 from app.db.repos import strategy as strategy_repo
 from app.delivery import alerts
 from app.delivery.deliver import Notifier, announce_changes, deliver_new_cards, publish
@@ -165,6 +166,13 @@ async def check_alerts(
         await notifier.once(f"no_trade:{local.date()}", text, 86_400)
 
 
+async def paper_auto_take(sessions: async_sessionmaker[AsyncSession], cfg: AppConfig) -> bool:
+    """The Settings page's value when the trader set one, else the file's; read on every tick."""
+    async with sessions() as s:
+        stored = await settings_repo.current(s)
+    return bool(stored.get("delivery.paper_auto_take", cfg.delivery.paper_auto_take))
+
+
 async def kill_switch(sessions, cfg: AppConfig, notifier: Notifier, redis: Redis, now: datetime) -> None:
     async with sessions.begin() as s:
         reason = await evaluate_kill_switch(s, cfg, now)
@@ -229,7 +237,9 @@ async def run_delivery(
             if trading:
                 await deliver_new_cards(sessions, cfg, llm, notifier, redis, day, now)
                 if minute or track_t.due():
-                    changes = await track_cards(sessions, cfg, day, now)
+                    changes = await track_cards(
+                        sessions, cfg, day, now, auto_take=await paper_auto_take(sessions, cfg)
+                    )
                     await announce_changes(sessions, changes, notifier, redis)
                     if any(c.status in FINAL for c in changes):
                         await kill_switch(sessions, cfg, notifier, redis, now)

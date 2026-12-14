@@ -53,13 +53,14 @@ async def chains(s: AsyncSession, since: datetime, with_prices: bool = True) -> 
     )
     out = []
     for card, cand, run, jr in (await s.execute(stmt)).all():
+        human = jr is not None and jr.taken and jr.source != "paper"  # paper fills say nothing of the trader
         c: dict = {
             "card_id": card.id, "symbol": card.symbol, "direction": card.direction, "trigger": run.trigger,
             "run_started_at": run.ts, "sent_at": card.sent_at, "seen_at": card.seen_at,
             "run_done_at": run.ts + timedelta(milliseconds=run.duration_ms) if run.duration_ms else None,
-            "atr": (cand.technicals or {}).get("atr"), "taken": bool(jr and jr.taken),
-            "order_ts": jr.order_ts if jr and jr.taken else None,
-            "entry_fill_ts": jr.entry_fill_ts if jr and jr.taken else None,
+            "atr": (cand.technicals or {}).get("atr"), "taken": bool(human),
+            "order_ts": jr.order_ts if human else None,
+            "entry_fill_ts": jr.entry_fill_ts if human else None,
         }  # fmt: skip
         if cand.cluster_id is not None and cand.cluster_version is not None:
             v = await s.get(EventClusterVersion, (cand.cluster_id, cand.cluster_version))

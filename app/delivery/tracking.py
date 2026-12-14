@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AppConfig
-from app.db.models import TradeCard
+from app.db.models import Journal, TradeCard
 from app.db.repos import delivery as repo
 from app.delivery.tracker import Levels, Track, track
 from app.metrics.latency import TraderDelay, trader_delay
@@ -67,16 +67,54 @@ def _card_values(tr: Track) -> dict:
     return v
 
 
+def paper_journal(c: TradeCard, lv: Levels, tr: Track) -> dict | None:
+    """Journal fields of a card taken on paper at the tracker's fills: the whole quantity in at the worst
+    fill of the zone when it triggers, out with the card (the average exit of the ladder, so P&L and R match
+    the theoretical result). None while it has not triggered."""
+    if tr.triggered_at is None:
+        return None
+    v: dict = {
+        "taken": True, "source": "paper", "order_ts": tr.triggered_at, "entry_fill_ts": tr.triggered_at,
+        "entry_fill": round(lv.entry, 4), "entry_qty": c.qty,
+    }  # fmt: skip
+    if tr.final and tr.r_multiple is not None:
+        move = tr.r_multiple * c.r
+        v |= {
+            "exit_fill_ts": tr.closed_at, "exit_fill": round(lv.entry + lv.direction * move, 4),
+            "exit_qty": c.qty, "exit_reason": tr.status, "pnl": round(move * c.qty, 2),
+            "r_multiple": tr.r_multiple,
+        }  # fmt: skip
+    return v
+
+
+def paper_may_write(row: Journal | None) -> bool:
+    """The trader's own entry (Taken / Skipped) and Kite fills always win over paper."""
+    return row is None or row.source == "paper" or (row.source != "kite" and row.taken is None)
+
+
 async def track_cards(
-    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day, t: datetime, replay_id: int | None = None
+    sessions: async_sessionmaker[AsyncSession],
+    cfg: AppConfig,
+    day,
+    t: datetime,
+    replay_id: int | None = None,
+    *,
+    auto_take: bool = False,
 ) -> list[Change]:
-    """Advance every open card of ``day`` to ``t``; returns the new status changes, oldest first."""
+    """Advance every open card of ``day`` to ``t``; returns the new status changes, oldest first.
+    ``auto_take`` (paper trading, live cards only) journals each triggered card at the tracker's fills."""
     delay = cfg.market_data.candle_available_delay_s
+    auto_take = auto_take and replay_id is None
     changes: list[Change] = []
     async with sessions.begin() as s:
-        for c in await repo.open_cards(s, day, replay_id):
+        cards = await repo.open_cards(s, day, replay_id)
+        rows = await repo.journal_for(s, [c.id for c in cards]) if auto_take and cards else {}
+        for c in cards:
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
-            tr = track(card_levels(c), bars, t)
+            lv = card_levels(c)
+            tr = track(lv, bars, t)
+            if auto_take and paper_may_write(rows.get(c.id)) and (v := paper_journal(c, lv, tr)):
+                await repo.upsert_journal(s, c.id, t, **v)
             if not tr.events:
                 continue
             new = set(await repo.add_events(s, c.id, tr.events))

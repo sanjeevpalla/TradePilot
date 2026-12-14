@@ -27,6 +27,7 @@ async def fill_delays(session: AsyncSession) -> list[float]:
             TradeCard.sent_at.is_not(None),
             Journal.taken.is_(True),
             Journal.entry_fill_ts.is_not(None),
+            Journal.source != "paper",  # a human's delay; paper fills are the tracker's
         )
     )
     return [(f - s).total_seconds() for s, f in (await session.execute(stmt)).all()]

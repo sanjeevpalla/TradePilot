@@ -280,6 +280,14 @@ config version that includes them, every change is logged with a note, and one c
 all) back to the file. Learned values (score cut-offs, stop distance, RSI) still change only through
 Proposals; replays and challengers run with the current settings, which never become part of a champion.
 
+**Paper trading: cards taken automatically.** With `delivery.paper_auto_take` on (Settings → Execution;
+on in the shipped config), the delivery loop journals each live card as Taken the moment the tracker
+triggers it: the whole quantity at the worst fill of the zone, then out with the card at the ladder's
+average exit, so the journal's P&L and R match the tracker. These rows are marked `paper`. They count for
+the card limit and the capital pool like real fills, but not for the trader-delay estimate, the alpha-decay
+study or the latency report. Marking a card Taken / Skipped yourself, or a Kite fill for it, takes the row
+over. Turn it off before trading real money: you take cards yourself again.
+
 ## Run
 
 ```bash

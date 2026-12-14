@@ -69,6 +69,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Capital pool | `be3ef65` | `strategy.capital_pool: true`: position value ≤ `capital × pool_leverage` (1) less open trades (journal fills not yet exited; replays: triggered, not closed); freed on exit; waiting cards hold none; `trade_card.capital_free` (migration 0018) shown on the card and in Telegram |
 | — | Settings page | `be3ef65` | 29 trader settings (`learning.overrides.SETTINGS`: card limits, loss limits, capital and sizing, ladder and flat-by, entry window, vetoes 5-7 and 4/9/10 off, safety pause) edited on the dashboard; tables `setting` / `setting_change` (migration 0019); `effective()` = file + settings + champion (disjoint keys), live from the next run; `GET/PUT /api/v1/settings`, `POST /settings/reset` |
 | — | Dashboard redesign | `4a182fd` | Light (default) and slate-dark themes with a toggle kept in the browser, charts follow the theme; sidebar grouped Trading / Analysis / System with status chips and IST clock; card levels as tiles; Settings panels with changed values highlighted; new login; Metrics panels no longer overflow; Date column in the Journal; Inter font; `TP_API_TARGET` for the dev proxy |
+| — | Shares per target, type | `90a5fe2` | Each target tile and the Telegram ladder show the whole shares to book there (equal parts, odd shares first); Manrope font, larger type |
+| — | Paper auto-take | (this commit) | `delivery.paper_auto_take` (Settings → Execution, on while paper trading): each live card journalled as Taken at the tracker's fills, source `paper`; counts for the card limit and capital pool, not for the trader's delay; the trader's own Taken / Skipped and Kite fills win |
 
 ---
 
@@ -334,7 +336,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
 | Events: one row per cluster, filters, drawer with versions and items | ✅ |
 | Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards (levels as tiles, capital free), candidates, journal with date, metrics (gates, equity, baselines, breakdowns, vetoes, latency, replays), reviews, proposals, evaluation, kill switch ✅; watchlist ⬜ |
-| Settings: 29 trader settings in groups, changed values highlighted, reset to file, change history | ✅ |
+| Settings: 30 trader settings in groups, changed values highlighted, reset to file, change history | ✅ |
 | Look: sidebar navigation, status chips, IST clock, light and slate-dark themes with a toggle, Inter font | ✅ |
 
 ---
