@@ -213,7 +213,7 @@ def inp(sym, s, t=0.6, grade="A", **kw) -> TickerInput:
 
 
 def test_decide_ranks_selects_and_limits(cfg):
-    sc, vc = cfg.strategy, cfg.vetoes
+    sc, vc = cfg.strategy.model_copy(update={"card_limit": "per_side"}), cfg.vetoes
     inputs = [
         inp("AAA", 0.50),
         inp("BBB", 0.80),
@@ -231,6 +231,20 @@ def test_decide_ranks_selects_and_limits(cfg):
     assert out["EEE"].reason == "evidence grade C"
     assert out["FFF"].status == "no_technicals"
     assert "price above VWAP" in why_template(out["BBB"]) and "S +0.80" in why_template(out["BBB"])
+
+
+def test_taken_limit_issues_every_card_until_trades_are_taken(cfg):
+    sc = cfg.strategy.model_copy(update={"card_limit": "taken", "max_taken": 2})
+    inputs = [inp("AAA", 0.50), inp("BBB", 0.80), inp("CCC", 0.70)]
+    day = DayState()
+    out = {d.symbol: d for d in decide(inputs, market(), day, sc, cfg.vetoes, IST)}
+    assert {s for s, d in out.items() if d.status == "card"} == {"AAA", "BBB", "CCC"}  # no per-side cap
+    assert day.cards == {1: 3}
+    done = DayState(taken=2)
+    d = decide([inp("DDD", 0.9)], market(), done, sc, cfg.vetoes, IST)[0]
+    assert d.status == "not_selected" and d.reason == "daily limit: 2 of 2 trades taken"
+    one = decide([inp("DDD", 0.9)], market(), DayState(taken=1), sc, cfg.vetoes, IST)[0]
+    assert one.status == "card"
 
 
 def test_vetoed_leader_lets_the_next_one_through(cfg):

@@ -558,7 +558,11 @@ class StrategyConfig(_Strict):
     t_weight: float = 0.4
     s_min: float = 0.30
     t_min: float = 0.20
-    cards_per_side: int = 1  # per day
+    cards_per_side: int = 1  # per day, with card_limit per_side
+    # per_side: at most cards_per_side Long and Short cards a day. taken: cards keep coming, any direction,
+    # until max_taken trades are taken today (a Kite fill in the journal; in replays, the entry triggering)
+    card_limit: Literal["per_side", "taken"] = "per_side"
+    max_taken: int = 2
     capital: float = 500_000  # Rs, for sizing
     risk_pct: dict[str, float] = Field(default_factory=lambda: {"High": 1.0, "Medium": 0.75, "Low": 0.5})
     mis_leverage: float = 5  # position value <= capital x this (broker MIS margin)

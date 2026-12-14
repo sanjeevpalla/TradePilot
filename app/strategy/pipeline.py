@@ -85,6 +85,7 @@ async def day_state(session: AsyncSession, day, t: datetime, replay_id: int | No
             st.stopped.add(c.symbol)
             st.stops += 1
             st.loss_r += 1.0
+    st.taken = await repo.taken_count(session, day, t, replay_id)
     return st
 
 
@@ -195,6 +196,7 @@ async def run_pipeline(
             "nifty_adx5": m.nifty_adx5,
             "first_hour_range_pct": m.first_hour_range_pct,
             "stops_today": day.stops,
+            "taken_today": day.taken,
             "cards_before": {str(k): v for k, v in day.cards.items()},
             "paused": paused,
             "guard": guard,

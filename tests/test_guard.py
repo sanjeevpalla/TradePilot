@@ -85,7 +85,7 @@ def test_unexplained_gap_is_excluded_and_the_guard_vetoes(cfg):
         )  # fmt: skip
     }
     assert out["GAP"].status == "excluded" and "unexplained gap +18.0%" in out["GAP"].reason
-    assert out["SPLIT"].status == "card" and out["OK"].status == "not_selected"  # one card per side
+    assert out["SPLIT"].status == "card" and out["OK"].status != "excluded"
     d = decide([inp("OK", 2.0)], market(guard="no Kite session"), DayState(), cfg.strategy, cfg.vetoes, IST)[
         0
     ]

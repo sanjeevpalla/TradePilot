@@ -629,7 +629,9 @@ strategy:
   t_weight: 0.4
   s_min: 0.30                 # |S| and |T| minimums, same sign
   t_min: 0.20
-  cards_per_side: 1           # Long and Short cards per day
+  card_limit: taken           # taken: new cards, any direction, until max_taken trades are taken today
+  max_taken: 2                # (a Kite fill in the journal; replays count the entry triggering)
+  cards_per_side: 1           # with card_limit: per_side, Long and Short cards per day
   capital: 500000             # Rs used for sizing: set it to your trading capital
   risk_pct: {High: 1.0, Medium: 0.75, Low: 0.5}   # % of capital at risk per card; halved on a reduced-size day
   mis_leverage: 5             # position value capped at capital x this

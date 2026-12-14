@@ -2,8 +2,9 @@
 
 Every ticker with a non-zero S becomes a candidate and is stored, whether it is selected or not, with the
 reason it stopped. Qualifying candidates are taken in rank order (highest Score for Long, lowest for Short)
-through the battle plan and the veto chain; the first ones to pass, up to ``cards_per_side`` a day, become
-cards. Reaction, regime and evidence are recorded but do not change the score (HLD decision 18), except
+through the battle plan and the veto chain; those that pass become cards: up to ``cards_per_side`` a day
+(``card_limit`` per_side), or every one until ``max_taken`` trades are taken (``card_limit`` taken).
+Reaction, regime and evidence are recorded but do not change the score (HLD decision 18), except
 that a "late" card has S halved (Spec v2 §7.5).
 """
 
@@ -46,6 +47,7 @@ class DayState:
     stopped: set[str] = field(default_factory=set)  # symbols stopped out today
     stops: int = 0
     loss_r: float = 0.0
+    taken: int = 0  # trades taken today (card_limit taken)
 
 
 @dataclass
@@ -159,7 +161,11 @@ def decide(
         for rank, d in enumerate(side, 1):
             d.rank = rank
             x = by_input[d.symbol]
-            if day.cards.get(sign, 0) >= sc.cards_per_side:
+            if sc.card_limit == "taken":
+                if day.taken >= sc.max_taken:
+                    d.reason = f"daily limit: {day.taken} of {sc.max_taken} trades taken"
+                    continue
+            elif day.cards.get(sign, 0) >= sc.cards_per_side:
                 d.reason = (
                     f"daily limit of {sc.cards_per_side} {'Long' if sign > 0 else 'Short'} card(s) reached"
                 )

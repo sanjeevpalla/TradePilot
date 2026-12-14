@@ -254,6 +254,14 @@ special session. When NSE's circular gives the times, add them to `calendar.spec
 then restart the ingestor: the live feed records the session (log in to Kite that day too). No cards are
 issued in special sessions. A Telegram alert reminds you a week ahead if a marked session has no times.
 
+**Daily card limit: until 2 trades are taken.** With `strategy.card_limit: taken` (the default now), every
+candidate that passes the selection and the vetoes becomes a card, Long or Short, with no limit on cards
+waiting for entry, until `max_taken` (2) trades are taken today. A trade counts as taken when its entry fill
+appears in the journal (Kite fills, synced every minute, or a fill entered by hand); replays, which have no
+journal, count a card whose entry triggered. The 09:30-13:30 window, the daily loss limit (2 stop-losses or
+2R), one card per stock a day and the kill switch still apply. `card_limit: per_side` restores the old
+1 Long + 1 Short a day (`cards_per_side`). Baselines and the re-fit still compare scorers on N per side.
+
 ## Run
 
 ```bash

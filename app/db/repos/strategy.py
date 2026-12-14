@@ -16,6 +16,7 @@ from app.db.models import (
     CorporateAction,
     CorporateEvent,
     Instrument,
+    Journal,
     PipelineRun,
     TradeCard,
     Universe,
@@ -68,6 +69,31 @@ async def cards_as_of(
         .order_by(TradeCard.approved_at)
     )
     return list((await session.scalars(stmt)).all())
+
+
+async def taken_count(session: AsyncSession, day: date, t: datetime, replay_id: int | None = None) -> int:
+    """Trades taken by ``t``: live, the day's cards with an entry fill in the journal (Kite or manual);
+    a replay has no journal, so its cards whose entry triggered."""
+    if replay_id is None:
+        stmt = (
+            select(func.count())
+            .select_from(Journal)
+            .join(TradeCard, TradeCard.id == Journal.card_id)
+            .where(
+                TradeCard.trading_day == day,
+                TradeCard.replay_id.is_(None),
+                Journal.entry_fill_ts.is_not(None),
+                Journal.entry_fill_ts <= ensure_utc(t),
+            )
+        )
+    else:
+        stmt = select(func.count()).where(
+            TradeCard.trading_day == day,
+            TradeCard.replay_id == replay_id,
+            TradeCard.triggered_at.is_not(None),
+            TradeCard.triggered_at <= ensure_utc(t),
+        )
+    return int(await session.scalar(stmt) or 0)
 
 
 async def universe_map(session: AsyncSession, day: date) -> dict[str, Universe]:

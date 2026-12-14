@@ -27,6 +27,7 @@ from app.db.models import (
     TradeCard,
 )
 from app.db.repos import learning as learning_repo
+from app.db.repos import strategy as strategy_repo
 from app.delivery.deliver import Notifier, deliver_new_cards
 from app.delivery.journal import sync_journal
 from app.delivery.tracking import price_candidates, track_cards
@@ -238,6 +239,11 @@ async def _delivery(sm, cfg, t):
         assert j.r_multiple == pytest.approx((tps[-1] - c.entry_high) / c.r, abs=1e-3)
     again = await sync_journal(sm, kite, DAY, start + timedelta(minutes=6), cfg.delivery.match_window_min)
     assert again == {"fills": 2, "new": 0, "matched": 0}
+    # card_limit taken: the Kite entry fill counts as a taken trade from its fill time on
+    async with sm() as s:
+        fill_ts = (await s.get(Journal, c.id)).entry_fill_ts
+        assert await strategy_repo.taken_count(s, DAY, fill_ts) == 1
+        assert await strategy_repo.taken_count(s, DAY, fill_ts - timedelta(seconds=1)) == 0
     # counterfactuals after the forced exit
     n = await price_candidates(sm, cfg, DAY, datetime.combine(DAY, time(15, 30), IST))
     assert n >= 1
