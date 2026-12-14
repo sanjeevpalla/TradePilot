@@ -60,7 +60,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 10 | Evaluation set, calibration, alpha decay | `b04a577` | `app/evaluation/` (blind stratified labelling queue, second pass, accuracy vs the §10.2 targets with LLM and FinBERT apart, calibration cells, JSONL export; alpha-decay study per event type and tier with the trader's p75 delay from the journal); Researcher grades from `evidence_calibration` when a cell has ≥ 30 labels; learning loop rebuilds calibration and studies last month outside market hours; `strategy.excluded_event_types`; fix: `reaction.late_s_multiplier` now reaches `decide()`; `eval_label`, `evidence_calibration`, `alpha_decay_result` (migration 0015); Evaluation tab |
 | 11 | Latency budget and realistic fills | `f81d407` | `app/metrics/latency.py` (stage and segment percentiles against `latency.budgets_s`, trader delay), `latency_report.py` (chain per live card from news item, cluster versions, run, card and journal; source lag per source); `GET /metrics/latency`; tracker fills only from `tradable_from` (sent + trader p75 delay, 120 s assumed until 20 fills), `missed` status; counterfactuals, baselines and replays use the same delay; `trade_card.tradable_from` (migration 0016); latency section on the Metrics tab |
 | 12 | Failure handling | `fa0504c` | `app/strategy/guard.py`: system guard pauses cards (no Kite session, feed down or no candle for 3 min, no news source polled for 10 min, no market bias) and lifts by itself; reasons on the run and each candidate (`system pause`), `GET /strategy/guard`, Cards banner; unexplained gap > 15% with no corporate action ex today → stock excluded for the day; alerts (`app/delivery/alerts.health_problems`): 08:30 Kite reminder, guard pause, 2 failed runs, clock drift (`app/core/ntp.py`), inferred timestamps vs the source's own 14 days, LLM quality vs 30 days, database unreachable, excluded gaps; `guard:` config |
-| 13 | Reference data correctness | (this commit) | Split / bonus back-adjustment on read (`market_repo.adjust`, `candles_as_of`, `candles_range`), applied only where the stored series still jumps across the ex-date (already-adjusted history left alone); change % on the ex-date against the adjusted close; `universe.adv_cr` = 30-session average traded value (bhavcopy turnover, else daily candles, ≥ 5 sessions), so veto 6 is active |
+| 13 | Reference data correctness | `1604b2b` | Split / bonus back-adjustment on read (`market_repo.adjust`, `candles_as_of`, `candles_range`), applied only where the stored series still jumps across the ex-date (already-adjusted history left alone); change % on the ex-date against the adjusted close; `universe.adv_cr` = 30-session average traded value (bhavcopy turnover, else daily candles, ≥ 5 sessions), so veto 6 is active |
+| 14 | Observability | (this commit) | `/metrics` (Prometheus, `app/metrics/exporter.py`, built per scrape from Redis and Postgres), `prometheus` (90 days, alert rules in `ops/prometheus/alerts.yml`) and `grafana` (provisioned TradePilot dashboard, `scripts/build_grafana_dashboard.py`) containers; LLM traces from `llm_call` through the read-only role `tp_readonly` (migration 0017) instead of Langfuse; prompt delimiters can no longer be opened or closed by news text |
 
 ---
 
@@ -332,11 +333,11 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 | Item | Status |
 |---|---|
-| §10.0 Latency budget and stage timestamps | ✅ M11: every stage rebuilt from stored timestamps, p50 / p95 against budgets, trader chain with ATR cost, realistic fills; Prometheus export ⬜ (with observability) |
+| §10.0 Latency budget and stage timestamps | ✅ M11: every stage rebuilt from stored timestamps, p50 / p95 against budgets, trader chain with ATR cost, realistic fills; exported to Prometheus (M14) |
 | §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
 | §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; labelled eval set and `backfill_assumed` split ⬜ |
 | §10.3 Learning loop | 🟡 Card reviews (M9a), champion and challenger with walk-forward re-fit (M9b), labelled evaluation set, evidence calibration and the monthly alpha-decay study (M10) built; FinBERT fine-tune, prompt tuning and the success-probability model wait for data; the filing-category map is not started |
-| Observability (Prometheus, Grafana, Langfuse) | ⬜ JSON logs only |
+| Observability (Prometheus, Grafana, Langfuse) | ✅ M14: Prometheus `/metrics` + alert rules, Grafana dashboard, LLM traces from `llm_call` (Langfuse not deployed: the table already holds every call's input, output, tokens, cost and latency) |
 | Correctness: indicators within ±0.5% of TradingView | ⬜ (no indicators yet) |
 
 ---
@@ -372,7 +373,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Dashboard and API behind single-user auth | ✅ |
 | Postgres, Redis and dashboard bound to 127.0.0.1 | ✅ |
 | HTTPS reverse proxy | ⬜ Phase 2 |
-| Prompt-injection handling | ⬜ With the LLM client |
+| Prompt-injection handling | ✅ News text passed as data in delimited blocks it cannot open or close (M14), every prompt says to ignore instructions inside it, outputs schema-validated and grounded, never executed |
 | Data licensing: official APIs, RSS, exports; NSE website JSON exception; "access to confirm" sources disabled | ✅ BSE and MoSPI API not used because they refuse automated clients |
 | Regulatory: personal use, manual execution | ✅ |
 
@@ -382,7 +383,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 | Item | Status |
 |---|---|
-| Docker Compose stack on the workstation | ✅ postgres, redis, migrate, ingestor, api, web |
+| Docker Compose stack on the workstation | ✅ postgres, redis, migrate, ingestor, nlp, worker, api, web, backup, prometheus, grafana |
 | `restart: unless-stopped`, health checks | ✅ |
 | GPU passthrough for nlp-service | ⬜ |
 | Git repository | ✅ github.com/sanjeevpalla/TradePilot, `main` |

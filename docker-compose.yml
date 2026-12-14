@@ -132,7 +132,43 @@ services:
       api: {condition: service_healthy}
     restart: unless-stopped
 
+  # Observability (HLD §10): Prometheus scrapes the API's /metrics (internal network only); Grafana shows the
+  # TradePilot dashboard (provisioned from ops/grafana) at http://127.0.0.1:3000, localhost only.
+  # LLM traces are the llm_call table, read by Grafana through the read-only role tp_readonly (migration 0017).
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=90d"]
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:12.1.1
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${TP_GRAFANA_PASSWORD:-tradepilot}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # view-only without login (localhost only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/tradepilot.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      POSTGRES_DB: ${POSTGRES_DB:-tradepilot}
+      TP_GRAFANA_DB_PASSWORD: ${TP_GRAFANA_DB_PASSWORD:-tp_readonly}
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      prometheus: {condition: service_started}
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
+  promdata:
+  grafanadata:
   models:

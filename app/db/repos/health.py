@@ -1,15 +1,16 @@
-"""Queries behind the system alerts of HLD §11: timestamp quality per source, LLM output quality."""
+"""Queries behind the system alerts (HLD §11) and the Prometheus export (HLD §10): timestamp quality per
+source, LLM output quality, LLM calls, pipeline runs and cards."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import Integer, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
-from app.db.models import EventClusterVersion, NewsItem
+from app.db.models import EventClusterVersion, LlmCall, NewsItem, PipelineRun, TradeCard
 
 
 async def inferred_by_source(
@@ -57,4 +58,50 @@ async def llm_rates(
     return _rates([tuple(r) for r in recent.all()]), _rates([tuple(r) for r in month.all()])
 
 
-__all__ = ["LlmRates", "inferred_by_source", "llm_rates"]
+async def llm_calls(
+    session: AsyncSession, since: datetime
+) -> list[tuple[str, str, int, float, float | None]]:
+    """(task, status, calls, cost in USD, p95 latency ms) since ``since``."""
+    p95 = func.percentile_cont(0.95).within_group(LlmCall.latency_ms)
+    stmt = (
+        select(
+            LlmCall.task, LlmCall.status, func.count(), func.coalesce(func.sum(LlmCall.cost_usd), 0.0), p95
+        )
+        .where(LlmCall.ts >= ensure_utc(since))
+        .group_by(LlmCall.task, LlmCall.status)
+    )
+    return [
+        (t, st, int(n), float(c), None if q is None else float(q))
+        for t, st, n, c, q in await session.execute(stmt)
+    ]
+
+
+async def pipeline_runs(
+    session: AsyncSession, day: date
+) -> tuple[dict[str, int], float | None, float | None]:
+    """Live runs of ``day``: count per status, p50 and p95 duration in ms."""
+    live = (PipelineRun.trading_day == day, PipelineRun.replay_id.is_(None))
+    counts = dict((await session.execute(
+        select(PipelineRun.status, func.count()).where(*live).group_by(PipelineRun.status)
+    )).all())  # fmt: skip
+    q = (
+        await session.execute(
+            select(
+                func.percentile_cont(0.5).within_group(PipelineRun.duration_ms),
+                func.percentile_cont(0.95).within_group(PipelineRun.duration_ms),
+            ).where(*live, PipelineRun.status == "done")
+        )
+    ).one()
+    return {k: int(v) for k, v in counts.items()}, q[0], q[1]
+
+
+async def cards_by_status(session: AsyncSession, day: date) -> dict[str, int]:
+    stmt = (
+        select(TradeCard.status, func.count())
+        .where(TradeCard.trading_day == day, TradeCard.replay_id.is_(None))
+        .group_by(TradeCard.status)
+    )
+    return {k: int(v) for k, v in (await session.execute(stmt)).all()}
+
+
+__all__ = ["LlmRates", "cards_by_status", "inferred_by_source", "llm_calls", "llm_rates", "pipeline_runs"]

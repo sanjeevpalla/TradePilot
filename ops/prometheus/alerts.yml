@@ -1,0 +1,44 @@
+groups:
+  - name: tradepilot
+    rules:
+      - alert: FeedDown
+        expr: tp_in_session == 1 and tp_feed_up == 0
+        for: 1m
+        annotations: {summary: "Kite live feed down during the session"}
+      - alert: NoCandles
+        expr: tp_in_session == 1 and tp_last_candle_age_seconds > 180
+        for: 1m
+        annotations: {summary: "No candle closed for over 3 minutes"}
+      - alert: CardsPausedByGuard
+        expr: tp_guard_paused == 1
+        for: 1m
+        annotations: {summary: "System guard pauses new cards (see the Cards tab)"}
+      - alert: KillSwitch
+        expr: tp_kill_switch_paused == 1
+        annotations: {summary: "Kill switch pauses new cards"}
+      - alert: WorkerStalled
+        expr: tp_worker_heartbeat_age_seconds > 180
+        for: 1m
+        annotations: {summary: "Worker {{ $labels.worker }} has no heartbeat"}
+      - alert: SourceStale
+        expr: tp_source_status{status="stale"} == 1
+        for: 5m
+        annotations: {summary: "Source {{ $labels.source }} is stale"}
+      - alert: PipelineFailing
+        expr: tp_pipeline_runs_today{status="failed"} > 0
+        annotations: {summary: "Pipeline runs failed today"}
+      - alert: LatencyOverBudget
+        expr: tp_latency_stage_p95_seconds > on(stage) tp_latency_stage_budget_seconds
+        for: 15m
+        annotations: {summary: "Stage {{ $labels.stage }} p95 over its budget"}
+      - alert: LlmErrors
+        expr: sum by (task) (tp_llm_calls_24h{status!="ok"}) / sum by (task) (tp_llm_calls_24h) > 0.2
+        for: 15m
+        annotations: {summary: "LLM task {{ $labels.task }}: over 20% failed calls in 24 h"}
+      - alert: ClockDrift
+        expr: abs(tp_clock_offset_seconds) > 1
+        annotations: {summary: "System clock off by over 1 s"}
+      - alert: BackupStale
+        expr: tp_backup_ok == 0
+        for: 30m
+        annotations: {summary: "No good nightly backup in 26 h"}

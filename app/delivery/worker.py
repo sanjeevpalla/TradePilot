@@ -37,6 +37,7 @@ from app.ingest.calendar import TradingCalendar
 from app.ingest.kite import KiteError, KiteRest
 from app.ingest.sessions import SessionStore, TokenCipher
 from app.llm.client import LlmClient
+from app.metrics.exporter import CLOCK_KEY
 from app.metrics.service import evaluate_kill_switch
 from app.strategy.guard import GuardState, system_pause
 
@@ -78,7 +79,7 @@ class ClockCheck:
         self.at = -1e9
         self.offset: float | None = None
 
-    async def offset_now(self, cfg: AppConfig) -> float | None:
+    async def offset_now(self, cfg: AppConfig, redis: Redis | None = None) -> float | None:
         if _time.monotonic() - self.at >= cfg.guard.ntp_every_min * 60:
             self.at = _time.monotonic()
             try:
@@ -86,6 +87,14 @@ class ClockCheck:
             except Exception as e:  # no network: the feed and source alerts cover that
                 log.warning("clock check failed", extra={"error": f"{type(e).__name__}: {e}"[:200]})
                 self.offset = None
+            if redis is not None:
+                with contextlib.suppress(Exception):
+                    if self.offset is None:
+                        await redis.delete(CLOCK_KEY)
+                    else:
+                        await redis.hset(
+                            CLOCK_KEY, mapping={"offset": f"{self.offset:.4f}", "at": str(int(_time.time()))}
+                        )
         return self.offset
 
 
@@ -135,7 +144,7 @@ async def check_alerts(
     )
     bad |= alerts.health_problems(
         g, guard=guard.reasons, in_session=guard.in_session, failed_runs=failed,
-        clock_offset=await clock.offset_now(cfg) if clock is not None else None,
+        clock_offset=await clock.offset_now(cfg, redis) if clock is not None else None,
         inferred=inferred, inferred_base=inferred_base, llm=llm, db_error=db_error,
     )  # fmt: skip
     for msg in await alerts.transitions(redis, bad):

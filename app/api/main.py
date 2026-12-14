@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import Response
+from prometheus_client import CONTENT_TYPE_LATEST
 from redis.asyncio import Redis
 
 from app.api import errors
@@ -35,6 +37,7 @@ from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.ingest.calendar import TradingCalendar
+from app.metrics import exporter
 
 
 @asynccontextmanager
@@ -77,6 +80,15 @@ for r in (m.router for m in routers):
     v1.include_router(r)
 app.include_router(v1)
 app.include_router(ws.router)  # /ws/cards, outside /api/v1 (nginx proxies /ws/)
+
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics(request: Request) -> Response:
+    """Prometheus scrape (HLD §10). Not under /api: nginx does not proxy it; internal network only."""
+    st: AppState = request.app.state.tp
+    async with st.sessions() as s:
+        body = await exporter.render(s, st.redis, st.cfg, st.settings, st.calendar, st.clock.now())
+    return Response(body, media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/healthz", include_in_schema=False)

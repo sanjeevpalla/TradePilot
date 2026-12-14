@@ -1,0 +1,20 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+  - name: TradePilot DB
+    uid: tradepilot-db
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: tp_readonly
+    jsonData:
+      database: ${POSTGRES_DB}
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+    secureJsonData:
+      password: ${TP_GRAFANA_DB_PASSWORD}

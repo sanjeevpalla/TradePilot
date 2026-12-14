@@ -227,15 +227,26 @@ change % uses yesterday's close on today's share count. Each universe row now ca
 daily traded value over the last 30 sessions (NSE bhavcopy turnover, else daily candles; at least 5
 sessions), so veto 6 (liquidity, Rs 100 crore minimum) is active.
 
+**Milestone 14 — Observability (HLD §10).** The API serves Prometheus metrics at `/metrics` (internal network
+only): feed, Kite session, sources, worker heartbeats, guard and kill switch, pipeline runs and durations,
+cards, stage latency p95 against budget, LLM calls, cost and latency per task, clock offset and backup. The
+`prometheus` container keeps 90 days and evaluates alert rules (`ops/prometheus/alerts.yml`); the phone alerts
+stay the worker's Telegram ones. Grafana at <http://127.0.0.1:3000> opens on the TradePilot dashboard
+(view-only without login; admin password `TP_GRAFANA_PASSWORD`, default `tradepilot`). LLM traces are the
+`llm_call` table itself, shown in Grafana through the read-only role `tp_readonly` (migration 0017, password
+`TP_GRAFANA_DB_PASSWORD`), instead of a separate Langfuse stack. Prompt inputs are hardened: news text can no
+longer open or close the `<report>`, `<headlines>`, `<card>` or `<review>` blocks the prompts use.
+
 ## Run
 
 ```bash
 cp .env.example .env
-docker compose up -d --build        # postgres, redis, migrate (one-shot), ingestor, nlp, worker, api, web
+docker compose up -d --build        # postgres, redis, migrate (one-shot), ingestor, nlp, worker, api, web,
+                                    # prometheus, grafana
 docker compose logs -f ingestor
 ```
 
-Dashboard: <http://127.0.0.1:8080>. The password is `TP_DASHBOARD_PASSWORD` in `.env`; `TP_API_SECRET`
+Dashboard: <http://127.0.0.1:8080>; system metrics in Grafana: <http://127.0.0.1:3000>. The password is `TP_DASHBOARD_PASSWORD` in `.env`; `TP_API_SECRET`
 signs the session cookie (changing it signs everyone out). All ports bind to 127.0.0.1 only. Set
 `TP_COOKIE_SECURE=true` if you ever serve it over HTTPS.
 

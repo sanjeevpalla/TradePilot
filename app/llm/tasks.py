@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -78,6 +79,14 @@ def _schema(with_event_type: bool) -> dict:
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
+_TAG = re.compile(r"</?\s*(?:report|headlines|card|review)\b[^>]*>", re.IGNORECASE)
+
+
+def _defang(text: str) -> str:
+    """Input text cannot open or close the blocks the prompts use (HLD §12: article text stays data)."""
+    return _TAG.sub(lambda m: m.group(0).replace("<", "‹").replace(">", "›"), text)
+
+
 def _render(payload: dict) -> str:
     lines = []
     syms = payload["symbols"]
@@ -87,10 +96,11 @@ def _render(payload: dict) -> str:
     else:
         lines.append("Event type: choose one")
     for i, r in enumerate(payload["reports"], 1):
-        lines.append(f'\n<report n="{i}" source="{r["publisher"]}" published="{r["published_at"]}">')
-        lines.append(f"Headline: {r['headline']}")
+        source = _defang(str(r["publisher"])).replace('"', "'")
+        lines.append(f'\n<report n="{i}" source="{source}" published="{r["published_at"]}">')
+        lines.append(f"Headline: {_defang(r['headline'])}")
         if r["text"]:
-            lines.append(r["text"])
+            lines.append(_defang(r["text"]))
         lines.append("</report>")
     return "\n".join(lines)
 
@@ -176,7 +186,10 @@ async def flag_geo_risk(
     if payload["gdelt"]:
         lines.append("GDELT last 15 min: " + ", ".join(f"{k} {v}" for k, v in payload["gdelt"].items()))
     lines.append("<headlines>")
-    lines += [f"[{h['id']}] {h['published_at']} {h['source']}: {h['headline']}" for h in payload["headlines"]]
+    lines += [
+        f"[{h['id']}] {h['published_at']} {_defang(str(h['source']))}: {_defang(h['headline'])}"
+        for h in payload["headlines"]
+    ]
     lines.append("</headlines>")
     res = await llm.run("flag_geo_risk", payload, "\n".join(lines), GEO_SCHEMA, GeoRisk)
     if not res.ok or res.output is None:
@@ -207,7 +220,7 @@ WHY_SCHEMA = {
 async def explain_card(llm: LlmClient, facts: dict) -> tuple[LlmResult, str | None, str | None]:
     """(result, sentence, rejected draft). The sentence is None when the model failed or used a number that
     is not in the inputs: the caller keeps the template sentence and stores the draft for review."""
-    lines = [f"{k}: {v}" for k, v in facts.items() if v not in (None, "", [])]
+    lines = [_defang(f"{k}: {v}") for k, v in facts.items() if v not in (None, "", [])]
     res = await llm.run(
         "explain_card", facts, "<card>\n" + "\n".join(lines) + "\n</card>", WHY_SCHEMA, CardWhy
     )
@@ -246,7 +259,7 @@ async def draft_card_review(
     """(result, cause, reason, grounded). The cause is kept even when the reason uses a number that is not
     in the facts; such a reason is returned with grounded=False so it is shown as unchecked."""
     payload = facts | {"rule_suggestion": suggestion}
-    lines = [f"{k}: {v}" for k, v in payload.items() if v not in (None, "", [])]
+    lines = [_defang(f"{k}: {v}") for k, v in payload.items() if v not in (None, "", [])]
     res = await llm.run(
         "draft_card_review",
         payload,
