@@ -123,6 +123,13 @@ def backup() -> bool:
     return True
 
 
+def wait_for_db(limit_s: float = 600) -> None:
+    """Wait (up to ``limit_s``) until Postgres accepts connections."""
+    t0 = time.monotonic()
+    while run(["pg_isready", "-q"]).returncode != 0 and time.monotonic() - t0 < limit_s:
+        time.sleep(5)
+
+
 def next_run(now: datetime) -> datetime:
     hh, mm = (int(x) for x in AT.split(":"))
     local = now.astimezone(IST)
@@ -137,7 +144,8 @@ def serve() -> None:
     last = dumps()
     if not last or datetime.now(UTC) - stamp_of(last[0]) > timedelta(hours=24):
         log("no backup in the last 24 h; backing up now")
-        if not backup():
+        wait_for_db()  # after a reboot Docker starts every container at once, ignoring depends_on
+        while not backup():
             time.sleep(RETRY_S)
     while True:
         due = next_run(datetime.now(UTC))

@@ -37,6 +37,7 @@ order_win:
   - Bagging/Receiving of orders/contracts
   - Awarding of order(s)/contract(s)
   - Commencement of commercial production/operations
+  - Capacity addition
 
 regulatory:
   - Action(s) initiated or orders passed
@@ -62,6 +63,7 @@ promoter:
   - Creation of pledge
   - Release of pledge
   - Insider Trading / SAST
+  - Trading Plan under PIT
 
 rating:
   - Credit Rating
@@ -93,6 +95,8 @@ other:
   - Board Meeting Intimation
   - Agreements
   - Memorandum of Understanding/Agreements
+  - Arrangements
+  - Arrangements for strategic, technical, manufacturing, or marketing tie up
   - Disclosure of material issue
   - Issue of Securities
   - Alteration Of Capital and Fund Raising
@@ -124,6 +128,9 @@ routine:
   - Certificate under SEBI (Depositories and Participants) Regulations, 2018
   - Structural Digital Database
   - Record Date
+  - Record Date Updates
+  - Confirmation of Redemption/Payment of Interest and Principal
+  - Asset/Liability management Statement
   - Corrigendum
   - Short selling
   - Release calendar

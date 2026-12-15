@@ -3,6 +3,12 @@
 
 name: tradepilot
 
+# One image for every Python service: building it for any one of them updates it for all, and the next
+# `docker compose up -d` recreates every container still on the old image (no stale ingestor or worker).
+x-app-image: &app_image
+  build: .
+  image: tradepilot-app:latest
+
 services:
   postgres:
     image: timescale/timescaledb-ha:pg16   # PostgreSQL 16 + TimescaleDB + pgvector
@@ -54,7 +60,7 @@ services:
     restart: unless-stopped
 
   migrate:
-    build: .
+    <<: *app_image
     command: ["alembic", "upgrade", "head"]
     environment: &app_env
       TP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tradepilot}:${POSTGRES_PASSWORD:-tradepilot}@postgres:5432/${POSTGRES_DB:-tradepilot}
@@ -66,7 +72,7 @@ services:
     restart: "no"
 
   ingestor:
-    build: .
+    <<: *app_image
     command: ["python", "-m", "app.ingest"]
     env_file: [.env]          # broker keys and TP_TOKEN_KEY; the values below take precedence
     environment: *app_env
@@ -80,7 +86,7 @@ services:
   # nlp-service (HLD §4): sentence embeddings (bge-small, ONNX on the CPU); FinBERT joins it later.
   # The model (~130 MB) is downloaded on first start into the models volume.
   nlp:
-    build: .
+    <<: *app_image
     command: ["uvicorn", "app.nlp.server:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
     environment:
       TP_MODEL_CACHE: /models
@@ -96,7 +102,7 @@ services:
 
   # pipeline-worker (HLD §4): gatekeeper now; intelligence, strategy and vetoes in later milestones.
   worker:
-    build: .
+    <<: *app_image
     command: ["python", "-m", "app.worker"]
     env_file: [.env]
     environment: *app_env
@@ -109,7 +115,7 @@ services:
     restart: unless-stopped
 
   api:
-    build: .
+    <<: *app_image
     command: ["uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
     env_file: [.env]          # dashboard password and API secret; the values below take precedence
     environment: *app_env
