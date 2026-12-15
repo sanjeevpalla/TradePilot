@@ -4,7 +4,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
 | **Checks** | 306 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
@@ -449,7 +449,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Kite historical candles adjusted for splits and bonuses? | No longer matters (M13): each action is applied on read only where the stored series still jumps across the ex-date |
 | Fyers API limits and terms | Standard plan: 5 requests a second, 50 a minute, 5,000 a day; 1-minute history from 2025. 100-day chunks for 1-minute bars work (first backfill 2026-12-15) |
 | Filing-category map | Built from the recorded categories (2026-12-13), 8 more added 2026-12-15 (capacity addition, PIT trading plan, strategic tie-ups, record date updates, debt servicing and ALM statements), then 2 more (open offer public announcement, notice of shareholders meetings); unmapped ones are counted on the System page |
-| Symbol changes | Not handled: a renamed stock's earlier rows stay under the old symbol (ICICIPRULI → ICICILIFE on 2026-10-23: candles refetched from Kite by token, the bhavcopy, F&O and MWPL rows before that date are still under ICICIPRULI) |
+| Symbol changes | Not handled in code: a renamed stock's earlier rows stay under the old symbol. ICICIPRULI → ICICILIFE (2026-10-23) fixed by hand on 2026-12-15: candles refetched from Kite by token, 5,539 bhavcopy, F&O bhavcopy and MWPL rows renamed. NSE publishes a symbol-change list the ingestor could apply |
 | Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
 | Delay for backfilled news | Source lag is measured per item from day one (News page) |
 
