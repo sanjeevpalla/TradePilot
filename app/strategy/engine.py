@@ -5,8 +5,9 @@ reason it stopped. Qualifying candidates are taken in rank order (highest Score 
 through the battle plan and the veto chain; those that pass become cards: up to ``cards_per_side`` a day
 (``card_limit`` per_side), or every one until ``max_taken`` trades are taken (``card_limit`` taken).
 Reaction, regime and evidence are recorded but do not change the score (HLD decision 18), except
-that a "late" card has S halved (Spec v2 §7.5) unless its technicals confirm the news (T at least ``t_min`` in
-the news direction): the market has reacted and is still moving, so the news keeps its full weight.
+that a "late" card has S halved and conviction Low (Spec v2 §7.5) unless its technicals confirm the news (T at
+least ``t_min`` in the news direction): the market has reacted and is still moving, so the news keeps its
+full weight and the card its normal conviction.
 """
 
 from __future__ import annotations
@@ -73,6 +74,7 @@ class Decision:
     tech: Technicals | None = None
     strongest: Contribution | None = None
     price: float | None = None
+    t_confirms: bool = False  # T at least t_min in the news direction (a late card is then not penalised)
 
     @property
     def selected(self) -> bool:
@@ -130,7 +132,8 @@ def decide(
         grade = x.strongest.evidence_grade if x.strongest else None
         sign = (s > 0) - (s < 0)
         d = Decision(x.symbol, sign, round(s, 4), x.s_raw, None, None, late, grade, "not_selected", "",
-                     reaction=x.reaction, tech=x.tech, strongest=x.strongest)  # fmt: skip
+                     reaction=x.reaction, tech=x.tech, strongest=x.strongest,
+                     t_confirms=confirms)  # fmt: skip
         out.append(d)
         if x.tech is None:
             d.status, d.reason = "no_technicals", "no closed 5-minute candle today"
@@ -192,7 +195,8 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     mods = {v.n for v in d.vetoes if v.action == "modify"}
     assert d.plan is not None
     d.conviction = conviction_for(
-        d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not mods, late=d.late,
+        d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not mods,
+        late=d.late and not d.t_confirms,
         bias_conflict=10 in mods, grade=d.evidence_grade,
     )  # fmt: skip
     reduced = 4 in mods

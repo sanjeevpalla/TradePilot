@@ -294,10 +294,12 @@ def test_late_halves_s_unless_technicals_confirm_and_short_side(cfg):
     from app.reaction.features import Reaction
 
     late = Reaction("AAA", 1, T, T, "confirming", True, True)
-    # late, but T +0.60 confirms the news: S kept whole (conviction still Low for a late card)
+    # late, but T +0.60 confirms the news: S kept whole and the conviction as if not late
     x = replace(inp("AAA", 0.8), reaction=late)
     d = decide([x], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
-    assert d.s == 0.8 and d.late and d.conviction == "Low" and d.status == "card"
+    on_time = decide([inp("AAA", 0.8)], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.s == 0.8 and d.late and d.t_confirms and d.status == "card"
+    assert d.conviction == on_time.conviction != "Low"
     # late and T does not confirm: halved (and stopped by T anyway)
     weak = replace(inp("AAA", 0.8, t=0.1), reaction=late)
     d = decide([weak], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]

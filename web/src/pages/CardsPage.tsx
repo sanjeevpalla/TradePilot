@@ -110,7 +110,7 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         <Chip color={CONVICTION_COLOR[c.conviction]} label={`${c.conviction} conviction`} />
         <GradeChip grade={c.evidence_grade} />
         {c.late && (
-          <Tooltip title="Moved more than 2 ATR with the news before the card: conviction Low (S halved only when T does not confirm)">
+          <Tooltip title="Moved more than 2 ATR with the news before the card (S halved and conviction Low only when T does not confirm)">
             <Chip size="small" color="warning" variant="outlined" label="late" />
           </Tooltip>
         )}
