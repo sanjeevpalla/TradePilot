@@ -19,6 +19,7 @@ from app.db.models import (
     CorporateAction,
     EventCluster,
     Instrument,
+    PriceBand,
     TradeCard,
     Universe,
 )
@@ -194,6 +195,36 @@ async def universe_symbols_nearest(session: AsyncSession, day: date) -> set[str]
 
 async def instruments(session: AsyncSession, symbols: Sequence[str]) -> list[Instrument]:
     return list((await session.scalars(select(Instrument).where(Instrument.symbol.in_(symbols)))).all())
+
+
+async def bands_as_of(
+    session: AsyncSession, symbols: Sequence[str], t: datetime, day_start: datetime
+) -> dict[str, tuple[float, float]]:
+    """{symbol: (lower, upper)}: each stock's latest price band recorded in [day_start, t]."""
+    if not symbols:
+        return {}
+    stmt = (
+        select(PriceBand.symbol, PriceBand.lower, PriceBand.upper)
+        .where(PriceBand.symbol.in_(symbols))
+        .where(PriceBand.ts >= ensure_utc(day_start), PriceBand.ts <= ensure_utc(t))
+        .order_by(PriceBand.ts)
+    )
+    return {sym: (lo, hi) for sym, lo, hi in await session.execute(stmt)}  # the latest one wins
+
+
+async def save_bands(
+    session: AsyncSession, bands: dict[str, tuple[float, float]], ts: datetime, day_start: datetime
+) -> int:
+    """Record the bands that differ from each stock's latest one today; returns how many were stored."""
+    known = await bands_as_of(session, list(bands), ts, day_start)
+    rows = [
+        {"symbol": s, "ts": ensure_utc(ts), "lower": lo, "upper": hi}
+        for s, (lo, hi) in bands.items()
+        if known.get(s) != (lo, hi)
+    ]
+    if rows:
+        await session.execute(pg_insert(PriceBand).values(rows).on_conflict_do_nothing())
+    return len(rows)
 
 
 OPEN_CARD_STATUSES = ("new", "triggered", *(f"tp{i}" for i in range(1, 10)))

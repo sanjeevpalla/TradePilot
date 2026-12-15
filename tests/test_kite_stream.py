@@ -51,3 +51,21 @@ def test_frame_with_mixed_packets_and_heartbeat():
     ticks = parse_frame(frame(full_equity(), full_index(), struct.pack(">II", 7, 100)))
     assert [t.token for t in ticks] == [738561, 256265, 7]
     assert parse_frame(b"\x00") == []  # heartbeat
+
+
+def with_depth(packet: bytes, bids: list[float], asks: list[float]) -> bytes:
+    """Market depth from byte 64: 5 bids then 5 asks of (quantity, price in paise, orders, padding)."""
+    depth = b""
+    for side in (bids, asks):
+        for i in range(5):
+            px = side[i] if i < len(side) else 0.0
+            depth += struct.pack(">IIHH", 100 if px else 0, round(px * 100), 3 if px else 0, 0)
+    return packet[:64] + depth
+
+
+def test_full_packet_best_bid_and_ask():
+    t = parse_packet(with_depth(full_equity(), [1234.50, 1234.45], [1234.60, 1234.65]))
+    assert (t.bid, t.ask) == (1234.50, 1234.60)
+    empty = parse_packet(with_depth(full_equity(), [1234.50], []))  # at the upper circuit: no sellers
+    assert (empty.bid, empty.ask) == (1234.50, None)
+    assert parse_packet(full_equity()).bid is None  # no depth

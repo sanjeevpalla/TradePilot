@@ -187,6 +187,17 @@ class Candle(Base):
 # describes (HLD §5.1.6).
 
 
+class PriceBand(Base):
+    """A stock's price band (lower / upper circuit limit) from ``ts`` on, recorded when it changes (veto 7).
+    F&O stocks have NSE's dynamic bands, which can widen during the session."""
+
+    __tablename__ = "price_band"
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    lower: Mapped[float] = mapped_column(Float)
+    upper: Mapped[float] = mapped_column(Float)
+
+
 class SymbolChange(Base):
     """NSE symbol changes (symbolchange.csv): rows of the old symbol dated before ``effective`` are renamed
     in the market-history tables (``repos.symbols.apply_symbol_changes``)."""

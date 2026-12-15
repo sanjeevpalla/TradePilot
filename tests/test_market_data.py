@@ -15,7 +15,7 @@ def test_gapfill_covers_the_minute_the_stream_joins():
 
 class FakeSink:
     def __init__(self):
-        self.bars, self.events, self.ltp, self.status = [], [], {}, []
+        self.bars, self.events, self.ltp, self.status, self.spread = [], [], {}, [], {}
 
     async def write_bars(self, bars):
         self.bars += bars
@@ -25,6 +25,9 @@ class FakeSink:
 
     async def set_ltp(self, prices):
         self.ltp.update(prices)
+
+    async def set_spread(self, spreads):
+        self.spread.update(spreads)
 
     async def set_feed_status(self, status, detail):
         self.status.append(status)
@@ -98,3 +101,13 @@ async def test_no_false_alarm_right_after_connecting(cfg):
     assert sink.status == []
     await s.on_clock(ist(10, 0, 31))  # still nothing after the alert window: down
     assert sink.status == ["down"]
+
+
+async def test_spread_is_the_median_of_recent_ticks(cfg):
+    s, sink = svc(cfg)
+    t = ist(9, 30)
+    for i, (bid, ask) in enumerate([(100.0, 100.1), (100.0, 100.02), (100.0, 100.04), (100.0, None)]):
+        s.on_ticks([Tick(1, 100, 1000 + i, None, t, bid, ask), Tick(2, 24000, None, None, t)], t)
+    await s.on_clock(t)
+    # 0.1%, 0.02%, 0.04% of the mid (one-sided tick skipped): median 0.04%; indices have no depth
+    assert sink.spread == {"RELIANCE": round(0.04 / 100.02 * 100, 5)}

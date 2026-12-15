@@ -204,12 +204,15 @@ class Decoder:
         if token is None or "ltp" not in v:
             return None
         ts = v.get("exch_feed_time") or v.get("last_traded_time")
+        bid, ask = v.get("bid_price"), v.get("ask_price")
         return Tick(
             token=token,
             ltp=v["ltp"] / t.div,
             cum_volume=v.get("vol_traded_today") if t.fields is SCRIP_FIELDS else None,
             oi=v.get("OI") or None,
             ts=datetime.fromtimestamp(ts, UTC) if ts and ts > 0 else None,
+            bid=bid / t.div if bid and bid > 0 else None,
+            ask=ask / t.div if ask and ask > 0 else None,
         )
 
 

@@ -161,6 +161,7 @@ class CandleSinkLike(Protocol):
     async def write_bars(self, bars: list[Bar]) -> None: ...
     async def publish_closed(self, interval: str, ts: datetime, count: int) -> None: ...
     async def set_ltp(self, prices: dict[str, float]) -> None: ...
+    async def set_spread(self, spreads: dict[str, float]) -> None: ...
     async def minute_bars(self, symbols: list[str], start: datetime, end: datetime) -> list[Bar]: ...
 
 
@@ -184,6 +185,10 @@ class GatedSink:
     async def set_ltp(self, prices: dict[str, float]) -> None:
         if self._arb.owner_at(self._arb.clock.now()) == self.source:
             await self._inner.set_ltp(prices)
+
+    async def set_spread(self, spreads: dict[str, float]) -> None:
+        if self._arb.owner_at(self._arb.clock.now()) == self.source:
+            await self._inner.set_spread(spreads)
 
     async def set_feed_status(self, status: str, detail: str) -> None:
         await self._arb.report(self.source, status, detail)

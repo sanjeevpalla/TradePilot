@@ -482,6 +482,8 @@ market_data:
   repair_days: 10
   option_repair_at: "16:00"           # rebuild option-chain gaps from Kite (see app/ingest/option_repair.py)
   option_repair_days: 5
+  band_refresh_s: 300                 # price bands from Kite quotes, every 5 min in session (veto 7); F&O
+                                      # stocks have NSE's dynamic bands, which widen during the day
   # Index futures are excluded: the universe is F&O stocks (decision 5)
   index_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50]
   indices:

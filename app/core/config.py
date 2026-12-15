@@ -260,6 +260,7 @@ class MarketDataConfig(_Strict):
     repair_days: int = 10  # missed trading days re-fetched from Kite historical (power / network outage)
     option_repair_at: time | None = None  # after the close: fill option-chain gaps from Kite (None: off)
     option_repair_days: int = 5
+    band_refresh_s: float = 300  # price bands (circuit limits) re-read from Kite quotes in session (veto 7)
 
     _hhmm = field_validator("eod_reconcile_at", "reference_refresh_at", "option_repair_at", mode="before")(
         _parse_hhmm

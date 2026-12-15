@@ -107,8 +107,10 @@ async def day_state(session: AsyncSession, day, t: datetime, replay_id: int | No
 
 async def gather(
     session: AsyncSession, cfg: AppConfig, calendar: TradingCalendar, t: datetime, scope: set[str] | None,
-    redis: Redis | None,
+    redis: Redis | None, live: Redis | None = None,
 ) -> list[TickerInput]:  # fmt: skip
+    """``redis``: LTP for a news run; ``live``: the live feed's spreads (veto 6). Replays pass neither: the
+    spread is not recorded, while the price band (veto 7) is read point in time from ``price_band``."""
     tz = ZoneInfo(cfg.timezone)
     today = t.astimezone(tz).date()
     sent = await sentiment_as_of(session, cfg, calendar, t)
@@ -129,6 +131,12 @@ async def gather(
         with contextlib.suppress(Exception):
             vals = await redis.mget([f"ltp:{s}" for s in syms])
             ltps = {s: float(v) for s, v in zip(syms, vals, strict=True) if v}
+    spreads: dict[str, float] = {}
+    if live is not None:
+        with contextlib.suppress(Exception):
+            vals = await live.mget([f"spread:{s}" for s in syms])
+            spreads = {s: float(v) for s, v in zip(syms, vals, strict=True) if v}
+    bands = await market_repo.bands_as_of(session, syms, t, datetime.combine(today, time(0), tz))
     out: list[TickerInput] = []
     for sym in syms:
         ts = sent[sym]
@@ -155,6 +163,8 @@ async def gather(
                 avg_5m_value=avg5.get(sym),
                 tick=ticks.get(sym, 0.05),
                 gap_explained=sym in ex,
+                band=bands.get(sym),
+                spread_pct=spreads.get(sym),
             )  # fmt: skip
         )
     return out
@@ -193,7 +203,9 @@ async def run_pipeline(
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
             m.paused, m.guard = paused, guard
             m.conviction_cap = await conviction_cap(s, cfg, t, bias)
-            inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
+            inputs = await gather(
+                s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None, redis
+            )
             wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         decisions = decide(
             inputs,

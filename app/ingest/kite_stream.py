@@ -33,6 +33,8 @@ class Tick:
     cum_volume: int | None  # day volume so far; None for indices
     oi: int | None
     ts: datetime | None  # exchange timestamp (UTC); None in LTP / quote mode
+    bid: float | None = None  # best bid and ask (full mode's market depth); None when a side is empty
+    ask: float | None = None
 
 
 def _u32(b: bytes, i: int) -> int:
@@ -59,7 +61,9 @@ def parse_packet(p: bytes) -> Tick | None:
         if n == 44:
             return Tick(token, ltp, vol, None, None)
         exch_ts = _epoch(_u32(p, 60)) or _epoch(_u32(p, 44))  # exchange time, else last trade time
-        return Tick(token, ltp, vol, _u32(p, 48), exch_ts)
+        # Market depth from byte 64: 5 bids then 5 asks of (quantity u32, price u32, orders u16, pad u16)
+        bid, ask = _u32(p, 68) / div, _u32(p, 128) / div
+        return Tick(token, ltp, vol, _u32(p, 48), exch_ts, bid or None, ask or None)
     return None
 
 

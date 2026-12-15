@@ -126,6 +126,17 @@ class KiteRest:
     async def trades(self) -> list[dict[str, Any]]:
         return await self._json("GET", "/trades", headers=self._auth()) or []
 
+    # -- quotes ----------------------------------------------------------------------------
+    async def quote(self, keys: list[str]) -> dict[str, Any]:
+        """Full quotes for ``EXCHANGE:SYMBOL`` keys (Kite allows 500 a request, one request a second)."""
+        out: dict[str, Any] = {}
+        for a in range(0, len(keys), 500):
+            if a:
+                await asyncio.sleep(1)
+            params = [("i", k) for k in keys[a : a + 500]]
+            out |= await self._json("GET", "/quote", params=params, headers=self._auth()) or {}
+        return out
+
     # -- reference data ------------------------------------------------------------------
     async def instruments(self, exchange: str) -> list[dict[str, str]]:
         """Instrument dump (CSV). Public; the auth header is sent when a token is available."""

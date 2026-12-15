@@ -292,6 +292,9 @@ class Inner:
     async def set_ltp(self, prices):
         self.ltp.append(prices)
 
+    async def set_spread(self, spreads):
+        self.ltp.append({f"spread:{k}": v for k, v in spreads.items()})
+
     async def minute_bars(self, symbols, start, end):
         return []
 

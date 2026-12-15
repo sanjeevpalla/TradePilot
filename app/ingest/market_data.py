@@ -17,7 +17,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import statistics
 import time as _time
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -55,6 +57,8 @@ log = logging.getLogger(__name__)
 
 CANDLE_STREAM = "candle.closed"
 LTP_TTL_S = 18 * 3600
+SPREAD_TTL_S = 120  # a spread older than this is not used (veto 6 then says "not recorded")
+SPREAD_TICKS = 20  # the spread is the median over a stock's last this many ticks with both sides
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,7 @@ class CandleSink(Protocol):
     async def write_bars(self, bars: list[Bar]) -> None: ...
     async def publish_closed(self, interval: str, ts: datetime, count: int) -> None: ...
     async def set_ltp(self, prices: dict[str, float]) -> None: ...
+    async def set_spread(self, spreads: dict[str, float]) -> None: ...
     async def set_feed_status(self, status: str, detail: str) -> None: ...
     async def minute_bars(self, symbols: list[str], start: datetime, end: datetime) -> list[Bar]: ...
 
@@ -96,6 +101,8 @@ class MarketDataService:
         self.builder = MinuteBarBuilder(o, c, source)
         self.agg = Aggregator()
         self._ltp: dict[str, float] = {}
+        self._spreads: dict[str, deque[float]] = {}
+        self._spread_dirty: set[str] = set()
         self._last_ltp_flush: datetime | None = None
         self.last_tick_at: datetime | None = None
         self.started_at: datetime | None = None  # first clock call: silence is measured from here
@@ -112,6 +119,10 @@ class MarketDataService:
             if inst is None:
                 continue
             self._ltp[inst.symbol] = t.ltp
+            if t.bid and t.ask and t.ask >= t.bid:
+                pct = (t.ask - t.bid) / ((t.ask + t.bid) / 2) * 100
+                self._spreads.setdefault(inst.symbol, deque(maxlen=SPREAD_TICKS)).append(pct)
+                self._spread_dirty.add(inst.symbol)
             closed = self.builder.on_tick(inst.symbol, t.ts or now, t.ltp, t.cum_volume, t.oi)
             if closed:
                 self._pending += closed
@@ -147,6 +158,9 @@ class MarketDataService:
             prices, self._ltp = self._ltp, {}
             self._last_ltp_flush = now
             await self.sink.set_ltp(prices)
+            if self._spread_dirty:
+                dirty, self._spread_dirty = self._spread_dirty, set()
+                await self.sink.set_spread({s: round(statistics.median(self._spreads[s]), 5) for s in dirty})
 
         if self.builder.in_session(now):
             # a fresh connection gets the alert window for its first tick, not an alarm at once
@@ -226,6 +240,16 @@ class RedisDbSink:
                 await p.execute()
         except Exception:
             log.warning("ltp write failed", exc_info=True)
+
+    async def set_spread(self, spreads: dict[str, float]) -> None:
+        """Bid-ask spread in % of the mid, per stock (veto 6); live only, so it expires quickly."""
+        try:
+            async with self._redis.pipeline(transaction=False) as p:
+                for sym, pct in spreads.items():
+                    p.set(f"spread:{sym}", pct, ex=SPREAD_TTL_S)
+                await p.execute()
+        except Exception:
+            log.warning("spread write failed", exc_info=True)
 
     async def set_feed_status(self, status: str, detail: str, source: str = KITE) -> None:
         """The live feed's status; ``source`` names the feed in use (kite, or fyers as the backup)."""
@@ -586,6 +610,61 @@ async def _run_kite(
             await kite.aclose()
         if not stop.is_set() and clock.now() < window_end:
             await _sleep(stop, backoff_delay(max(failures, 1), 2, 60))
+
+
+# -- price bands (veto 7) ---------------------------------------------------------------------------
+
+
+def parse_bands(quotes: dict) -> dict[str, tuple[float, float]]:
+    """{symbol: (lower, upper)} from Kite quotes keyed ``NSE:SYMBOL``; stocks without limits are left out."""
+    out = {}
+    for key, q in quotes.items():
+        lo, hi = q.get("lower_circuit_limit"), q.get("upper_circuit_limit")
+        if lo and hi and 0 < lo < hi:
+            out[key.split(":", 1)[-1]] = (float(lo), float(hi))
+    return out
+
+
+async def run_price_bands(
+    sessions: async_sessionmaker[AsyncSession],
+    redis: Redis,  # unused: the same arguments as run_market_data
+    store: SessionStore,
+    calendar: TradingCalendar,
+    cfg: AppConfig,
+    clock: Clock,
+    api_key: str,
+    stop: asyncio.Event,
+) -> None:
+    """The universe's price bands from Kite quotes: from the stream window's start, then every
+    ``band_refresh_s`` until the close; a band is stored when it changes (``price_band``, point in time)."""
+    md, s = cfg.market_data, cfg.session
+    while not stop.is_set():
+        now = clock.now()
+        today = now.astimezone(IST).date()
+        hours = calendar.market_hours(today, s.market_open, s.market_close)
+        if hours is None or not (_at(today, md.stream_window[0]) <= now <= _at(today, hours[1])):
+            await _sleep(stop, 60)
+            continue
+        sess = await store.load("kite", now)
+        if sess is None:
+            await _sleep(stop, 60)
+            continue
+        kite = KiteRest(cfg.kite, api_key, sess.access_token)
+        try:
+            async with sessions() as db:
+                symbols = [u.symbol for u in await market_repo.universe_as_of(db, today)]
+            bands = parse_bands(await kite.quote([f"NSE:{x}" for x in symbols]))
+            async with sessions.begin() as db:
+                n = await market_repo.save_bands(db, bands, now, _at(today, time(0)))
+            if n:
+                log.info("price bands recorded", extra={"changed": n, "stocks": len(bands)})
+        except KiteError as e:
+            log.warning("price bands: Kite quote failed", extra={"error": str(e)[:300]})
+        except Exception as e:
+            log.warning("price bands failed", extra={"error": f"{type(e).__name__}: {e}"}, exc_info=True)
+        finally:
+            await kite.aclose()
+        await _sleep(stop, md.band_refresh_s)
 
 
 # -- Fyers backup feed (HLD §11) --------------------------------------------------------------------

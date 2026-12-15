@@ -21,7 +21,7 @@ from app.ingest.extra_sources import FinnhubNewsCollector, MospiCalendarCollecto
 from app.ingest.health import HealthTracker
 from app.ingest.http_policy import FetchError, PoliteClient
 from app.ingest.jobs import DatasetLoop, JobContext
-from app.ingest.market_data import run_daily_jobs, run_market_data
+from app.ingest.market_data import run_daily_jobs, run_market_data, run_price_bands
 from app.ingest.nse_filings import NseAnnouncementsCollector
 from app.ingest.rss import RssCollector
 from app.ingest.run_log import heartbeat
@@ -156,6 +156,7 @@ async def main() -> None:
                 run_market_data(*md_args, fyers_client_id=settings.fyers_client_id), name="market_data"
             )
         )
+        tasks.append(asyncio.create_task(run_price_bands(*md_args), name="price_bands"))
         tasks.append(asyncio.create_task(run_daily_jobs(*md_args), name="market_jobs"))
     else:
         log.warning("market data disabled: set TP_KITE_API_KEY and TP_TOKEN_KEY", extra={"alert": True})
