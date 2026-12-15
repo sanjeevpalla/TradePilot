@@ -215,6 +215,7 @@ class Datasets(BaseModel):
 class EventFact(BaseModel):
     statement: str
     material: bool
+    source: str | None = None  # "xbrl": parsed from the exchange's results XBRL, not read by the LLM
 
 
 class EventVersionOut(BaseModel):

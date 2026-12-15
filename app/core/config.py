@@ -398,6 +398,20 @@ class ResearcherConfig(_Strict):
     assumed_processing_s: float = 15
 
 
+class ResultsXbrlConfig(_Strict):
+    """Quarterly results from NSE's integrated filing XBRL (HLD §5.3.1): revenue, profit and margins are
+    parsed, not read by the LLM. A stock is checked while it has results news or a results board meeting."""
+
+    enabled: bool = True
+    url: str = "https://www.nseindia.com/api/integrated-filing-results"
+    filing_type: str = "Integrated Filing- Financials"
+    poll_s: float = 60  # how often the wanted stocks are looked at
+    retry_s: float = 300  # one stock's filing list at most this often
+    lookback_h: float = 48  # results news this recent makes a stock wanted
+    budget: int = 3000  # requests a day (lists and XBRL files)
+    max_bytes: int = 30_000_000  # an XBRL file larger than this is refused (integrated filings run ~7 MB)
+
+
 class EvidenceConfig(_Strict):
     """Evidence grade (HLD §5.3.1). Until evidence_calibration is fitted from the labelled set (§10.2),
     direction accuracy comes from these provisional per-tier values, lowered when FinBERT and the LLM
@@ -800,6 +814,7 @@ class AppConfig(_Strict):
     event_types: dict[str, EventTypeConfig] = Field(default_factory=dict)
     llm: LlmConfig = Field(default_factory=LlmConfig)
     researcher: ResearcherConfig = Field(default_factory=ResearcherConfig)
+    results_xbrl: ResultsXbrlConfig = Field(default_factory=ResultsXbrlConfig)
     evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
     quant: QuantConfig = Field(default_factory=QuantConfig)
     global_analyst: GlobalAnalystConfig = Field(default_factory=GlobalAnalystConfig)

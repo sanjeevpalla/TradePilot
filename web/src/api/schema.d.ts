@@ -1653,6 +1653,8 @@ export interface components {
             statement: string;
             /** Material */
             material: boolean;
+            /** Source */
+            source?: string | null;
         };
         /** EventOut */
         EventOut: {

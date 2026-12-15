@@ -198,6 +198,29 @@ class PriceBand(Base):
     upper: Mapped[float] = mapped_column(Float)
 
 
+class FinancialResult(Base):
+    """One quarterly results filing from NSE's integrated filing XBRL (HLD §5.3.1), append-only: a revision
+    is a new row. Values are in rupees (EPS per share), keyed as in ``app.ingest.results_xbrl.CONCEPTS``."""
+
+    __tablename__ = "financial_result"
+    __table_args__ = (Index("ix_financial_result_symbol_end", "symbol", "period_end"),)
+
+    xbrl_url: Mapped[str] = mapped_column(Text, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    basis: Mapped[str] = mapped_column(String(12))  # consolidated / standalone
+    format: Mapped[str] = mapped_column(String(8))  # ind-as / bank
+    audited: Mapped[bool] = mapped_column(Boolean)
+    revision: Mapped[bool] = mapped_column(Boolean)
+    values: Mapped[dict] = mapped_column(JSONB)
+    seq_id: Mapped[str | None] = mapped_column(String(24))
+    filed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # NSE broadcast (or revision) time
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # usable by decisions from
+    ts_assumed: Mapped[bool] = mapped_column(Boolean)  # fetched long after filing: available_at = filed_at
+
+
 class Watchlist(Base):
     """The pre-market watchlist (HLD §7.1): top stocks by |S| as of ``as_of`` (09:05), informational only."""
 

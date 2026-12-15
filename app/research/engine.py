@@ -30,6 +30,7 @@ from app.core.config import AppConfig
 from app.db.models import EventCluster, EventClusterVersion, NewsItem
 from app.db.repos import clusters as repo
 from app.db.repos import market as market_repo
+from app.db.repos import results as results_repo
 from app.gatekeeper.engine import ATTACHED_KINDS, SOURCE_KINDS
 from app.gatekeeper.text import embed_text, strip_filing_lead
 from app.llm.client import LlmClient
@@ -37,6 +38,7 @@ from app.llm.grounding import grounded
 from app.llm.tasks import DIRECTION, EventReading, Report, extract_event
 from app.nlp.client import EmbedderUnavailable, SentimentModel
 from app.research.evidence import CalibrationTable, EvidenceInput, agreement_key, grade
+from app.research.xbrl import summarize as xbrl_summary
 
 log = logging.getLogger("app.research")
 
@@ -161,6 +163,9 @@ class Researcher:
                 if lag > self._r.backlog_after_s
                 else max(now, base.available_at)
             )
+            # never before the XBRL figures it carries were available (point in time)
+            for x in (assessment["evidence"].get("xbrl") or {}).values():
+                avail = max(avail, datetime.fromisoformat(x["available_at"]))
             v = await repo.add_version(
                 s,
                 c,
@@ -212,8 +217,22 @@ class Researcher:
                 log.debug("FinBERT unavailable", extra={"error": str(e)})
         ev["finbert"] = {"direction": fb_dir, "margin": fb_margin} if fb_ok else None
 
-        # 2. LLM extraction
+        # Results figures from the exchange XBRL (HLD §5.3.1): parsed, not read by the LLM
         symbols = list(cluster.symbols)
+        xbrl: dict[str, dict] = {}
+        if event_type == results_repo.RESULTS and symbols:
+            async with self._sessions() as s:
+                for sym in symbols:
+                    filed = await results_repo.results_as_of(s, sym, self._clock.now())
+                    if (summary := xbrl_summary(filed, cluster.first_seen)) is not None:
+                        xbrl[sym] = summary
+        if xbrl:
+            ev["xbrl"] = {
+                k: {f: x for f, x in v.items() if f not in ("text", "facts")} for k, v in xbrl.items()
+            }
+        xbrl_facts = [f for v in xbrl.values() for f in v["facts"]]
+
+        # 2. LLM extraction
         reading: EventReading | None = None
         llm_info = None
         skip = event_type in r.skip_llm_event_types
@@ -226,8 +245,13 @@ class Researcher:
                     strip_filing_lead(i.headline) if i.source_type == "filing" else i.headline,
                     _item_text(i, r.max_text_chars),
                 )  # fmt: skip
-                for i in items[:6]
+                for i in items[: 6 - len(xbrl)]
             ]
+            reports = [
+                Report(0, "NSE results XBRL", datetime.fromisoformat(v["filed_at"]),
+                       f"{sym} {v['quarter']} results ({v['basis']})", v["text"])
+                for sym, v in xbrl.items()
+            ] + reports  # fmt: skip
             fixed = event_type if origin == "rule" else None
             res, reading = await extract_event(
                 self._llm,
@@ -266,7 +290,7 @@ class Researcher:
         # 3. Fact check
         facts, dropped, material_failed = None, 0, False
         if reading is not None:
-            src = [f"{i.headline}\n{i.body or ''}" for i in items]
+            src = [f"{i.headline}\n{i.body or ''}" for i in items] + [v["text"] for v in xbrl.values()]
             dates = report_dates(items)
             facts = []
             for f in reading.facts:
@@ -278,6 +302,8 @@ class Researcher:
             ev["fact_check"] = "material_failed" if material_failed else ("dropped" if dropped else "passed")
         else:
             ev["fact_check"] = None
+        if xbrl_facts:
+            facts = xbrl_facts + (facts or [])
         self.stats["facts_dropped"] += dropped
 
         # Model agreement (direction, on the clusters where both read one)

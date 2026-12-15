@@ -165,11 +165,16 @@ function EventDrawer({ id, onClose }: { id: number | null; onClose: () => void }
             {e.latest.facts && e.latest.facts.length > 0 && (
               <>
                 <Divider />
-                <Typography variant="subtitle2">Facts (every number checked against the source text)</Typography>
+                <Typography variant="subtitle2">
+                  Facts (results figures from the exchange XBRL; every other number checked against the source text)
+                </Typography>
                 <Box component="ul" sx={{ m: 0, pl: 3 }}>
                   {e.latest.facts.map((f, i) => (
                     <li key={i}>
-                      <Typography variant="body2" sx={{ fontWeight: f.material ? 600 : 400 }}>{f.statement}</Typography>
+                      <Typography component="div" variant="body2" sx={{ fontWeight: f.material ? 600 : 400 }}>
+                        {f.statement}
+                        {f.source === "xbrl" && <Chip size="small" variant="outlined" label="exchange XBRL" sx={{ ml: 1 }} />}
+                      </Typography>
                     </li>
                   ))}
                 </Box>

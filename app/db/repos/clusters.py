@@ -297,6 +297,7 @@ ASSESSMENT_EVIDENCE = (
     "fact_check",
     "direction_accuracy",
     "novelty_repeat_of",
+    "xbrl",
 )
 
 

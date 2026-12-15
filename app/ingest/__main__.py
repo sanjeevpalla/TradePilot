@@ -23,6 +23,7 @@ from app.ingest.http_policy import FetchError, PoliteClient
 from app.ingest.jobs import DatasetLoop, JobContext
 from app.ingest.market_data import run_daily_jobs, run_market_data, run_price_bands
 from app.ingest.nse_filings import NseAnnouncementsCollector
+from app.ingest.results_xbrl import run_results_xbrl
 from app.ingest.rss import RssCollector
 from app.ingest.run_log import heartbeat
 from app.ingest.runner import SourceLoop
@@ -139,6 +140,7 @@ async def main() -> None:
     tasks = [
         asyncio.create_task(heartbeat(sessions, clock, stop), name="heartbeat"),
         asyncio.create_task(refresh_calendar(sessions, http, cfg, calendar, clock, stop), name="calendar"),
+        asyncio.create_task(run_results_xbrl(sessions, http, cfg, clock, stop), name="results_xbrl"),
     ]
     tasks += [
         asyncio.create_task(SourceLoop(c, store, health, calendar, cfg, clock, stop).run(), name=c.name)
