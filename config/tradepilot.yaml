@@ -559,6 +559,16 @@ gatekeeper:
     war, ceasefire, missile, geopolitical, Iran, Israel, Ukraine, Russia, China, Pakistan,
     SEBI, monsoon, IMD, election, Lok Sabha, stock market, Wall Street
   ]
+  # LLM fallback (link_entity, HLD §5.1.4): a news item the alias table missed goes to the LLM only when a
+  # capitalised headline word is a distinctive word of a universe company's aliases ("Kotak", "Hyundai");
+  # the LLM picks among those candidates or none. LLM links are grade C until confirmed in the review queue.
+  link_entity_source_types: [news]
+  link_entity_candidates: 8
+  link_entity_max_per_day: 300             # past it (or with the LLM down) the item waits in the review queue
+  link_entity_concurrency: 4
+  suggest_aliases_every_h: 6               # alias suggestions for new stocks and LLM-linked stocks (reviewed)
+  suggest_aliases_per_round: 10
+  review_poll_s: 30
 
 # Source credibility weight w and tier (Spec v2 §7.3; HLD §5.3.1 "source tier")
 credibility:
@@ -605,6 +615,9 @@ llm:
     claude-opus-5-5: [4.0, 20.0]
   tasks:
     extract_event: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 2048, prompt_version: v1}
+    # Entity linking fallback and alias suggestions (HLD §5.1.4): Haiku, low effort; links are reviewed by hand
+    link_entity: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 1024, prompt_version: v1}
+    suggest_aliases: {model: claude-haiku-5-5, effort: low, timeout_s: 60, max_tokens: 1024, prompt_version: v1}
     flag_geo_risk: {model: claude-sonnet-5-5, effort: medium, timeout_s: 8, max_tokens: 4096, prompt_version: v1,
                     fallbacks: default}
     # Card "Why" (HLD §5.6): effort low keeps it inside the 8 s budget; on timeout the template is used

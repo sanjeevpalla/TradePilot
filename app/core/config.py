@@ -321,6 +321,15 @@ class GatekeeperConfig(_Strict):
     embed_timeout_s: float = 10
     macro_source_types: list[SourceType] = Field(default_factory=lambda: ["policy"])
     macro_keywords: list[str] = Field(default_factory=list)
+    # LLM fallback (link_entity, HLD §5.1.4, §9.2) for items the alias table misses that name a candidate
+    link_entity_source_types: list[SourceType] = Field(default_factory=lambda: ["news"])
+    link_entity_candidates: int = 8  # most candidate stocks shown to the LLM for one item
+    link_entity_max_per_day: int = 300  # calls per IST day; past it the item is queued for review
+    link_entity_concurrency: int = 4
+    # suggest_aliases (HLD §9.2): stocks with no alias and stocks with LLM links get alias suggestions
+    suggest_aliases_every_h: float = 6
+    suggest_aliases_per_round: int = 10
+    review_poll_s: float = 30  # how often decisions taken in the review queue are applied
 
 
 class CredibilityConfig(_Strict):

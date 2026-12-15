@@ -23,7 +23,7 @@ _FORM = {"corporation", "corp", "corp.", "company", "co", "co.", "inc"}
 _COUNTRY = {"india", "(india)", "(i)"}
 # One-word aliases that would match other companies or ordinary words. Distinctive brands (Infosys, Titan,
 # Polycab) stay allowed.
-_NOT_ALONE = {
+NOT_ALONE = {
     "tata",
     "adani",
     "bajaj",
@@ -166,7 +166,7 @@ def variants(name: str, *, truncated: bool = False) -> list[str]:
         s = _title(" ".join(v))
         if not s:
             continue
-        if len(v) == 1 and (s.casefold() in _NOT_ALONE or len(s) < 4):
+        if len(v) == 1 and (s.casefold() in NOT_ALONE or len(s) < 4):
             continue
         if s not in res:
             res.append(s)

@@ -271,3 +271,113 @@ async def draft_card_review(
         return res, None, None, False
     reason = " ".join(str(res.output["reason"]).split()) or None
     return res, str(res.output["cause"]), reason, reason is None or grounded(reason, lines)
+
+
+# --- link_entity / suggest_aliases (Collectors, HLD §5.1.4, §9.2) ---------------------------------------
+
+
+class EntityLink(BaseModel):
+    symbol: str
+    name: str  # the words in the item that name the company
+
+
+class EntityLinks(BaseModel):
+    links: list[EntityLink]
+
+
+LINK_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "links": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"symbol": {"type": "string"}, "name": {"type": "string"}},
+                "required": ["symbol", "name"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["links"],
+    "additionalProperties": False,
+}
+
+
+async def link_entity(
+    llm: LlmClient,
+    *,
+    headline: str,
+    summary: str,
+    publisher: str,
+    candidates: dict[str, list[str]],  # symbol -> names it is known by
+    max_links: int,
+) -> tuple[LlmResult, list[EntityLink] | None]:
+    """Which candidate companies the item is about. A symbol outside the candidates, or a name that is not
+    in the item, is removed: the LLM only chooses, it never adds a stock (precision over recall)."""
+    payload = {
+        "headline": headline,
+        "summary": summary,
+        "publisher": publisher,
+        "candidates": {k: candidates[k] for k in sorted(candidates)},
+    }
+    lines = ["Candidates:"]
+    lines += [f"- {sym}: {' / '.join(names)}" for sym, names in payload["candidates"].items()]
+    lines.append(f'\n<report source="{_defang(publisher).replace(chr(34), chr(39))}">')
+    lines.append(f"Headline: {_defang(headline)}")
+    if summary:
+        lines.append(_defang(summary))
+    lines.append("</report>")
+    res = await llm.run("link_entity", payload, "\n".join(lines), LINK_SCHEMA, EntityLinks)
+    if not res.ok or res.output is None:
+        return res, None
+    text = f"{headline}\n{summary}".lower()
+    out: list[EntityLink] = []
+    for lk in EntityLinks.model_validate(res.output).links:
+        name = " ".join(lk.name.split())
+        if (
+            lk.symbol in candidates
+            and name
+            and name.lower() in text
+            and lk.symbol not in {o.symbol for o in out}
+        ):
+            out.append(EntityLink(symbol=lk.symbol, name=name))
+    return res, out[:max_links]
+
+
+class AliasSuggestions(BaseModel):
+    aliases: list[str]
+
+
+ALIAS_SCHEMA = {
+    "type": "object",
+    "properties": {"aliases": {"type": "array", "items": {"type": "string"}}},
+    "required": ["aliases"],
+    "additionalProperties": False,
+}
+
+
+async def suggest_aliases(
+    llm: LlmClient,
+    *,
+    symbol: str,
+    names: Sequence[str],  # legal name and aliases it already has
+    headlines: Sequence[str],  # items an LLM linked to it, if any
+    max_aliases: int = 5,
+) -> tuple[LlmResult, list[str] | None]:
+    """Names the press uses for the company, for the review queue (never added without approval)."""
+    payload = {"symbol": symbol, "names": list(names), "headlines": list(headlines)}
+    lines = [f"Symbol: {symbol}", "Known names: " + (", ".join(names) or "none")]
+    if headlines:
+        lines.append("<headlines>")
+        lines += [f"- {_defang(h)}" for h in headlines]
+        lines.append("</headlines>")
+    res = await llm.run("suggest_aliases", payload, "\n".join(lines), ALIAS_SCHEMA, AliasSuggestions)
+    if not res.ok or res.output is None:
+        return res, None
+    known = {n.lower() for n in names}
+    out: list[str] = []
+    for a in AliasSuggestions.model_validate(res.output).aliases:
+        a = " ".join(a.split())
+        if a and a.lower() not in known and a.lower() not in {o.lower() for o in out}:
+            out.append(a)
+    return res, out[:max_aliases]

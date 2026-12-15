@@ -4,6 +4,9 @@ The queue is news_item rows with processed_at NULL, so nothing is lost when Redi
 the ``news.raw`` stream only wakes the loop early. If the nlp-service is down the batch waits; after
 ``EMBED_WAIT_S`` it is processed without the semantic step (exact and near-duplicate still run) and an alert
 is logged, so news keeps flowing at the cost of possible duplicate clusters.
+
+Between batches it applies the decisions taken in the entity review queue (every ``review_poll_s``) and
+asks for alias suggestions (every ``suggest_aliases_every_h``; HLD §5.1.4).
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import time
 
 from redis.asyncio import Redis
 
+from app.core.config import GatekeeperConfig
 from app.gatekeeper.engine import Gatekeeper
 from app.nlp.client import EmbedderUnavailable
 
@@ -25,13 +29,30 @@ STATS_EVERY_S = 300
 HEARTBEAT_KEY = "worker:gatekeeper"
 
 
-async def run_gatekeeper(gk: Gatekeeper, redis: Redis, batch_size: int, poll_s: float, stop: asyncio.Event):
+async def run_gatekeeper(gk: Gatekeeper, redis: Redis, g: GatekeeperConfig, stop: asyncio.Event):
+    batch_size, poll_s = g.batch_size, g.poll_s
     await gk.warm()
     log.info("gatekeeper started", extra={"near_dup_window": len(gk.near)})
     embed_down_since: float | None = None
     last_stats = time.monotonic()
+    last_review = 0.0
+    last_suggest = time.monotonic() - g.suggest_aliases_every_h * 3600 + 600  # first round 10 min after start
     last_id = "$"
     while not stop.is_set():
+        if time.monotonic() - last_review > g.review_poll_s:
+            last_review = time.monotonic()
+            try:
+                await gk.apply_reviews()
+            except Exception:
+                log.exception("entity review decisions not applied", extra={"alert": True})
+        if time.monotonic() - last_suggest > g.suggest_aliases_every_h * 3600:
+            last_suggest = time.monotonic()
+            try:
+                n = await gk.suggest_round()
+                if n:
+                    log.info("alias suggestions queued for review", extra={"count": n})
+            except Exception:
+                log.exception("suggest_aliases round failed")
         n = 0
         try:
             degraded = embed_down_since is not None and time.monotonic() - embed_down_since > EMBED_WAIT_S

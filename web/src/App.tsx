@@ -13,6 +13,7 @@ import { MarketPage } from "./pages/MarketPage";
 import { CardsPage } from "./pages/CardsPage";
 import { JournalPage } from "./pages/JournalPage";
 import { ReviewsPage } from "./pages/ReviewsPage";
+import { EntitiesPage } from "./pages/EntitiesPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { MetricsPage } from "./pages/MetricsPage";
@@ -46,6 +47,7 @@ export function App() {
         <Route path="/system" element={<SystemPage />} />
         <Route path="/news" element={<NewsPage />} />
         <Route path="/events" element={<EventsPage />} />
+        <Route path="/entities" element={<EntitiesPage />} />
         <Route path="/sentiment" element={<SentimentPage />} />
         <Route path="/market" element={<MarketPage />} />
         <Route path="*" element={<Navigate to="/cards" replace />} />

@@ -1112,6 +1112,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reviews */
+        get: operations["reviews_api_v1_entities_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_entities_reviews__review_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Approved
+         * @description Aliases approved in the queue: in use from their approval time; copy them into config/aliases.yaml
+         *     when it is next edited by hand.
+         */
+        get: operations["approved_api_v1_entities_aliases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1140,6 +1195,18 @@ export interface components {
              * @default 0
              */
             pnl: number;
+        };
+        /** ApprovedAliasOut */
+        ApprovedAliasOut: {
+            /** Symbol */
+            symbol: string;
+            /** Alias */
+            alias: string;
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
         };
         /** BackupStatus */
         BackupStatus: {
@@ -1541,6 +1608,98 @@ export interface components {
             seconds: number;
             /** Clean Stop */
             clean_stop: boolean;
+        };
+        /** EntityDecision */
+        EntityDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /** Symbol */
+            symbol?: string | null;
+            /**
+             * Add Alias
+             * @default false
+             */
+            add_alias: boolean;
+            /** Alias */
+            alias?: string | null;
+        };
+        /** EntityItemOut */
+        EntityItemOut: {
+            /** Id */
+            id: number;
+            /** Headline */
+            headline: string;
+            /** Source */
+            source: string;
+            /** Publisher */
+            publisher: string | null;
+            /** Url */
+            url: string | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Cluster Id */
+            cluster_id: number | null;
+            /** Dedup Kind */
+            dedup_kind: string | null;
+        };
+        /**
+         * EntityReviewOut
+         * @description One row of the entity review queue (HLD §5.1.4). ``link``/``llm``: the LLM linked the item to
+         *     ``symbol`` (grade C until approved); ``link``/``llm_failed``: no LLM answer, the item waits for a symbol
+         *     from ``candidates``; ``alias``/``suggest``: an alias suggested by suggest_aliases.
+         */
+        EntityReviewOut: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "link" | "alias";
+            /** Method */
+            method: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected";
+            /** Symbol */
+            symbol: string | null;
+            /** Candidates */
+            candidates: string[];
+            /** Alias */
+            alias: string | null;
+            /** Add Alias */
+            add_alias: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Applied At */
+            applied_at: string | null;
+            item: components["schemas"]["EntityItemOut"] | null;
+            /** Names */
+            names: {
+                [key: string]: string;
+            };
+        };
+        /** EntityReviewsOut */
+        EntityReviewsOut: {
+            /** Pending */
+            pending: {
+                [key: string]: number;
+            };
+            /** Reviews */
+            reviews: components["schemas"]["EntityReviewOut"][];
         };
         /** EvalExcerpt */
         EvalExcerpt: {
@@ -5164,6 +5323,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reviews_api_v1_entities_reviews_get: {
+        parameters: {
+            query?: {
+                /** @description Waiting for a decision (oldest first), else decided (newest first) */
+                pending?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityReviewsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_entities_reviews__review_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approved_api_v1_entities_aliases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedAliasOut"][];
                 };
             };
         };

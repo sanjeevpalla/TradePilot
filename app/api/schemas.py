@@ -363,6 +363,55 @@ class WatchlistOut(BaseModel):
     items: list[WatchItemOut]
 
 
+class EntityItemOut(BaseModel):
+    id: int
+    headline: str
+    source: str
+    publisher: str | None
+    url: str | None
+    published_at: datetime
+    cluster_id: int | None
+    dedup_kind: str | None
+
+
+class EntityReviewOut(BaseModel):
+    """One row of the entity review queue (HLD §5.1.4). ``link``/``llm``: the LLM linked the item to
+    ``symbol`` (grade C until approved); ``link``/``llm_failed``: no LLM answer, the item waits for a symbol
+    from ``candidates``; ``alias``/``suggest``: an alias suggested by suggest_aliases."""
+
+    id: int
+    kind: Literal["link", "alias"]
+    method: str
+    status: Literal["pending", "approved", "rejected"]
+    symbol: str | None
+    candidates: list[str]
+    alias: str | None
+    add_alias: bool
+    created_at: datetime
+    decided_at: datetime | None
+    applied_at: datetime | None
+    item: EntityItemOut | None
+    names: dict[str, str]  # symbol -> company name, for the symbol and the candidates
+
+
+class EntityReviewsOut(BaseModel):
+    pending: dict[str, int]  # kind -> rows waiting for a decision
+    reviews: list[EntityReviewOut]
+
+
+class EntityDecision(BaseModel):
+    decision: Literal["approve", "reject"]
+    symbol: str | None = None  # an item the LLM could not link: one of the candidates
+    add_alias: bool = False  # a link: also add its alias to the table (from now on)
+    alias: str | None = Field(None, max_length=80)  # the alias as approved (edited), default the proposed one
+
+
+class ApprovedAliasOut(BaseModel):
+    symbol: str
+    alias: str
+    approved_at: datetime
+
+
 class ReactionOut(BaseModel):
     """Market reaction to an event for one ticker (HLD §5.3.2). ATR units: 5-minute unless named daily."""
 

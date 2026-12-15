@@ -16,6 +16,7 @@ import CandlestickChartOutlined from "@mui/icons-material/CandlestickChartOutlin
 import SentimentSatisfiedAltOutlined from "@mui/icons-material/SentimentSatisfiedAltOutlined";
 import NewspaperOutlined from "@mui/icons-material/NewspaperOutlined";
 import EventNoteOutlined from "@mui/icons-material/EventNoteOutlined";
+import LinkOutlined from "@mui/icons-material/LinkOutlined";
 import TuneOutlined from "@mui/icons-material/TuneOutlined";
 import MonitorHeartOutlined from "@mui/icons-material/MonitorHeartOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
@@ -50,6 +51,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { path: "/sentiment", label: "Sentiment", icon: <SentimentSatisfiedAltOutlined />, hint: "Per-stock sentiment" },
       { path: "/news", label: "News", icon: <NewspaperOutlined />, hint: "Every item the sources recorded" },
       { path: "/events", label: "Events", icon: <EventNoteOutlined />, hint: "News clustered into events" },
+      { path: "/entities", label: "Entities", icon: <LinkOutlined />, hint: "Confirm LLM stock links and aliases" },
     ],
   },
   {

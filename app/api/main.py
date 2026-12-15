@@ -20,6 +20,7 @@ from app.api.routers import (
     bias,
     broker,
     cards,
+    entities,
     evaluation,
     events,
     journal,
@@ -79,6 +80,7 @@ routers = (
     evaluation,
     settings_router,
     watchlist,
+    entities,
 )
 for r in (m.router for m in routers):
     v1.include_router(r)

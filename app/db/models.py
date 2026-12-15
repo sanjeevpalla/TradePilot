@@ -221,6 +221,28 @@ class FinancialResult(Base):
     ts_assumed: Mapped[bool] = mapped_column(Boolean)  # fetched long after filing: available_at = filed_at
 
 
+class EntityReview(Base):
+    """Review queue for entity linking (HLD §5.1.4). ``link``: an item the LLM linked (method llm, grade C
+    until approved) or could not link (llm_failed: waits for a symbol from the candidates). ``alias``: an
+    alias suggested by suggest_aliases. Decisions are taken in the dashboard and applied by the gatekeeper
+    (``applied_at``); an approved alias (``add_alias``) links items seen from ``decided_at`` on."""
+
+    __tablename__ = "entity_review"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(8))  # link / alias
+    method: Mapped[str] = mapped_column(String(16))  # llm / llm_failed / suggest
+    item_id: Mapped[int | None] = mapped_column(BigInteger)
+    symbol: Mapped[str | None] = mapped_column(String(32))
+    candidates: Mapped[list[str]] = mapped_column(ARRAY(String(32)), server_default="{}")
+    alias: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), server_default="pending")  # pending / approved / rejected
+    add_alias: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Watchlist(Base):
     """The pre-market watchlist (HLD §7.1): top stocks by |S| as of ``as_of`` (09:05), informational only."""
 

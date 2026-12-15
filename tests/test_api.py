@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
@@ -10,6 +11,7 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import SecretStr
 from redis.asyncio import Redis
+from sqlalchemy import delete
 
 from app.api.auth import LoginThrottle, sign, verify
 from app.api.deps import AppState
@@ -350,3 +352,50 @@ def test_cards_websocket_streams_card_events():
         msg = ws.receive_json()
     assert msg == {"type": "status", "card_id": 123, "symbol": "TEST", "status": "tp1", "price": 101.5}
     sync.close()
+
+
+async def test_entity_review_decisions(client):
+    from app.db.models import EntityReview
+
+    tag = f"test_api_{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    st = app.state.tp
+    async with st.sessions.begin() as s:
+        rows = [
+            EntityReview(kind="link", method="llm", symbol="HYUNDAI", alias=f"Hyundai {tag}", created_at=now),
+            EntityReview(kind="link", method="llm_failed", candidates=["TATASTEEL", "TATAPOWER"],
+                         alias=None, created_at=now),
+            EntityReview(kind="alias", method="suggest", symbol="INFY", alias=f"Infy {tag}", created_at=now),
+        ]  # fmt: skip
+        s.add_all(rows)
+        await s.flush()
+        llm_id, failed_id, alias_id = (r.id for r in rows)
+    try:
+        await _sign_in(client)
+        got = (await client.get("/api/v1/entities/reviews", params={"limit": 1000})).json()
+        assert {llm_id, failed_id, alias_id} <= {r["id"] for r in got["reviews"]} and got["pending"][
+            "link"
+        ] >= 2
+        url = "/api/v1/entities/reviews/{}".format
+        r = await client.post(url(llm_id), json={"decision": "approve", "symbol": "TATASTEEL"})
+        assert r.status_code == 422  # an LLM link is approved as it is
+        r = await client.post(url(failed_id), json={"decision": "approve", "symbol": "INFY"})
+        assert r.status_code == 422  # not a candidate
+        r = await client.post(url(failed_id), json={"decision": "approve", "symbol": "TATAPOWER"})
+        assert r.status_code == 200 and (r.json()["status"], r.json()["symbol"]) == ("approved", "TATAPOWER")
+        assert r.json()["add_alias"] is False
+        r = await client.post(url(alias_id), json={"decision": "approve", "alias": "  I "})
+        assert r.status_code == 422
+        r = await client.post(url(alias_id), json={"decision": "approve", "alias": f"Infy  {tag} "})
+        assert r.status_code == 200 and r.json()["alias"] == f"Infy {tag}" and r.json()["add_alias"]
+        assert (await client.post(url(alias_id), json={"decision": "reject"})).status_code == 409
+        r = await client.post(url(llm_id), json={"decision": "reject"})
+        assert r.status_code == 200 and r.json()["status"] == "rejected"
+        aliases = (await client.get("/api/v1/entities/aliases")).json()
+        assert {"symbol": "INFY", "alias": f"Infy {tag}"}.items() <= next(
+            a for a in aliases if a["alias"] == f"Infy {tag}"
+        ).items()
+        assert (await client.post(url(10**15), json={"decision": "reject"})).status_code == 404
+    finally:
+        async with st.sessions.begin() as s:
+            await s.execute(delete(EntityReview).where(EntityReview.id.in_([llm_id, failed_id, alias_id])))

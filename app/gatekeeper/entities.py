@@ -7,7 +7,9 @@ alias first, so "State Bank of India" wins over "Bank of India". Short all-capit
 SBI, RIL, HUL) match case-sensitively; others ignore case. Phrases under ``_ignore`` (e.g. "Reliance Power",
 not in the universe) consume their words without linking, so they cannot be read as a shorter alias.
 
-The LLM fallback for items the table cannot match (``link_entity``, HLD §9.2) comes with the LLM client.
+Items the table cannot match go to the LLM fallback (``link_entity``, HLD §9.2) only when a headline word
+is a distinctive word of some universe company's aliases (``CandidateIndex``): the LLM then picks among those
+few candidates, or none. Aliases approved in the review queue join the table from their approval time on.
 """
 
 from __future__ import annotations
@@ -15,11 +17,13 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 
 LinkMethod = Literal[
-    "source", "alias", "macro_source", "macro_keyword", "none", "roundup", "not_universe", "not_english"
-]
+    "source", "alias", "macro_source", "macro_keyword", "none", "roundup", "not_universe", "not_english",
+    "llm", "llm_none", "llm_failed", "llm_rejected", "manual",
+]  # fmt: skip
 
 IGNORE_KEY = "_ignore"
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
@@ -51,35 +55,61 @@ class LinkResult:
     method: LinkMethod
     macro: bool = False
     matched: tuple[str, ...] = field(default_factory=tuple)  # aliases that matched (audit)
+    candidates: tuple[str, ...] = field(default_factory=tuple)  # shown to the LLM fallback
+    confirmed: bool | None = None  # an LLM link: approved (True) or not yet reviewed (None)
 
     @property
     def linked(self) -> bool:
         return bool(self.symbols) or self.macro
 
 
+def clean_alias(name: str) -> str:
+    return " ".join(str(name).translate(_QUOTES).split())
+
+
 class AliasIndex:
-    def __init__(self, aliases: dict[str, list[str]] | None):
-        entries: list[tuple[str, str | None]] = []  # (alias, symbol or None for ignore phrases)
+    """``extra`` are aliases approved in the review queue: (symbol, alias, approved at). Each matches only
+    text seen at or after its approval (point in time: a replay links an old item as it was linked then)."""
+
+    def __init__(
+        self,
+        aliases: dict[str, list[str]] | None,
+        extra: Iterable[tuple[str, str, datetime]] = (),
+    ):
+        self.base = aliases or {}
+        self.extra = list(extra)
+        entries: list[tuple[str, str | None, datetime | None]] = []  # (alias, symbol or None, since)
         for key, names in (aliases or {}).items():
             sym = None if key == IGNORE_KEY else str(key)
             for n in names or []:
-                n = " ".join(str(n).translate(_QUOTES).split())
+                n = clean_alias(n)
                 if n:
-                    entries.append((n, sym))
+                    entries.append((n, sym, None))
+        for sym, n, since in self.extra:
+            n = clean_alias(n)
+            if n:
+                entries.append((n, sym, since))
         # Longest first; stable on name so the order (and every result) is deterministic.
-        entries.sort(key=lambda e: (-len(e[0]), e[0], e[1] or ""))
-        self._entries = [(alias, sym, _pattern(alias)) for alias, sym in entries]
-        self.symbols = {s for _, s in entries if s}
+        entries.sort(key=lambda e: (-len(e[0]), e[0], e[1] or "", e[2].timestamp() if e[2] else 0.0))
+        self._entries = [(alias, sym, since, _pattern(alias)) for alias, sym, since in entries]
+        self.symbols = {s for _, s, _ in entries if s}
+        self.names: dict[str, list[str]] = {}
+        for alias, sym, _ in entries:
+            if sym and alias not in self.names.setdefault(sym, []):
+                self.names[sym].append(alias)
 
     def __len__(self) -> int:
         return len(self._entries)
 
-    def match(self, text: str) -> list[tuple[str, str]]:
-        """(symbol, alias) in order of first appearance; each span of text is used by one alias only."""
+    def match(self, text: str, at: datetime | None = None) -> list[tuple[str, str]]:
+        """(symbol, alias) in order of first appearance; each span of text is used by one alias only.
+        ``at`` is when the text was seen: approved aliases count from their approval on (None: all count)."""
         text = text.translate(_QUOTES)
         taken: list[tuple[int, int]] = []
         found: list[tuple[int, str, str]] = []
-        for alias, sym, pat in self._entries:
+        for alias, sym, since, pat in self._entries:
+            if since is not None and at is not None and since > at:
+                continue
             for m in pat.finditer(text):
                 s, e = m.span()
                 if any(s < te and ts < e for ts, te in taken):
@@ -95,6 +125,52 @@ class AliasIndex:
                 seen.add(sym)
                 out.append((sym, alias))
         return out
+
+
+# Alias words that say nothing about which company is meant: they never make a headline an LLM candidate.
+_GENERIC = """
+and the of for with from india indian bharat hindustan national state union central federal punjab limited
+ltd corporation corp company group global international united new first bank banks banking finance
+financial fincorp capital credit securities asset assets management mutual fund funds insurance life general
+investment investments holdings trust power energy green renewable renewables solar oil gas petroleum coal
+steel metals mining cement chemicals chemical fertilisers fertilizers pharma pharmaceuticals laboratories
+labs healthcare hospitals health industries industrial enterprises services solutions systems software
+technologies technology tech digital infotech info data networks communications telecom media motors motor
+auto automobiles electric electricals electronics engineering construction infrastructure infra projects
+realty housing homes home estates properties ports port airports airport logistics shipping aviation
+airlines rail railway consumer products foods food retail fashion textiles exchange commodity commodities
+developers development heavy defence aerospace marine agro agri sugar paper paints tubes tyres cables wires
+gold jewellers star blue one max sun yes life shares share stock stocks market markets city small wealth
+hotels hotel card cards payment payments forge forgings vehicles vehicle passenger towers tower platforms
+natural computer precision force aluminium asian supreme maharashtra anand
+"""
+GENERIC_WORDS = frozenset(_GENERIC.split())
+
+
+class CandidateIndex:
+    """Headline words that are a distinctive word of a universe company's aliases ("Kotak", "Polycab",
+    "Adani"): an item the alias table missed goes to the LLM fallback only when it has one."""
+
+    def __init__(self, aliases: AliasIndex):
+        self._words: dict[str, set[str]] = {}
+        for sym, names in aliases.names.items():
+            for n in names:
+                for w in re.findall(r"[A-Za-z][A-Za-z&']*", n):
+                    w = w.strip("'").lower()
+                    if len(w) >= 4 and w not in GENERIC_WORDS:
+                        self._words.setdefault(w, set()).add(sym)
+
+    def candidates(self, text: str, universe: Collection[str], limit: int) -> list[str]:
+        """Universe symbols named by a capitalised headline word, most specific word first."""
+        found: dict[str, int] = {}
+        for w in re.findall(r"[A-Za-z][A-Za-z&']*", text.translate(_QUOTES)):
+            if not w[0].isupper():
+                continue
+            syms = self._words.get(w.strip("'").lower().removesuffix("'s"))
+            for sym in sorted(syms or ()):
+                if sym in universe:
+                    found[sym] = min(found.get(sym, 10**6), len(syms or ()))
+        return sorted(found, key=lambda x: (found[x], x))[:limit]
 
 
 class MacroTagger:
@@ -119,8 +195,21 @@ class EntityLinker:
         self._macro_types = set(macro_source_types)
         self._max = max_symbols
 
+    @property
+    def aliases(self) -> AliasIndex:
+        return self._aliases
+
+    def set_aliases(self, aliases: AliasIndex) -> None:
+        self._aliases = aliases
+
     def link(
-        self, *, headline: str, source_type: str, symbol: str | None, universe: Collection[str]
+        self,
+        *,
+        headline: str,
+        source_type: str,
+        symbol: str | None,
+        universe: Collection[str],
+        at: datetime | None = None,
     ) -> LinkResult:
         if not is_english(headline):
             return LinkResult((), "not_english")
@@ -133,7 +222,7 @@ class EntityLinker:
         if source_type in self._macro_types:
             return LinkResult((), "macro_source", macro=True)
         # 3. Alias table on the headline.
-        hits = [(s, a) for s, a in self._aliases.match(headline) if s in universe]
+        hits = [(s, a) for s, a in self._aliases.match(headline, at) if s in universe]
         if hits:
             if len(hits) > self._max:  # "Stocks to watch: A, B, C, D ..." is not an event for any of them
                 return LinkResult((), "roundup", macro=self._macro.tags(headline),

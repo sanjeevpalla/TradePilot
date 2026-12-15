@@ -57,8 +57,8 @@ async def main() -> None:
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, stop.set)
 
-    gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), redis)
     llm = build_llm(loaded, settings, sessions)
+    gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), redis, llm)
     rs = build_researcher(loaded, sessions, nlp, llm, SystemClock(), redis)
     tg = Telegram(settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id)
     notifier = Notifier(tg, redis, cfg.delivery.telegram)
@@ -66,7 +66,7 @@ async def main() -> None:
                                        "telegram": notifier.enabled})  # fmt: skip
     tasks = [
         asyncio.create_task(
-            run_gatekeeper(gk, redis, cfg.gatekeeper.batch_size, cfg.gatekeeper.poll_s, stop),
+            run_gatekeeper(gk, redis, cfg.gatekeeper, stop),
             name="gatekeeper",
         ),
         asyncio.create_task(

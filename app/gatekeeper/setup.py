@@ -11,6 +11,7 @@ from app.db.repos import market as market_repo
 from app.gatekeeper.categories import CategoryMap
 from app.gatekeeper.engine import Gatekeeper
 from app.gatekeeper.entities import AliasIndex, EntityLinker, MacroTagger
+from app.llm.client import LlmClient
 from app.nlp.client import Embedder
 
 
@@ -30,6 +31,7 @@ def build_gatekeeper(
     embedder: Embedder,
     clock: Clock,
     redis: Redis | None,
+    llm: LlmClient | None = None,
 ) -> Gatekeeper:
     cfg = loaded.config
 
@@ -47,4 +49,5 @@ def build_gatekeeper(
         universe,
         redis=redis,
         stream_maxlen=cfg.ingest.stream_maxlen,
+        llm=llm,
     )

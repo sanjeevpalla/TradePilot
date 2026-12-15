@@ -1,7 +1,8 @@
 """Gatekeeper maintenance: ``python -m app.gatekeeper <command>``.
 
 aliases            add alias candidates for today's universe to config/aliases.yaml (keeps hand edits)
-rebuild --all      re-cluster every recorded item (after changing aliases or thresholds);
+rebuild --all      re-cluster every recorded item (after changing aliases or thresholds); the LLM entity
+                   fallback answers from its store where it can, and review decisions are kept;
 rebuild --since T  ... or only items fetched since T (ISO time). Stop the worker first.
 stats              items by dedup kind and link method over the last 24 h, and the queue size
 """
@@ -25,6 +26,7 @@ from app.db.repos import news as news_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.gatekeeper import aliases as alias_build
 from app.gatekeeper.setup import build_gatekeeper
+from app.llm.client import LlmClient
 from app.nlp.client import NlpClient
 
 
@@ -49,14 +51,15 @@ async def _aliases(sessions, loaded) -> None:
     )
 
 
-async def _rebuild(sessions, loaded, since: datetime) -> None:
+async def _rebuild(sessions, loaded, since: datetime, api_key: str) -> None:
     cfg = loaded.config
     async with sessions.begin() as s:
         n = await repo.reset_since(s, since)
     print(f"reset {n} items fetched since {since.isoformat()}")
     url = cfg.gatekeeper.nlp_url
     nlp = NlpClient(url, cfg.gatekeeper.embed_timeout_s)
-    gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), None)
+    llm = LlmClient(cfg.llm, sessions, api_key)
+    gk = build_gatekeeper(loaded, sessions, nlp, SystemClock(), None, llm)
     await gk.warm()
     total = 0
     try:
@@ -65,6 +68,7 @@ async def _rebuild(sessions, loaded, since: datetime) -> None:
             print(f"  {total} processed {dict(gk.stats)}")
     finally:
         await nlp.aclose()
+        await llm.aclose()
     print(f"done: {total} items, {dict(gk.stats)}")
 
 
@@ -97,7 +101,7 @@ async def main() -> None:
             since = datetime(2000, 1, 1, tzinfo=UTC) if args.all else args.since
             if since.tzinfo is None:
                 since = since.replace(tzinfo=IST)
-            await _rebuild(sessions, loaded, since)
+            await _rebuild(sessions, loaded, since, settings.anthropic_api_key.get_secret_value())
         else:
             await _stats(sessions)
     finally:
