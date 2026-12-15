@@ -85,12 +85,16 @@ async def list_news(
     source_type: str | None = None,
     symbol: str | None = None,
     q: str | None = None,
+    linked: bool = False,
     before_id: int | None = None,
     limit: int = 50,
 ) -> list[NewsItem]:
     """Latest published first (ties: latest stored), keyset-paged after the item ``before_id``. For the
-    dashboard, not for decisions (no as_of filter)."""
+    dashboard, not for decisions (no as_of filter). ``linked``: only items the gatekeeper kept (a universe
+    stock or market-wide), not those it dropped or has not processed yet."""
     stmt = select(NewsItem).order_by(NewsItem.published_at.desc(), NewsItem.id.desc()).limit(limit)
+    if linked:
+        stmt = stmt.where(NewsItem.dedup_kind.is_not(None), NewsItem.dedup_kind != "dropped")
     if source:
         stmt = stmt.where(NewsItem.source == source)
     if source_type:

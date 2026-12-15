@@ -274,6 +274,17 @@ async def test_news_list_is_latest_published_first_with_paging(sessions):
         got = [n.headline for n in first + rest]
         # Same publication time: the one stored later comes first.
         assert got == ["newest", "same_time_b", "same_time_a", "middle", "late_recovered_old"]
+        # Linked only: what the gatekeeper kept; dropped and not yet processed items are left out.
+        kinds = {"newest": "new", "middle": "dropped", "same_time_a": "exact"}
+        async with sessions.begin() as s:
+            for n in first + rest:
+                if n.headline in kinds:
+                    await s.execute(
+                        update(NewsItem).where(NewsItem.id == n.id).values(dedup_kind=kinds[n.headline])
+                    )
+        async with sessions() as s:
+            linked = await news_repo.list_news(s, source=source, linked=True)
+        assert [n.headline for n in linked] == ["newest", "same_time_a"]
     finally:
         async with sessions.begin() as s:
             await s.execute(delete(NewsItem).where(NewsItem.source == source))

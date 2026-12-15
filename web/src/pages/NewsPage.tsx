@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
-  Alert, Box, Button, Chip, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Tooltip, Typography,
+  Alert, Box, Button, Chip, FormControlLabel, Link, MenuItem, Paper, Stack, Switch, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import { api, unwrap } from "../api/client";
 import { useHealth } from "../components/Layout";
@@ -32,11 +32,12 @@ export function NewsPage() {
   const [source, setSource] = useState("");
   const [symbolInput, setSymbolInput] = useState("");
   const [qInput, setQInput] = useState("");
+  const [linked, setLinked] = useState(false);
   const symbol = useDebounced(symbolInput.trim().toUpperCase());
   const q = useDebounced(qInput.trim());
 
   const news = useInfiniteQuery({
-    queryKey: ["news", sourceType, source, symbol, q],
+    queryKey: ["news", sourceType, source, symbol, q, linked],
     initialPageParam: undefined as number | undefined,
     queryFn: async ({ pageParam }) =>
       unwrap(
@@ -47,6 +48,7 @@ export function NewsPage() {
               source: source || undefined,
               symbol: symbol || undefined,
               q: q || undefined,
+              linked: linked || undefined,
               before_id: pageParam,
               limit: 50,
             },
@@ -84,6 +86,10 @@ export function NewsPage() {
           onChange={(e) => setSymbolInput(e.target.value)} />
         <TextField size="small" label="Search headlines" value={qInput} sx={{ width: 280 }}
           onChange={(e) => setQInput(e.target.value)} />
+        <Tooltip title="Hide items the gatekeeper did not link to a universe stock or to market-wide news">
+          <FormControlLabel label="Linked only"
+            control={<Switch size="small" checked={linked} onChange={(e) => setLinked(e.target.checked)} />} />
+        </Tooltip>
         <Box sx={{ flex: 1 }} />
         <Typography variant="body2" sx={{ opacity: 0.7 }}>
           newest first · refreshes every 15 s · times in IST

@@ -17,12 +17,14 @@ async def list_news(
     source_type: str | None = Query(None, pattern="^(filing|news|policy|research|social|backfill)$"),
     symbol: str | None = Query(None, max_length=32),
     q: str | None = Query(None, max_length=200),
+    linked: bool = Query(False, description="Only items linked to a universe stock or market-wide"),
     before_id: int | None = None,
     limit: int = Query(50, ge=1, le=200),
 ) -> NewsPage:
     rows = await ingest.list_news(
-        session, source=source, source_type=source_type, symbol=symbol, q=q, before_id=before_id, limit=limit
-    )
+        session, source=source, source_type=source_type, symbol=symbol, q=q, linked=linked,
+        before_id=before_id, limit=limit,
+    )  # fmt: skip
     items = [news_out(r) for r in rows]
     return NewsPage(items=items, next_before_id=rows[-1].id if len(rows) == limit else None)
 

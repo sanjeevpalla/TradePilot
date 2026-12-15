@@ -3293,6 +3293,8 @@ export interface operations {
                 source_type?: string | null;
                 symbol?: string | null;
                 q?: string | null;
+                /** @description Only items linked to a universe stock or market-wide */
+                linked?: boolean;
                 before_id?: number | null;
                 limit?: number;
             };
