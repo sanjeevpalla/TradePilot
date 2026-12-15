@@ -192,6 +192,10 @@ def test_each_veto_rejects(cfg):
     )
     assert last(chain(cfg, vc=rbi)) == (5, "reject")
     assert last(chain(cfg, k=ticker(cfg, results_today=True))) == (5, "reject")
+    budget = cfg.vetoes.model_copy(update={"event_windows": [
+        EventWindow(at=T - timedelta(minutes=90), until=T - timedelta(minutes=10), label="Budget")
+    ]})  # fmt: skip
+    assert last(chain(cfg, vc=budget)) == (5, "reject")  # still inside the speech window
     assert last(chain(cfg, k=ticker(cfg, adv_cr=40.0))) == (6, "reject")
     assert last(chain(cfg, k=ticker(cfg, in_ban=True))) == (7, "reject")
     assert last(chain(cfg, k=ticker(cfg, band=(900.0, 1010.0)))) == (7, "reject")  # 0.8% from the upper band
@@ -367,3 +371,23 @@ def test_no_card_when_the_newest_candle_is_stale(cfg):
     assert out["BBB"].status == "no_technicals" and "since 10:15" in out["BBB"].reason
     # Off (replays of old configs, other callers): the candle's age is not checked.
     assert decide([stale], market(), DayState(), sc, cfg.vetoes, IST)[0].status == "card"
+
+
+def test_event_windows_bounds_and_alert(cfg):
+    from app.delivery import alerts
+    from app.strategy.vetoes import v5_event
+
+    ev = EventWindow(at=T + timedelta(minutes=45), until=T + timedelta(minutes=60), label="RBI")
+    vc = cfg.vetoes.model_copy(update={"event_windows": [ev], "event_window_min": 30})
+    k = ticker(cfg)
+    assert v5_event(market(t=T), k, vc, cfg.strategy, None).action == "pass"  # 45 min before
+    assert v5_event(market(t=T + timedelta(minutes=16)), k, vc, cfg.strategy, None).action == "reject"
+    assert v5_event(market(t=T + timedelta(minutes=89)), k, vc, cfg.strategy, None).action == "reject"
+    assert v5_event(market(t=T + timedelta(minutes=91)), k, vc, cfg.strategy, None).action == "pass"
+    assert alerts.event_calendar_problems([ev], T, 75) == {}
+    assert list(alerts.event_calendar_problems([ev], T + timedelta(days=1), 75)) == ["vetoes:events"]
+    assert list(alerts.event_calendar_problems([ev], T - timedelta(days=80), 75)) == ["vetoes:events"]
+    with pytest.raises(ValueError, match="time zone"):
+        EventWindow(at=datetime(2027, 2, 5, 10, 0), label="naive")  # noqa: DTZ001
+    shipped = cfg.vetoes.event_windows  # the yaml's calendar: aware times, in order
+    assert shipped and [e.at for e in shipped] == sorted(e.at for e in shipped)

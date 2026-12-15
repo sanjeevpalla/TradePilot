@@ -116,7 +116,7 @@ def v4_directionless(m, k, vc, sc, tz) -> VetoResult:
 
 def v5_event(m, k, vc, sc, tz) -> VetoResult:
     w = timedelta(minutes=vc.event_window_min)
-    near = [e.label for e in vc.event_windows if abs(m.t - e.at) <= w]
+    near = [e.label for e in vc.event_windows if e.at - w <= m.t <= e.end + w]
     if near:
         return _r(5, "reject", f"within {vc.event_window_min:g} min of {', '.join(near)}", events=near)
     if k.results_today:

@@ -612,8 +612,22 @@ class StrategyConfig(_Strict):
 
 
 class EventWindow(_Strict):
+    """A scheduled macro event (veto 5): no cards from `at` - window to (`until` or `at`) + window."""
+
     at: datetime
     label: str
+    until: datetime | None = None  # end of a long event, e.g. the Budget speech
+
+    @field_validator("at", "until")
+    @classmethod
+    def _aware(cls, v: datetime | None) -> datetime | None:
+        if v is not None and v.tzinfo is None:
+            raise ValueError("give the time zone, e.g. 2027-02-05T10:00:00+05:30")
+        return v
+
+    @property
+    def end(self) -> datetime:
+        return self.until or self.at
 
 
 class VetoConfig(_Strict):
@@ -626,6 +640,7 @@ class VetoConfig(_Strict):
     directionless_range_pct: float = 0.35  # ... and first-hour range below this %
     event_windows: list[EventWindow] = Field(default_factory=list)  # veto 5: RBI, Budget, US CPI, FOMC
     event_window_min: float = 30
+    event_warn_days: int = 75  # alert when no event is configured this far ahead (RBI meets every ~2 months)
     min_adv_cr: float = 100  # veto 6: average daily traded value, Rs crore
     max_spread_pct: float = 0.05
     circuit_pct: float = 1.0  # veto 7: within this % of the price band

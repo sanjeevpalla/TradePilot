@@ -150,6 +150,7 @@ async def check_alerts(
         inferred=inferred, inferred_base=inferred_base, llm=llm, db_error=db_error,
     )  # fmt: skip
     bad |= alerts.special_session_problems(calendar.upcoming_specials(day, cfg.calendar.special_warn_days))
+    bad |= alerts.event_calendar_problems(cfg.vetoes.event_windows, now, cfg.vetoes.event_warn_days)
     for msg in await alerts.transitions(redis, bad):
         await notifier.once(f"alert:{abs(hash(msg)) % 10**8}:{local:%Y%m%d%H%M}", msg)
     if (

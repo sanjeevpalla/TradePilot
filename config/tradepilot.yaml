@@ -785,8 +785,18 @@ vetoes:
   end: "13:30"
   directionless_adx: 18
   directionless_range_pct: 0.35
-  event_windows: []           # e.g. - {at: "2027-02-01T11:00:00+05:30", label: Union Budget}
+  # Veto 5: no cards from event_window_min before an event to event_window_min after it (or after `until`).
+  # Only events inside NSE hours matter: US CPI (08:30 ET) and FOMC (14:00 ET) land after the 15:30 close,
+  # so they are left out. Add each year's RBI MPC calendar (rbi.org.in, published in March; the decision
+  # is at 10:00 IST on the last day of the meeting) and the Budget once the government confirms it.
+  # An alert fires when nothing is configured for the next event_warn_days.
+  event_windows:
+    - {at: "2026-12-04T10:00:00+05:30", label: RBI policy}          # MPC 2-4 Dec 2026
+    - {at: "2027-02-01T11:00:00+05:30", until: "2027-02-01T12:45:00+05:30",
+       label: Union Budget}                                          # expected; date not yet confirmed
+    - {at: "2027-02-05T10:00:00+05:30", label: RBI policy}          # MPC 3-5 Feb 2027
   event_window_min: 30
+  event_warn_days: 75
   min_adv_cr: 100
   max_spread_pct: 0.05
   circuit_pct: 1.0

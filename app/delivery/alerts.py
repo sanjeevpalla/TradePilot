@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import contextlib
 import html
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 from redis.asyncio import Redis
 
@@ -128,6 +128,20 @@ def special_session_problems(specials) -> dict[str, str]:
     }
 
 
+def event_calendar_problems(events, now, warn_days: int) -> dict[str, str]:
+    """Veto 5 knows only the configured macro events: alert when none is due in the next `warn_days`."""
+    horizon = now + timedelta(days=warn_days)
+    if any(e.end >= now and e.at <= horizon for e in events):
+        return {}
+    return {
+        "vetoes:events": (
+            f"no RBI policy or Budget date in the next {warn_days} days: "
+            "add the next ones to vetoes.event_windows in config/tradepilot.yaml "
+            "(veto 5 blocks cards around them)"
+        )
+    }
+
+
 def kite_reminder_text(dashboard_url: str) -> str:
     return (
         "🔑 Kite is <b>not logged in</b> yet: no cards without a session. Log in on the System page: "
@@ -162,6 +176,6 @@ def no_trade_day_text(reasons: list[str] | None) -> str:
 
 
 __all__ = [
-    "BAD_KEY", "gap_text", "health_problems", "kite_reminder_text", "no_trade_day_text", "problems",
-    "special_session_problems", "transitions",
+    "BAD_KEY", "event_calendar_problems", "gap_text", "health_problems", "kite_reminder_text",
+    "no_trade_day_text", "problems", "special_session_problems", "transitions",
 ]  # fmt: skip
