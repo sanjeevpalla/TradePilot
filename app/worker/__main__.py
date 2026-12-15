@@ -42,7 +42,9 @@ async def main() -> None:
     cfg = loaded.config
     engine = make_engine(settings.database_url)
     sessions = make_sessionmaker(engine)
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    # The loops block on XREAD for up to 30 s (global analyst): redis-py's default 5 s socket timeout would
+    # cut every quiet read short, and the loop then sleeps through events instead of listening for them.
+    redis = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=60)
     nlp = NlpClient(cfg.gatekeeper.nlp_url, cfg.gatekeeper.embed_timeout_s)
     calendar = TradingCalendar()
     async with sessions.begin() as s:

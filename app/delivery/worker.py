@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.clock import Clock
 from app.core.config import AppConfig, Settings
 from app.core.ntp import clock_offset
+from app.core.streams import stream_tail
 from app.db.repos import health as health_repo
 from app.db.repos import intel as intel_repo
 from app.db.repos import settings as settings_repo
@@ -208,7 +209,7 @@ async def run_delivery(
     poll_s: float = 5.0,
 ) -> None:
     tz = ZoneInfo(cfg.timezone)
-    ids = {"candle.closed": "$", "cards.new": "$"}
+    ids = {s: await stream_tail(redis, s) for s in ("candle.closed", "cards.new")}
     track_t, alert_t = _Timer(TRACK_EVERY_S), _Timer(ALERT_EVERY_S)
     clock_check = ClockCheck()
     journal_t = _Timer(cfg.delivery.journal_sync_s)

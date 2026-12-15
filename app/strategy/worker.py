@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock
 from app.core.config import AppConfig
+from app.core.streams import stream_tail
 from app.ingest.calendar import TradingCalendar
 from app.learning.challenger import effective
 from app.metrics.service import pause_reason
@@ -53,7 +54,7 @@ async def run_strategy(
     stop: asyncio.Event,
     poll_s: float = 5.0,
 ) -> None:
-    ids = {"candle.closed": "$", "clusters.assessed": "$"}
+    ids = {s: await stream_tail(redis, s) for s in ("candle.closed", "clusters.assessed")}
     full = False
     scope: set[str] = set()
     log.info("strategy pipeline started")

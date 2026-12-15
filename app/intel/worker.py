@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock
 from app.core.config import AppConfig
+from app.core.streams import stream_tail
 from app.db.repos import intel as repo
 from app.ingest.calendar import TradingCalendar
 from app.intel.global_analyst import run_bias
@@ -65,7 +66,7 @@ async def run_global_analyst(
 ) -> None:
     ga = cfg.global_analyst
     tz = ZoneInfo(cfg.timezone)
-    last_id = "$"
+    last_id = await stream_tail(redis, STREAM)
     last_macro_run = 0.0
     macro_waiting = False
     log.info("global analyst started", extra={"run_at": [s.strftime("%H:%M") for s in ga.run_at]})
