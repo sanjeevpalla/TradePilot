@@ -71,13 +71,22 @@ def card_text(c: TradeCard) -> str:
         f"Entry <b>{_n(c.entry_low)} – {_n(c.entry_high)}</b> · SL <b>{_n(c.sl)}</b>",
         ladder,
         f"Ladder ends at {html.escape(c.targets_basis)} · SL trails up",
-        f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)",
+        f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)"
+        + (f" · set by {CAPPED_BY[c.qty_capped_by]}" if c.qty_capped_by in CAPPED_BY else ""),
         *pool_lines(c),
         f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "
         f"{c.force_exit_at.astimezone(IST):%H:%M} IST",
         f"S {c.s:+.2f} · T {c.t:+.2f} · Score {c.score:+.2f} · bias {c.bias_label or '-'} · "
         f"regime {c.regime or '-'}",
     ])  # fmt: skip
+
+
+CAPPED_BY = {  # the sizing limit that set a card's quantity (strategy.plan.position_size)
+    "risk": "risk per trade",
+    "margin": "MIS margin",
+    "liquidity": "liquidity",
+    "capital": "capital pool",
+}
 
 
 def pool_lines(c: TradeCard) -> list[str]:

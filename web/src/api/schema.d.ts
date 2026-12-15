@@ -2976,6 +2976,8 @@ export interface components {
             risk_pct: number;
             /** Capital Free */
             capital_free?: number | null;
+            /** Qty Capped By */
+            qty_capped_by?: ("risk" | "margin" | "liquidity" | "capital") | null;
             /**
              * Conviction
              * @enum {string}

@@ -571,6 +571,8 @@ class TradeCard(Base):
     risk_amount: Mapped[float] = mapped_column(Float)
     risk_pct: Mapped[float] = mapped_column(Float)
     capital_free: Mapped[float | None] = mapped_column(Float)  # pool left when sized (None: no pool)
+    # the sizing limit that set qty: risk / margin / liquidity / capital (None: cards before migration 0020)
+    qty_capped_by: Mapped[str | None] = mapped_column(String(12))
     conviction: Mapped[str] = mapped_column(String(6))
     evidence_grade: Mapped[str | None] = mapped_column(String(1))
     s: Mapped[float] = mapped_column(Float)

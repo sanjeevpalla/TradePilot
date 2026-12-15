@@ -268,7 +268,7 @@ def _card_row(d: Decision, cand_id: int, t: datetime, day, bias, regime: str) ->
         entry_low=p.entry_low, entry_high=p.entry_high, sl=p.sl,
         targets=p.targets, targets_basis=p.targets_basis, r=p.r,
         qty=z.qty, risk_amount=z.risk_amount, risk_pct=z.risk_pct, capital_free=z.free,
-        conviction=d.conviction,
+        qty_capped_by=z.capped_by, conviction=d.conviction,
         evidence_grade=d.evidence_grade, s=d.s, t=d.t, score=d.score, late=d.late,
         bias_label=bias.label if bias else None, regime=regime,
         reaction_state=d.reaction.state if d.reaction else None, why=why_template(d), why_source="template",

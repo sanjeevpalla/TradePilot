@@ -201,6 +201,8 @@ def test_card_text_lists_the_ladder():
     assert "Value" not in text  # no pool
     pooled = card_text(card(capital_free=300_000.0))
     assert "Value ₹25,000 of ₹300,000 free" in pooled and "cut the qty to fit" in pooled
+    assert "set by" not in text  # a card from before migration 0020
+    assert "risk ₹500 (0.75%) · set by liquidity" in card_text(card(qty_capped_by="liquidity"))
 
 
 class FakeLlm:

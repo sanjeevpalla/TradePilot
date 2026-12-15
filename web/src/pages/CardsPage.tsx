@@ -29,8 +29,17 @@ function targetParts(qty: number, n: number): number[] {
 type Tone = "primary" | "error" | "success" | "neutral";
 
 /** One price level of the battle plan: a tinted tile with a label, the value and a note. */
-function Level({ label, value, sub, shares, tone = "neutral", done, wide }: {
-  label: string; value: string; sub?: string; shares?: string; tone?: Tone; done?: boolean; wide?: boolean;
+// The sizing limit that set a card's quantity (app/strategy/plan.py position_size): [short label, why]
+const CAPPED_BY: Record<string, [string, string]> = {
+  risk: ["set by risk", "Risk per trade decided: capital × risk % ÷ R. The other limits allow more"],
+  margin: ["set by MIS margin", "Position value capped at capital × MIS leverage"],
+  liquidity: ["set by liquidity", "Capped at 1% of the stock's average 5-minute traded value, so the order does not move the price"],
+  capital: ["set by capital pool", "Capped by what open trades leave of the capital pool (capital × pool leverage)"],
+};
+
+function Level({ label, value, sub, shares, note, tone = "neutral", done, wide }: {
+  label: string; value: string; sub?: string; shares?: string; note?: [string, string]; tone?: Tone;
+  done?: boolean; wide?: boolean;
 }) {
   const theme = useTheme();
   const main = tone === "neutral" ? theme.palette.text.secondary : theme.palette[tone].main;
@@ -53,6 +62,14 @@ function Level({ label, value, sub, shares, tone = "neutral", done, wide }: {
         </Typography>
       )}
       {sub && <Typography variant="caption" sx={{ color: "text.secondary", display: "block", fontSize: 12.5 }}>{sub}</Typography>}
+      {note && (
+        <Tooltip title={note[1]}>
+          <Typography variant="caption" sx={{
+            color: "text.secondary", display: "inline-block", fontSize: 12.5, cursor: "help",
+            borderBottom: 1, borderStyle: "dotted", borderColor: "text.disabled",
+          }}>{note[0]}</Typography>
+        </Tooltip>
+      )}
     </Box>
   );
 }
@@ -132,7 +149,9 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
             shares={`${c.direction > 0 ? "Sell" : "Buy"} ${parts[i].toLocaleString("en-IN")} shares`}
             sub={`then SL to ${i === 0 ? "entry" : `TP${i}`}`} />
         ))}
-        <Level label={`Quantity · ${c.direction > 0 ? "buy" : "sell"}`} value={c.qty.toLocaleString("en-IN")} sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`} />
+        <Level label={`Quantity · ${c.direction > 0 ? "buy" : "sell"}`} value={c.qty.toLocaleString("en-IN")}
+          sub={`risk ₹${inr(c.risk_amount)} (${c.risk_pct}%)`}
+          note={c.qty_capped_by ? CAPPED_BY[c.qty_capped_by] : undefined} />
         {c.capital_free != null && (
           <Level label="Value" value={`₹${inr(c.qty * (c.direction > 0 ? c.entry_high : c.entry_low))}`}
             sub={`of ₹${inr(c.capital_free)} free`} />
