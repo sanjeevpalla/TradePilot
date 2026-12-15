@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, one shared app image, backup at start) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 295 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 299 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -65,7 +65,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 15 | CI | `4563500` | `.github/workflows/ci.yml`: ruff format and lint, import contracts, migrations and the full test suite on an empty TimescaleDB + Redis, committed OpenAPI schema and Grafana dashboard up to date, web type check and build, both Docker images built (nothing pushed or deployed) |
 | 16 | Indicator correctness | `b279057` | `tests/pine_ref.py` ports TradingView's Pine definitions bar by bar (`ta.ema`, `ta.rma`, `ta.tr`, `ta.atr`, `ta.rsi`, `ta.dmi`, `ta.vwap`); every indicator held to it at 1e-9 on random candles with gaps and flat bars; fix: RMA seeds on the first full window without a gap and DMI / ADX start on the second bar with `fixnan`, as in Pine (ADX moved up to 0.34% on a 60-bar window, unchanged on the 225-bar and 22-day windows used live); `python -m app.quant SYMBOL` prints the values bar by bar for the side-by-side check on a TradingView chart |
 | 17 | Special sessions | `8ca7c6a` | NSE's holiday list marks the Muhurat day ("*"): stored as `session_type = special`; times from `calendar.special_sessions` (NSE's circular), also for sessions not in the list (a weekend budget day); the live feed streams the special session's hours and builds bars as usual; no pipeline runs or cards in it (not a trading day, HLD default); Telegram alert when a marked session within 7 days has no times |
-| — | Card limit by trades taken | `df43baf` | `strategy.card_limit: taken` (default): cards in any direction, no limit on waiting cards, until `max_taken` (2) journal entry fills today; replays count triggered entries; `per_side` keeps 1 Long + 1 Short |
+| — | Card limit by trades taken | `df43baf` | `strategy.card_limit: taken` (default): cards in any direction, no limit on waiting cards, until `max_taken` (2) journal entry fills today; replays count triggered entries; `per_side` keeps 1 Long + 1 Short. Since `9877613` the cards still waiting are cancelled when the limit fills (below) |
 | — | Capital pool | `be3ef65` | `strategy.capital_pool: true`: position value ≤ `capital × pool_leverage` (1) less open trades (journal fills not yet exited; replays: triggered, not closed); freed on exit; waiting cards hold none; `trade_card.capital_free` (migration 0018) shown on the card and in Telegram |
 | — | Settings page | `be3ef65` | 29 trader settings (`learning.overrides.SETTINGS`: card limits, loss limits, capital and sizing, ladder and flat-by, entry window, vetoes 5-7 and 4/9/10 off, safety pause) edited on the dashboard; tables `setting` / `setting_change` (migration 0019); `effective()` = file + settings + champion (disjoint keys), live from the next run; `GET/PUT /api/v1/settings`, `POST /settings/reset` |
 | — | Dashboard redesign | `4a182fd` | Light (default) and slate-dark themes with a toggle kept in the browser, charts follow the theme; sidebar grouped Trading / Analysis / System with status chips and IST clock; card levels as tiles; Settings panels with changed values highlighted; new login; Metrics panels no longer overflow; Date column in the Journal; Inter font; `TP_API_TARGET` for the dev proxy |
@@ -74,6 +74,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Stack health | `b8de1d9`, `92a936a`, `de1b57e` | One shared image `tradepilot-app` for migrate, ingestor, nlp, worker and api, so a partial rebuild can no longer leave a service on old code (the ingestor had crash-looped on new config keys); the start-up catch-up backup waits for Postgres and retries until done (after a reboot Docker starts every container at once); 8 more NSE filing categories mapped |
 | — | Stream reads | `3a07df0` | Fix: redis-py's default 5 s socket timeout cut every quiet XREAD short (strategy and delivery block 5 s, Global Analyst 30 s) and the loops, reading from `$`, lost every event published while they backed off: no `candle_close` runs on 2026-12-15 until 09:35. The worker's client now has a 60 s timeout and the loops start from the stream's last id (`app/core/streams.stream_tail`), so a failed read loses nothing |
 | — | Sizing limit on cards | `4923067` | `trade_card.qty_capped_by` (migration 0020): the limit that set the quantity (risk per trade, MIS margin, liquidity, capital pool), shown under the quantity on the card ("set by liquidity", with a tooltip) and on the Telegram card line |
+| — | Entry after the card's candle | `34106a4` | `strategy.plan.entry_after_candle_min: 5` (also on the Settings page; 0 = at once): a card fills only once the 5-minute candle in progress when it was issued has closed (09:35 → 09:40); earlier candles are ignored, so a spike right after the card neither fills it nor makes it `missed`. `trade_card.entry_from` (migration 0021), shown as "entry 09:40 – 10:20" on the card and in Telegram; replays and candidate counterfactuals use the plan's `entry_from` |
+| — | Gap-fill over a restart | `34106a4` | Fix: the stream drops the minute it joins mid-way and the start-up gap-fill stopped just before it, so every restart or reconnect lost that minute (10:11 on 2026-12-15). The fill now runs to the end of that minute once it has closed (`gapfill_window`); checked live on a restart at 10:45 |
+| — | Evaluation queue as of a time | `2add9aa` | Fix: the labelling queue had no upper bound on `first_seen`, so a queue as of an earlier time took every later cluster (the evaluation DB test failed once live clusters piled up); it now stops at `now` |
+| — | Waiting cards cancelled at the trade limit | `9877613` | With `card_limit: taken`, once `max_taken` entries have filled (journal fills live, paper ones included; triggered entries in replays) every card still waiting closes as `cancelled` at that moment, 0R; ties in the same minute go to the earlier card (`tracker.daily_cutoff`, `apply_cutoff`, applied in `track_cards` before paper auto-take writes the journal), so paper trading takes at most 2 trades a day. Status `cancelled` (migration 0022) on the card, in Telegram and counted on the Metrics page |
 
 ---
 
@@ -107,7 +111,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
 | api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
 | dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
-| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0020 via a one-shot `migrate` container |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0022 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
@@ -196,7 +200,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Kite REST client, read-only | ✅ | Own httpx client instead of the `kiteconnect` SDK; a test asserts no order methods exist |
 | Kite WebSocket | ✅ | Own asyncio client; binary packet parser per Kite's layout |
 | Candles 1/5/15-min, daily | ✅ | Partial first bar dropped; pre-open ticks counted |
-| Gap-fill after reconnect, EOD reconcile | ✅ | |
+| Gap-fill after reconnect, EOD reconcile | ✅ | The fill on a (re)connect also covers the minute the stream joins, once it has closed; live tick-built candles can miss a short high or low by a tick or two (ticks are snapshots), the 15:45 EOD reconcile replaces them with Kite's |
 | Fyers bulk history backfill | ✅ | `python -m app.ingest.backfill` |
 | Fyers backup live feed (`fyers_stream.py`) | ⬜ | HLD build order: after the pipeline works |
 | Futures quotes with OI | ✅ | Full-mode ticks |
@@ -255,13 +259,13 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from `evidence_calibration` (M10) once a cell has 30 labels, provisional per-tier accuracies until then; XBRL results parsing ⬜ |
 | §5.3.2 Market reaction | ✅ | M5d; stored on every candidate |
 | §5.3.3 Market regime | ✅ | M5d; stored on every candidate |
-| §5.4 Strategy | ✅ | Ranker, selector, battle plan with target ladder, sizer with capital pool, conviction, card limit by trades taken; reaction, regime and evidence stored on every candidate; limits editable on the Settings page |
+| §5.4 Strategy | ✅ | Ranker, selector, battle plan with target ladder, sizer with capital pool, conviction, card limit by trades taken (waiting cards cancelled once it fills), entry only after the card's own 5-minute candle; reaction, regime and evidence stored on every candidate; limits editable on the Settings page |
 | §5.5 Vetoes | 🟡 | 11 vetoes, short-circuit, results stored per candidate; V5 macro windows come from `vetoes.event_windows` (empty); V6 spread and V7 price band not recorded yet |
 | §5.6 Delivery (cards, tracker, notifier, journal sync) | ✅ | `app/delivery`: LLM "Why" (`explain_card`, 8 s, grounded, template fallback), Telegram (cards, status, No-Trade Day, system alerts on transitions), `/ws/cards`, Kite fills read-only and matched to cards; needs the Telegram bot set up |
 | §6 Orchestration | ✅ | Plain steps (see above); the LLM explainer runs outside the lock (M7 delivery loop) |
 | §7.1 Pre-market flow | 🟡 | 06:00 reference refresh, corporate actions, event calendar, index constituents, 08:45 bias, 08:30 Kite reminder ✅; watchlist ⬜ |
 | §7.2 Intraday card generation | ✅ | Ticks → candles → `candle.closed` → pipeline run (M6) → delivery (M7) |
-| §7.3 Card lifecycle | ✅ | New → Triggered → TP1..TPn (equal parts; SL to entry, then to the previous target) → Target / Break-even / Trailing stop, SL, Expired, Force-exit on closed 1-minute candles, stop first within a candle, R from the worst fill; `card_event` once per status; vetoed candidates priced after 15:15 (counterfactuals) |
+| §7.3 Card lifecycle | ✅ | New → (entry from the close of the card's 5-minute candle) Triggered → TP1..TPn (equal parts; SL to entry, then to the previous target) → Target / Break-even / Trailing stop, SL, Expired, Missed (zone touched only within the trader's delay), Cancelled (still waiting when the day's last allowed trade filled), Force-exit on closed 1-minute candles, stop first within a candle, R from the worst fill; `card_event` once per status; vetoed candidates priced after 15:15 (counterfactuals) |
 
 ---
 
@@ -284,7 +288,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | fundamental_snapshot | ⛔ | Sources paid |
 | event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
 | event_reaction | ➖ | Computed point in time on read and stored on each candidate instead |
-| market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade`; `trade_card.capital_free` (0018), `qty_capped_by` (0020) |
+| market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade`; `trade_card.capital_free` (0018), `qty_capped_by` (0020), `entry_from` (0021), status `cancelled` (0022) |
 | llm_call, baseline_result | 🟡 | `llm_call` ✅; baselines priced on read from shadow plans (no table) |
 | strategy_state, card_review, model_version, challenger_run | ✅ | M8, M9a, M9b |
 | eval_label, evidence_calibration, alpha_decay_result | ✅ | M10 |
@@ -339,7 +343,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
 | Events: one row per cluster, filters, drawer with versions and items | ✅ |
 | Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards (levels as tiles, capital free, the limit that set the quantity), candidates, journal with date, metrics (gates, equity, baselines, breakdowns, vetoes, latency, replays), reviews, proposals, evaluation, kill switch ✅; watchlist ⬜ |
-| Settings: 30 trader settings in groups, changed values highlighted, reset to file, change history | ✅ |
+| Settings: 31 trader settings in groups, changed values highlighted, reset to file, change history | ✅ |
 | Look: sidebar navigation, status chips, IST clock, light and slate-dark themes with a toggle, Inter font | ✅ |
 
 ---
