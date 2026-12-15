@@ -427,3 +427,19 @@ def test_a_corrupt_archive_day_is_skipped(cfg, monkeypatch):
 
     now = datetime(2026, 12, 11, 19, 0, tzinfo=IST)
     assert asyncio.run(jobs.run_dated(ctx, now, object, one)) == 15  # 8th, 10th, 11th stored
+
+
+def test_symbol_changes():
+    data = (
+        b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\n"
+        b"ICICI Life Insurance Limited,ICICIPRULI,ICICILIFE,23-OCT-2026\n"
+        b"Zydus Lifesciences Limited,CADILAHC,ZYDUSLIFE,07-MAR-2022\n"
+        b",780LTFL30,799LTFL30,19-FEB-2025\n"
+        b"Broken row,,X,01-JAN-2020\n"
+    )
+    rows = ex.parse_symbol_changes(data)
+    assert len(rows) == 3
+    icici = next(r for r in rows if r["old_symbol"] == "ICICIPRULI")
+    assert icici == {"old_symbol": "ICICIPRULI", "new_symbol": "ICICILIFE", "effective": date(2026, 10, 23),
+                     "company": "ICICI Life Insurance Limited"}  # fmt: skip
+    assert next(r for r in rows if r["old_symbol"] == "780LTFL30")["company"] is None

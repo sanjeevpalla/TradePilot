@@ -21,6 +21,7 @@ from app.core.clock import IST, SystemClock
 from app.core.config import AppConfig, Settings, load_config
 from app.core.logging import setup_logging
 from app.db.repos import market as market_repo
+from app.db.repos import symbols as symbols_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.ingest.candles import INTERVAL_MINUTES, Bar, resample
 from app.ingest.fyers import FyersError, FyersRest, FyersTokenError
@@ -159,6 +160,10 @@ async def backfill(args: argparse.Namespace) -> None:
                     "rows_added": added,
                 },
             )
+        async with sessions.begin() as s:  # history fetched under a stock's old symbol joins its new one
+            renamed = await symbols_repo.apply_symbol_changes(s)
+        if renamed:
+            log.info("symbol changes applied", extra={"renamed": renamed})
     finally:
         await kite.aclose()
         if fy:

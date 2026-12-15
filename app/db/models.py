@@ -187,6 +187,19 @@ class Candle(Base):
 # describes (HLD §5.1.6).
 
 
+class SymbolChange(Base):
+    """NSE symbol changes (symbolchange.csv): rows of the old symbol dated before ``effective`` are renamed
+    in the market-history tables (``repos.symbols.apply_symbol_changes``)."""
+
+    __tablename__ = "symbol_change"
+
+    old_symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    effective: Mapped[date] = mapped_column(Date, primary_key=True)
+    new_symbol: Mapped[str] = mapped_column(String(32))
+    company: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class FoBan(Base):
     """Stocks in the F&O ban period for a trade date (veto V7)."""
 

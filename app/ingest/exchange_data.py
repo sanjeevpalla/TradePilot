@@ -20,6 +20,7 @@ from sqlalchemy import delete
 from app.core.clock import IST
 from app.db import models as m
 from app.db.repos import datasets as repo
+from app.db.repos import symbols as symbols_repo
 from app.ingest.candles import ist_midnight
 from app.ingest.jobs import JobContext, NotPublishedYet, run_dated
 
@@ -467,6 +468,20 @@ def parse_gift_nifty(data: dict[str, Any], source: str) -> list[dict[str, Any]]:
     ]
 
 
+# -- symbol changes ---------------------------------------------------------------------------------
+def parse_symbol_changes(data: bytes) -> list[dict[str, Any]]:
+    """symbolchange.csv: NAME OF THE COMPANY, OLD SYMBOL, NEW SYMBOL, EFFECTIVE DATE (dd-MON-yyyy)."""
+    rows: dict[tuple[str, date], dict[str, Any]] = {}
+    for r in _csv_rows(data.decode("utf-8", "replace")):
+        old, new = (r.get("OLD SYMBOL") or "").upper(), (r.get("NEW SYMBOL") or "").upper()
+        day = nse_date(r.get("EFFECTIVE DATE"))
+        if not (old and new and day) or old == new:
+            continue
+        rows[(old, day)] = {"old_symbol": old, "new_symbol": new, "effective": day,
+                            "company": (r.get("NAME OF THE COMPANY") or "").strip() or None}  # fmt: skip
+    return list(rows.values())
+
+
 # == datasets ======================================================================================
 class _Base:
     def __init__(self, ctx: JobContext):
@@ -550,6 +565,23 @@ class MwplDataset(_Base):
 
         n = await run_dated(self.ctx, now, m.Mwpl, one)
         await self._apply_flags()
+        return n
+
+
+class SymbolChangeDataset(_Base):
+    """NSE's symbol changes, then the renames applied to the market-history tables (``repos.symbols``)."""
+
+    async def run(self, now: datetime) -> int:
+        n = await self._store(
+            m.SymbolChange,
+            parse_symbol_changes(await self.ctx.get(self.ctx.cfg.url)),
+            ["old_symbol", "effective"],
+            now,
+        )
+        async with self.ctx.sessions.begin() as s:
+            done = await symbols_repo.apply_symbol_changes(s)
+        if done:
+            log.info("symbol changes applied", extra={"renamed": done})
         return n
 
 

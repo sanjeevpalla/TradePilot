@@ -18,6 +18,7 @@ from app.core.clock import SystemClock
 from app.core.config import Settings, load_config
 from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
+from app.db.repos import symbols as symbols_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.ingest import datasets
 from app.ingest.calendar import TradingCalendar
@@ -61,6 +62,10 @@ async def main(args: argparse.Namespace) -> None:
                 print(f"{name}: {n} rows")
             except Exception as e:
                 print(f"{name}: FAILED {type(e).__name__}: {e}")
+        if args.cmd == "backfill":  # archive days fetched under a stock's old symbol join its new one
+            async with sessions.begin() as s:
+                renamed = await symbols_repo.apply_symbol_changes(s)
+            print(f"symbol changes applied: {renamed or 'none needed'}")
     finally:
         await http.aclose()
         await redis.aclose()

@@ -266,6 +266,13 @@ datasets:
     daily_at: ["06:15", "18:00"]
     options: {days_back: 7, days_ahead: 60}
 
+  # NSE symbol changes: a renamed stock's earlier rows (archives, candles) are renamed to the new symbol
+  nse_symbol_change:
+    kind: nse_symbol_change
+    group: exchange
+    url: https://nsearchives.nseindia.com/content/equities/symbolchange.csv
+    daily_at: ["06:15"]
+
   nse_index_constituents:
     kind: nse_index_constituents
     group: exchange

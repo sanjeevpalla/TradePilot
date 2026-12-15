@@ -157,6 +157,7 @@ DatasetKind = Literal[
     "nse_bhavcopy",
     "nse_fo_bhavcopy",
     "nse_index_constituents",
+    "nse_symbol_change",
     "nse_fii_dii",
     "nse_gift_nifty",
     "nse_option_chain",

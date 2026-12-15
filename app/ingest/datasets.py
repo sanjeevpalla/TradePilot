@@ -10,6 +10,7 @@ from app.ingest.option_chain import OptionChainDataset
 REGISTRY: dict[str, type] = {
     "nse_fo_ban": ex.FoBanDataset,
     "nse_mwpl": ex.MwplDataset,
+    "nse_symbol_change": ex.SymbolChangeDataset,
     "nse_surveillance": ex.SurveillanceDataset,
     "nse_event_calendar": ex.EventCalendarDataset,
     "nse_corp_actions": ex.CorpActionsDataset,
