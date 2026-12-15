@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 306 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 308 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -19,7 +19,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 |---|---|---|
 | Ingestion: news, filings, policy (§5.1) | ✅ | 16 sources running (Finnhub key set 2026-12-13) |
 | Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill done (230 instruments); Fyers backup feed ⬜ |
-| Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 17 datasets running (EIA key set 2026-12-13) |
+| Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 18 datasets running (EIA key set 2026-12-13; NSE symbol changes added 2026-12-15) |
 | Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays in place; planted-future-item leak test and `pre_cutoff` flag ⬜ |
 | Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
 | Intelligence: agents, evidence, reaction, regime (§5.3) | ✅ | Researcher (FinBERT, `extract_event` (LLM live since 2026-12-13), fact check, novelty, evidence grade from calibration, S), Quant (indicators exact to TradingView's Pine, T), Global Analyst (daily bias), Reaction, Regime (M5a–5d, M10, M16) |
@@ -85,6 +85,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Past holidays in the calendar | `531c60e` | NSE's holiday API returns the current year only, so replays and backfills of 2023–2025 treated every weekday as a trading day (and the archive backfill asked NSE for holiday files). `calendar.past_holidays` lists the 46 holidays of 2023–2025, Diwali Muhurat days marked special; checked against Kite's NIFTY daily candles (every weekday without a candle listed, nothing else; Bakri Id 2023 was 29 June). The ingestor stores them on every calendar refresh, before NSE's list, which wins on overlap; 2026 from NSE checked the same way |
 | — | Closing-auction bars in backfills | `4b3b016` | NSE's closing auction (from 2026-08-03) has not covered every stock on every day: on an auction day Kite and the live feed have no stock bars from 15:15, Fyers has flat zero-volume bars and the auction print, which distorted VWAP, RVOL and ATR. The backfill drops a stock's bars from 15:15 only on a day that window is at least 80% flat (`backfill.auction_days`); indices are never cut. Data: 348,821 Fyers auction-window bars deleted (217 stocks, 3 Aug – 4 Dec), then the real ones restored for the 14 stocks that traded on (e.g. COROMANDEL); from 2026-12-07 every stock trades to 15:30 |
 | — | MWPL history | `3856755` | Fix: files before about December 2025 have no future-equivalent OI column, so the parser stored nothing for them; NSE then measured the ban limit on plain open interest, which is now used. A damaged archive on NSE's side (combineoi of 2025-06-30) aborted every run: a corrupt dated file is now skipped with a warning, like a missing one |
+| — | NSE symbol changes | `39072c8` | Dataset `nse_symbol_change` (daily 06:15) stores NSE's symbolchange.csv (`symbol_change`, migration 0023, 1,080 changes) and `repos.symbols.apply_symbol_changes` renames the old symbol's rows dated before each change, oldest first (chains follow), in candle, oi_snapshot, eq_bhavcopy, fo_bhavcopy, mwpl, fo_ban, surveillance, universe, index_constituent, corporate_action and corporate_event; rows from the effective date on are untouched (a reused symbol), and where a row exists under both names the new one wins. Also run at the end of both backfill commands. Trading records (candidates, cards, journal, broker trades, news) keep the symbol of the day. First run: 175 renamed companies' bhavcopy history (56,176 rows), 9 universe stocks now one history each (e.g. ZOMATO→ETERNAL, TATAMOTORS→TMPV, LTIM→LTM, ICICIPRULI→ICICILIFE) |
 
 ---
 
@@ -118,7 +119,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
 | api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
 | dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
-| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0022 via a one-shot `migrate` container |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0023 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
@@ -195,7 +196,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Participant OI | ✅ | Daily after close |
 | EOD archives | ✅ | Bhavcopy, delivery, F&O bhavcopy, bulk/block deals |
 | Screeners | ⛔ | Chartink, access to confirm |
-| Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; sector and sector index from NSE index files ✅; 30-day ADV ✅ (M13); price bands ⬜ |
+| Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; NSE symbol changes ✅; sector and sector index from NSE index files ✅; 30-day ADV ✅ (M13); price bands ⬜ |
 | Trading calendar | ✅ | NSE holiday list (current year), refreshed daily; 2023–2025 from `calendar.past_holidays`; special sessions (Muhurat) marked, times from config, recorded by the live feed, no cards (M17) |
 | Corporate actions | ✅ | Split / bonus adjustment applied on read where the stored series still jumps (M13) |
 | Corporate events | ✅ | |
@@ -449,7 +450,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Kite historical candles adjusted for splits and bonuses? | No longer matters (M13): each action is applied on read only where the stored series still jumps across the ex-date |
 | Fyers API limits and terms | Standard plan: 5 requests a second, 50 a minute, 5,000 a day; 1-minute history from 2025. 100-day chunks for 1-minute bars work (first backfill 2026-12-15) |
 | Filing-category map | Built from the recorded categories (2026-12-13), 8 more added 2026-12-15 (capacity addition, PIT trading plan, strategic tie-ups, record date updates, debt servicing and ALM statements), then 2 more (open offer public announcement, notice of shareholders meetings); unmapped ones are counted on the System page |
-| Symbol changes | Not handled in code: a renamed stock's earlier rows stay under the old symbol. ICICIPRULI → ICICILIFE (2026-10-23) fixed by hand on 2026-12-15: candles refetched from Kite by token, 5,539 bhavcopy, F&O bhavcopy and MWPL rows renamed. NSE publishes a symbol-change list the ingestor could apply |
+| Symbol changes | ✅ Applied automatically since 2026-12-15 (`nse_symbol_change`, `repos.symbols`). A rename with a demerger (TATAMOTORS→TMPV, Oct 2025) gives one history with the price step at the demerger, adjusted on read by the corporate-action back-adjustment (M13) |
 | Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
 | Delay for backfilled news | Source lag is measured per item from day one (News page) |
 
