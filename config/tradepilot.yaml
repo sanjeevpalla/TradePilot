@@ -453,7 +453,7 @@ fyers:
   api: https://api-t1.fyers.in/api/v3
   data: https://api-t1.fyers.in/data
   symbol_master: https://public.fyers.in/sym_details/NSE_CM.csv
-  history_rps: 2
+  history_rps: 0.8                    # Fyers Standard: 50 requests a minute, 5,000 a day
   history_chunk_days: {1m: 100, 5m: 100, 15m: 100, 1d: 366}
 
 # -- Gatekeeper: entity linking and dedup (HLD §5.2, §5.1.4; Spec v2 §6) ----------------------------------
