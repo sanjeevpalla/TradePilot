@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage) |
+| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage, price bands and spreads for vetoes V6 / V7) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 324 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 328 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -23,7 +23,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays in place; planted-future-item leak test and `pre_cutoff` flag ⬜ |
 | Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
 | Intelligence: agents, evidence, reaction, regime (§5.3) | ✅ | Researcher (FinBERT, `extract_event` (LLM live since 2026-12-13), fact check, novelty, evidence grade from calibration, S), Quant (indicators exact to TradingView's Pine, T), Global Analyst (daily bias), Reaction, Regime (M5a–5d, M10, M16) |
-| Strategy (§5.4) and vetoes (§5.5) | ✅ | Live on Kite candles: score, selector, target ladder, sizer with the capital pool, card limit by trades taken, 11 vetoes; `adv_cr` filled (M13). Not recorded yet: price band (V7) and bid-ask spread (V6) pass with a note |
+| Strategy (§5.4) and vetoes (§5.5) | ✅ | Live on Kite candles: score, selector, target ladder, sizer with the capital pool, card limit by trades taken, 11 vetoes; `adv_cr` filled (M13); price bands (V7) and live bid-ask spreads (V6) fed since 2026-12-16 (replays have no spreads) |
 | Delivery: cards, tracker, notifier, journal sync (§5.6) | ✅ | Tracker, `explain_card`, Telegram (live since 2026-12-15), `/ws/cards`, Kite fills matched to cards (M7) |
 | Dashboard (§5.6) | ✅ | 12 pages (Cards, Journal, Market, News, Events, Sentiment, Metrics, Reviews, Proposals, Evaluation, Settings, System) plus login; sidebar layout, light and slate-dark themes; watchlist ⬜ |
 | Orchestration (§6) | ✅ | Plain async steps instead of LangGraph (the graph is linear); `pipeline_run` is the checkpoint; Redis lock, coalesced triggers; replay of whole days via `python -m app.replay` or `POST /replays` (M8) |
@@ -89,6 +89,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | News page: linked-only filter | `011b7da` | A "Linked only" switch hides items the gatekeeper did not link to a universe stock or to market-wide news ("not linked", or not yet processed). About 75% of a day's items are not linked, mostly NSE filings from companies outside the F&O universe and from debt issuers (credit ratings, Regulation 51). Filtered in the query (`/api/v1/news?linked=true`), so paging returns full pages; off by default |
 | — | Fyers backup live feed | `784b0ad` | HLD §11. Kite silent for 90 s in session and Fyers logged in: the ingestor streams from Fyers' data socket (`fyers_stream`, the binary protocol ported from the official SDK) and Fyers owns the candles from the next minute; Kite takes them back after 5 minutes without a gap, at the next 15-minute boundary (1m / 5m / 15m all close there); a drop before then cancels the hand-back. `feed_failover.FeedArbiter` gives each candle to the feed owning the instant it closes; only the owner writes candles, `candle.closed` events and LTP; Fyers-built candles are `source = fyers`. Fyers Standard allows **100 symbols** on the socket (code 51001 above that), so the backup streams the 12 indices, stocks with a live card, stocks with news in the last 3 hours (newest first), then their futures, re-chosen each minute (19–66 news stocks over 2026-12-15). New rule for all cards: no card when the newest 5-minute candle closed more than 10 minutes ago (`quant.max_bar_age_s`): stocks outside the backup, halts, feed gaps. Feed status names its source ("Feed up · Fyers backup"), Telegram alerts while on the backup and when Kite is down with no Fyers login. Checked against Fyers (38 symbols, prices for all, takeover, status); not yet exercised by a real Kite outage in session |
 | — | Conviction cap during an LLM outage | `8b0cfd4` | HLD §11. High conviction is capped at Medium (a) while the LLM is down: the latest call in the last 30 minutes (`llm.outage_window_min`) failed with an error or a timeout, until a call succeeds or 30 minutes pass with none; refusals, bad output and an LLM switched off by choice do not count; (b) while the market bias in use has no geo-risk flag (`geo_available = false`): the Global Analyst documented this cap but the engine never read the flag. A single cluster's failed `extract_event` was already covered (FinBERT-only cannot be grade A). Point in time, so replays see their day's outages; each run stores the reason (`conviction_cap`). No past card changed: every bias since the key was set (2026-12-13) has the flag |
+| — | Price bands and spreads for V6 / V7 | `f269bfb` | The vetoes were written but nothing fed them, so both passed with "not recorded". **V7**: the ingestor reads the universe's circuit limits from Kite quotes (NSE's dynamic bands for F&O stocks) from 09:00 and every 5 minutes until the close (`market_data.band_refresh_s`), one request for all 218 stocks; `price_band` (migration 0024) gets a row only when a band changes and the pipeline reads the band in force at t, so replays see it too. Checked against Kite: bands for all 218, each ±10%. **V6**: Kite full-mode ticks carry the order book; the parser now reads the best bid and ask (Fyers ticks too); each stock's spread is the median over its last 20 two-sided ticks, written to Redis by the feed that owns the candles (2-minute expiry); live runs only, replays still say "not recorded". Real spreads not yet seen in session: check V6 rejections at 0.05% after the first day |
 
 ---
 
@@ -122,7 +123,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
 | api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
 | dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
-| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0023 via a one-shot `migrate` container |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0024 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
@@ -199,7 +200,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Participant OI | ✅ | Daily after close |
 | EOD archives | ✅ | Bhavcopy, delivery, F&O bhavcopy, bulk/block deals |
 | Screeners | ⛔ | Chartink, access to confirm |
-| Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; NSE symbol changes ✅; sector and sector index from NSE index files ✅; 30-day ADV ✅ (M13); price bands ⬜ |
+| Reference | ✅ | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; NSE symbol changes ✅; sector and sector index from NSE index files ✅; 30-day ADV ✅ (M13); price bands ✅ (Kite quotes, 2026-12-16) |
 | Trading calendar | ✅ | NSE holiday list (current year), refreshed daily; 2023–2025 from `calendar.past_holidays`; special sessions (Muhurat) marked, times from config, recorded by the live feed, no cards (M17) |
 | Corporate actions | ✅ | Split / bonus adjustment applied on read where the stored series still jumps (M13) |
 | Corporate events | ✅ | |
@@ -271,7 +272,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | §5.3.2 Market reaction | ✅ | M5d; stored on every candidate |
 | §5.3.3 Market regime | ✅ | M5d; stored on every candidate |
 | §5.4 Strategy | ✅ | Ranker, selector, battle plan with target ladder, sizer with capital pool (entries cut to what the pool has left at the fill, or cancelled), conviction, card limit by trades taken (waiting cards cancelled once it fills), entry only after the card's own 5-minute candle; reaction, regime and evidence stored on every candidate; limits editable on the Settings page |
-| §5.5 Vetoes | 🟡 | 11 vetoes, short-circuit, results stored per candidate; V5 macro windows come from `vetoes.event_windows` (empty); V6 spread and V7 price band not recorded yet |
+| §5.5 Vetoes | 🟡 | 11 vetoes, short-circuit, results stored per candidate; V5 macro windows come from `vetoes.event_windows` (empty); V6 spread (live, from the feed's order book) and V7 price band (point in time, `price_band`) fed since 2026-12-16 |
 | §5.6 Delivery (cards, tracker, notifier, journal sync) | ✅ | `app/delivery`: LLM "Why" (`explain_card`, 8 s, grounded, template fallback), Telegram (cards, status, No-Trade Day, system alerts on transitions), `/ws/cards`, Kite fills read-only and matched to cards; Telegram live since 2026-12-15 |
 | §6 Orchestration | ✅ | Plain steps (see above); the LLM explainer runs outside the lock (M7 delivery loop) |
 | §7.1 Pre-market flow | 🟡 | 06:00 reference refresh, corporate actions, event calendar, index constituents, 08:45 bias, 08:30 Kite reminder ✅; watchlist ⬜ |
@@ -295,7 +296,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | macro_snapshot | ✅ | Hypertable |
 | participant_oi | ✅ | |
 | corporate_event | ✅ | |
-| **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
+| **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `price_band` (0024), `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
 | fundamental_snapshot | ⛔ | Sources paid |
 | event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
 | event_reaction | ➖ | Computed point in time on read and stored on each candidate instead |
@@ -472,6 +473,6 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. **Paper trading**: run the cards on paper until the go-live gates on the Metrics page pass; move to a cloud server only if the paper results justify it.
 2. **Off-site backup copy**: nightly backups run locally; set `TP_BACKUP_DIR` to another disk or a synced folder, or add upload to object storage.
 3. ~~Go live on market data~~ (Kite live, 90-day backfill done); ~~Fyers keys and backfill~~ (1 year, 2026-12-15).
-4. **Reference gaps**: ~~30-day ADV in `universe`~~, ~~candle back-adjustment from corporate actions~~ (M13); ~~special sessions (Muhurat) in the calendar~~ (M17).
+4. **Reference gaps**: ~~30-day ADV in `universe`~~, ~~candle back-adjustment from corporate actions~~ (M13); ~~special sessions (Muhurat) in the calendar~~ (M17); ~~price bands~~ (2026-12-16).
 5. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ done in 5b; ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10; ~~latency budget and realistic fills~~ done in 11; ~~failure handling~~ done in 12; ~~observability, CI, indicator correctness, special sessions~~ done in 14–17. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
 6. ~~Telegram~~ (live 2026-12-15).
