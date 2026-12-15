@@ -484,6 +484,9 @@ class PlanConfig(_Strict):
     breakout_rvol: float = 1.5
     breakout_zone_atr: float = 0.2  # breakout entry zone: OR high to OR high + this ATR
     valid_min: int = 45
+    # the entry opens when the candle of this many minutes in progress at the card closes (0: at once), so
+    # a spike in the minutes right after the card can neither fill it nor make it "missed"
+    entry_after_candle_min: int = Field(5, ge=0, le=15)
     force_exit: time = time(15, 15)
 
     _hhmm = field_validator("force_exit", mode="before")(_parse_hhmm)

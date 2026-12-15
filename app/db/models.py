@@ -588,6 +588,8 @@ class TradeCard(Base):
     status: Mapped[str] = mapped_column(String(12))
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # entry opens: the close of the candle in progress at the card (None: cards before migration 0021)
+    entry_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     force_exit_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     tradable_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sent + trader p75 delay
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

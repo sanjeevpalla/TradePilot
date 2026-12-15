@@ -299,6 +299,34 @@ async def fill_from_kite(
     return total
 
 
+GAPFILL_LAG = timedelta(
+    seconds=10
+)  # Kite's historical API has a minute's candle a few seconds after it closes
+
+
+def gapfill_window(now: datetime, session_close: datetime) -> tuple[datetime, datetime]:
+    """(end, fetch at) of the gap-fill when a connection starts at ``now`` (a restart or a reconnect).
+
+    The stream drops the minute it joins mid-way (a partial first bar), so the fill runs to the end of that
+    minute, not to its start, and waits until Kite has it: otherwise that minute is in neither."""
+    end = min(floor_ts(now, 1) + timedelta(minutes=1), session_close)
+    return end, end + GAPFILL_LAG
+
+
+async def _gap_fill(
+    sessions: async_sessionmaker[AsyncSession],
+    kite: KiteRest,
+    instruments: list[StreamInstrument],
+    session_open: datetime,
+    hours: tuple[time, time],
+    clock: Clock,
+    stop: asyncio.Event,
+) -> int:
+    end, at = gapfill_window(clock.now(), _at(session_open.astimezone(IST).date(), hours[1]))
+    await _sleep(stop, (at - clock.now()).total_seconds())
+    return await fill_from_kite(sessions, kite, instruments, session_open, end, False, *hours)
+
+
 async def eod_reconcile(
     sessions: async_sessionmaker[AsyncSession], kite: KiteRest, cfg: AppConfig, day: date
 ) -> None:
@@ -464,9 +492,8 @@ async def run_market_data(
             session_open = _at(today, open_t)
             if now > session_open + timedelta(minutes=1) and _time.monotonic() - last_gapfill > 600:
                 last_gapfill = _time.monotonic()
-                end = min(floor_ts(now, 1), _at(today, close_t))
                 gapfill = asyncio.create_task(
-                    fill_from_kite(sessions, kite, instruments, session_open, end, False, open_t, close_t)
+                    _gap_fill(sessions, kite, instruments, session_open, (open_t, close_t), clock, stop)
                 )
             dropped = await _run_connection(service, cfg, api_key, sess.access_token, clock, stop, window_end)
             failures = 0 if service.last_tick_at else failures + 1

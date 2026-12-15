@@ -180,8 +180,10 @@ async def _delivery(sm, cfg, t):
     """Milestone 7 on the issued card: lifecycle on 1-minute candles, delivery, journal, counterfactuals."""
     async with sm() as s:
         c = (await s.scalars(select(TradeCard).where(TradeCard.symbol == SYM))).one()
-    start = t.replace(second=0) + timedelta(minutes=1)
-    # realistic fills (M11): tradable after the assumed trader delay; here from the first candle on
+    # the entry opens when the card's own 5-minute candle closes (strategy.plan.entry_after_candle_min)
+    start = t.replace(minute=t.minute - t.minute % 5, second=0, microsecond=0) + timedelta(minutes=5)
+    assert c.entry_from == start
+    # realistic fills (M11): tradable after the assumed trader delay; here from the entry opening on
     assert c.tradable_from == t + timedelta(seconds=cfg.latency.assumed_trader_delay_s)
     async with sm.begin() as s:
         await s.execute(update(TradeCard).where(TradeCard.id == c.id).values(tradable_from=start))
@@ -270,8 +272,9 @@ async def _delivery(sm, cfg, t):
     assert n >= 1
     async with sm() as s:
         cand = await s.get(Candidate, c.candidate_id)
-        # priced as if issued at 10:30:05 and tradable 120 s later: the zone was touched only at 10:31
-        assert cand.theoretical_outcome == "missed" and cand.tracked_at is not None
+        # priced as if issued at 10:30:05: the entry opens at 10:35, after the 120 s delay, so it fills
+        # there like the card did
+        assert cand.theoretical_outcome == "target" and cand.tracked_at is not None
     # card review (M9): the closed winner gets the light review, once, without the LLM
     assert await draft_reviews(sm, cfg, None) == 1
     assert await draft_reviews(sm, cfg, None) == 0

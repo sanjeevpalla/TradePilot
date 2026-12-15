@@ -38,7 +38,7 @@ async def current_trader_delay(s: AsyncSession, cfg: AppConfig) -> TraderDelay:
 def card_levels(c: TradeCard) -> Levels:
     return Levels(
         c.direction, c.entry_low, c.entry_high, c.sl, tuple(c.targets), c.valid_until, c.force_exit_at,
-        c.tradable_from,
+        c.tradable_from, c.entry_from,
     )  # fmt: skip
 
 
@@ -52,6 +52,7 @@ def plan_levels(direction: int, plan: dict, tradable_from: datetime | None = Non
         datetime.fromisoformat(plan["valid_until"]),
         datetime.fromisoformat(plan["force_exit_at"]),
         tradable_from,
+        datetime.fromisoformat(plan["entry_from"]) if plan.get("entry_from") else None,  # plans since 0021
     )
 
 

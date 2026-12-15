@@ -14,7 +14,7 @@ from app.quant.score import TechScore
 from app.quant.service import Technicals
 from app.research.sentiment import Contribution
 from app.strategy.engine import DayState, TickerInput, conviction_for, decide, why_template
-from app.strategy.plan import battle_plan, position_size, tick_round
+from app.strategy.plan import battle_plan, entry_start, position_size, tick_round
 from app.strategy.vetoes import MarketState, TickerState, run_vetoes
 from tests.conftest import ROOT
 
@@ -78,6 +78,18 @@ def test_pullback_plan_long(cfg):
     # 1000 is behind the price), past TP1, so the ladder stops at the last step before it
     assert p.targets == [1008.8, 1011.0] and p.targets_basis == "R1 at 2.7R" and p.blocked_by is None
     assert p.valid_until == T + timedelta(minutes=45)
+    assert p.entry_from == T + timedelta(minutes=5)  # a card at 10:30:00: its own candle closes at 10:35
+
+
+def test_entry_opens_when_the_card_candle_closes():
+    at = datetime(2026, 12, 15, 9, 35, 2, tzinfo=IST)  # a 09:35 candle-close run
+    assert entry_start(at, 5, IST) == at.replace(minute=40, second=0)
+    news = datetime(2026, 12, 15, 9, 47, 45, tzinfo=IST)  # a news run mid-candle
+    assert entry_start(news, 5, IST) == news.replace(minute=50, second=0)
+    assert entry_start(news, 15, IST) == news.replace(hour=10, minute=0, second=0)
+    assert entry_start(news, 0, IST) == news  # off: at once
+    utc = at.astimezone(ZoneInfo("UTC"))  # the same instant whatever the input zone
+    assert entry_start(utc, 5, IST) == at.replace(minute=40, second=0)
 
 
 def test_breakout_plan_and_short_mirror(cfg):

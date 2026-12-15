@@ -102,6 +102,11 @@ SETTINGS: dict[str, Setting] = {
     # entry window and filters
     "vetoes.start": S(_ENTRY, "time", "Veto 1: no new cards before, IST", "09:15", "15:00"),
     "vetoes.end": S(_ENTRY, "time", "Veto 1: no new cards after, IST", "09:30", "15:15"),
+    "strategy.plan.entry_after_candle_min": S(
+        _ENTRY, "integer", "Entry opens when the candle in progress at the card closes (a card at 09:35 "
+        "fills from 09:40 with 5); 0: at once. Use 1, 3, 5 or 15 to line up with the candles", 0, 15,
+        unit="min",
+    ),
     "vetoes.disabled": S(
         _ENTRY, "multi", "Vetoes switched off (only 4 directionless day, 9 Nifty against and 10 bias "
         "conflict may be)", choices=(4, 9, 10),

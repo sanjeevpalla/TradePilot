@@ -12,6 +12,10 @@ after TP1, to the previous target after each next one. Final states:
 - ``missed``: the entry zone was touched only before the trader could act (no trade, HLD §10.0);
 - ``force_exit``: still open at 15:15, closed at that minute's open.
 
+Entry opens at ``entry_from`` (the close of the 5-minute candle in progress at the card,
+``strategy.plan.entry_after_candle_min``): earlier candles are not looked at at all, so a spike right after
+the card neither fills it nor counts as a touch.
+
 Realistic fills (HLD §10.0): with ``tradable_from`` set (sent time plus the trader's p75 delay), only
 candles that start at or after it can fill the entry; earlier candles are watched for a touch of the zone
 only, which turns a later expiry into ``missed``.
@@ -45,6 +49,7 @@ class Levels:
     valid_until: datetime
     force_exit_at: datetime
     tradable_from: datetime | None = None  # first moment the trader can be in (None: from the first candle)
+    entry_from: datetime | None = None  # the plan's entry opening: candles before it are ignored (None: none)
 
     @property
     def entry(self) -> float:
@@ -111,6 +116,8 @@ def track(lv: Levels, bars: Sequence[Bar], now: datetime) -> Track:
             if b.ts >= last:
                 no_entry(last)
                 break
+            if lv.entry_from is not None and b.ts < lv.entry_from:
+                continue
             in_zone = b.l <= lv.entry_high and b.h >= lv.entry_low
             if lv.tradable_from is not None and b.ts < lv.tradable_from:
                 touched_early = touched_early or in_zone

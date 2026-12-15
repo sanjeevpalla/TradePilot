@@ -3017,6 +3017,8 @@ export interface components {
              * Format: date-time
              */
             valid_until: string;
+            /** Entry From */
+            entry_from?: string | null;
             /**
              * Force Exit At
              * Format: date-time

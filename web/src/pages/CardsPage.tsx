@@ -142,7 +142,8 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         mt: 2, display: "grid", gap: 1, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
       }}>
         <Level wide tone="primary" label="Entry zone" value={`${inr(c.entry_low)} – ${inr(c.entry_high)}`}
-          sub={`valid until ${fmtIst(c.valid_until)}`} />
+          sub={c.entry_from ? `entry ${fmtIst(c.entry_from)} – ${fmtIst(c.valid_until)}`
+            : `valid until ${fmtIst(c.valid_until)}`} />
         <Level tone="error" label="Stop-loss" value={inr(c.sl)} sub={`R = ${inr(c.r)} / share`} />
         {c.targets.map((x, i) => (
           <Level key={i} tone="success" done={i < c.targets_hit} label={`TP${i + 1} · ${rr(x)}`} value={inr(x)}

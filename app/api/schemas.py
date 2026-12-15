@@ -426,6 +426,7 @@ class TradeCardOut(BaseModel):
     status: str
     approved_at: datetime
     valid_until: datetime
+    entry_from: datetime | None = None
     force_exit_at: datetime
     sent_at: datetime | None
     seen_at: datetime | None

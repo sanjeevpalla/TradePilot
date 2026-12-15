@@ -35,6 +35,19 @@ class Plan:
     sl_pct: float  # R as % of the worst fill
     valid_until: datetime
     force_exit_at: datetime
+    entry_from: datetime | None = None  # no fill before: the close of the candle in progress at the card
+
+
+def entry_start(t: datetime, minutes: int, tz: ZoneInfo) -> datetime:
+    """When a card issued at ``t`` may first fill: the close of the ``minutes`` candle in progress at ``t``
+    (09:35:02 → 09:40 for 5), or ``t`` itself for 0. Candles are counted from midnight IST, so 1, 3, 5 and
+    15 line up with the session's candles from 09:15."""
+    if minutes <= 0:
+        return t
+    local = t.astimezone(tz)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    n = int((local - midnight).total_seconds() // (minutes * 60)) + 1
+    return (midnight + timedelta(minutes=n * minutes)).astimezone(t.tzinfo)
 
 
 def tick_round(x: float, tick: float, mode: str = "nearest") -> float:
@@ -95,7 +108,8 @@ def battle_plan(
     local = t.astimezone(tz)
     force = datetime.combine(local.date(), cfg.force_exit, tz)
     return Plan(setup, lo, hi, sl, targets, basis, blocked, round(r, 4), round(r / worst * 100, 3),
-                min(t + timedelta(minutes=cfg.valid_min), force), force)  # fmt: skip
+                min(t + timedelta(minutes=cfg.valid_min), force), force,
+                entry_start(t, cfg.entry_after_candle_min, tz))  # fmt: skip
 
 
 def ladder(

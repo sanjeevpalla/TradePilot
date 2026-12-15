@@ -1,8 +1,16 @@
 from datetime import UTC, timedelta
 
 from app.ingest.kite_stream import Tick
-from app.ingest.market_data import MarketDataService, StreamInstrument
+from app.ingest.market_data import GAPFILL_LAG, MarketDataService, StreamInstrument, gapfill_window
 from tests.test_candles import ist
+
+
+def test_gapfill_covers_the_minute_the_stream_joins():
+    # restart at 10:11:02: the stream drops the partial 10:11 bar, so the fill runs to 10:12 once it closed
+    end, at = gapfill_window(ist(10, 11, 2), ist(15, 30))
+    assert end == ist(10, 12) and at == ist(10, 12) + GAPFILL_LAG
+    assert gapfill_window(ist(15, 29, 50), ist(15, 30))[0] == ist(15, 30)
+    assert gapfill_window(ist(15, 40), ist(15, 30))[0] == ist(15, 30)  # never past the close
 
 
 class FakeSink:

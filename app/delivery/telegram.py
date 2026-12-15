@@ -74,7 +74,8 @@ def card_text(c: TradeCard) -> str:
         f"Qty {c.qty} · risk ₹{c.risk_amount:,.0f} ({c.risk_pct}%)"
         + (f" · set by {CAPPED_BY[c.qty_capped_by]}" if c.qty_capped_by in CAPPED_BY else ""),
         *pool_lines(c),
-        f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "
+        (f"Entry from {c.entry_from.astimezone(IST):%H:%M} · " if c.entry_from else "")
+        + f"Valid until {c.valid_until.astimezone(IST):%H:%M} · flat by "
         f"{c.force_exit_at.astimezone(IST):%H:%M} IST",
         f"S {c.s:+.2f} · T {c.t:+.2f} · Score {c.score:+.2f} · bias {c.bias_label or '-'} · "
         f"regime {c.regime or '-'}",

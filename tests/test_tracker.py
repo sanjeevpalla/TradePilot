@@ -105,6 +105,23 @@ def test_realistic_fill_waits_for_the_trader():
     assert track(late, bs, now_after(bs)).status == "expired"
 
 
+def test_entry_opens_after_the_card_candle():
+    """Candles before ``entry_from`` are ignored: a spike through the zone neither fills nor is missed."""
+    from dataclasses import replace
+
+    wait = replace(LONG, entry_from=T0 + timedelta(minutes=5), tradable_from=T0 + timedelta(minutes=2))
+    # through the zone and the stop in the card's own candle, then never back: expired, not missed
+    spike = [(97.5, 100.5), (99.0, 99.8), (98.5, 99.2)]
+    bs = bars(*spike, *[(101.5, 102.0)] * 50)
+    tr = track(wait, bs, now_after(bs))
+    assert tr.status == "expired" and tr.triggered_at is None
+    assert track(LONG, bs, now_after(bs)).status == "sl"  # filled in the spike without the wait
+    # back in the zone once the candle has closed: filled there
+    bs = bars(*spike, (101.0, 101.5), (101.0, 101.5), (99.8, 100.3), (100.5, 104.2))
+    tr = track(wait, bs, now_after(bs))
+    assert tr.triggered_at == T0 + timedelta(minutes=5) and tr.status == "tp1"
+
+
 def test_paper_journal_takes_the_card_at_the_tracker_fills():
     from types import SimpleNamespace
 

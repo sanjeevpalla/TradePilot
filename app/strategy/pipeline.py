@@ -273,5 +273,5 @@ def _card_row(d: Decision, cand_id: int, t: datetime, day, bias, regime: str) ->
         bias_label=bias.label if bias else None, regime=regime,
         reaction_state=d.reaction.state if d.reaction else None, why=why_template(d), why_source="template",
         cluster_id=d.strongest.cluster_id if d.strongest else None, status="new", approved_at=t,
-        valid_until=p.valid_until, force_exit_at=p.force_exit_at, status_at=t,
+        valid_until=p.valid_until, force_exit_at=p.force_exit_at, entry_from=p.entry_from, status_at=t,
     )  # fmt: skip
