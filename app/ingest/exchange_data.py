@@ -93,7 +93,10 @@ def parse_fo_ban(text: str) -> tuple[date, list[str]]:
 def parse_combineoi(data: bytes) -> list[dict[str, Any]]:
     rows = []
     for r in _csv_rows(_unzip_first(data)):
-        mwpl, fut_eq = inum(r.get("MWPL")), num(r.get("Future Equivalent Open Interest"))
+        # Files before about December 2025 have no future-equivalent OI: NSE then measured the ban limit on
+        # plain open interest, so that is the figure compared with the MWPL for those days.
+        mwpl = inum(r.get("MWPL"))
+        fut_eq = num(r.get("Future Equivalent Open Interest", r.get("Open Interest")))
         day, sym = nse_date(r.get("Date")), r.get("NSE Symbol")
         if not (day and sym and mwpl and fut_eq is not None):
             continue

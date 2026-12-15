@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import zipfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -131,9 +132,17 @@ async def run_dated(
     for day in ctx.missing_days(now, last):
         if day in have:
             continue
-        n = await fetch_one(day, published_at(ctx, day, now))
-        if ctx.backfill:
-            await asyncio.sleep(float(ctx.option("backfill_gap_s", 1.0)))
+        try:
+            n = await fetch_one(day, published_at(ctx, day, now))
+        except (
+            zipfile.BadZipFile
+        ) as e:  # a damaged file on NSE's side (combineoi of 2025-06-30): skip that day
+            log.warning("archive file corrupt; skipped",
+                        extra={"source": ctx.name, "day": day.isoformat(), "error": str(e)})  # fmt: skip
+            continue
+        finally:
+            if ctx.backfill:
+                await asyncio.sleep(float(ctx.option("backfill_gap_s", 1.0)))
         if n is None:
             if day == today:
                 pending_today = True

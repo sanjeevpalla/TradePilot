@@ -379,3 +379,51 @@ def test_dataset_config_needs_one_schedule():
         DatasetConfig(kind="fred", group="macro", url="x")
     with pytest.raises(ValueError):
         DatasetConfig(kind="fred", group="macro", url="x", interval_s=60, daily_at=["06:00"])
+
+
+def test_mwpl_before_future_equivalent_oi():
+    """Files before about December 2025 have no future-equivalent OI: the ban limit was on open interest."""
+    import io
+    import zipfile
+
+    text = (
+        "Date, ISIN, Scrip Name, NSE Symbol, MWPL, Open Interest, Limit for Next Day\n"
+        "18-DEC-2023,INE119A01028,BALRAMPUR CHINI MILLS LTD,BALRAMCHIN,23040698,24168000,No Fresh Positions\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("combineoi_18122023.csv", text)
+    (row,) = ex.parse_combineoi(buf.getvalue())
+    assert row["date"] == date(2023, 12, 18) and row["fut_eq_oi"] == 24168000
+    assert row["mwpl_pct"] == pytest.approx(104.89, abs=0.01)
+
+
+def test_a_corrupt_archive_day_is_skipped(cfg, monkeypatch):
+    """One damaged file on NSE's side (combineoi of 2025-06-30) must not stop the other days."""
+    import contextlib
+    import zipfile
+
+    from app.ingest import jobs
+
+    ds_cfg = DatasetConfig(kind="nse_mwpl", group="exchange", url="x", daily_at=["18:30"], catchup_days=10)
+    ctx = _ctx(cfg, FakeRedis(), ds_cfg)
+
+    @contextlib.asynccontextmanager
+    async def session():
+        yield None
+
+    ctx.sessions = session  # type: ignore[assignment]
+
+    async def last_date(s, model):
+        return date(2026, 12, 7)
+
+    monkeypatch.setattr(jobs.repo, "last_date", last_date)
+    bad = date(2026, 12, 9)
+
+    async def one(day, available):
+        if day == bad:
+            raise zipfile.BadZipFile("Bad magic number for file header")
+        return 5
+
+    now = datetime(2026, 12, 11, 19, 0, tzinfo=IST)
+    assert asyncio.run(jobs.run_dated(ctx, now, object, one)) == 15  # 8th, 10th, 11th stored
