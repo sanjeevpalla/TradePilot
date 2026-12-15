@@ -66,9 +66,9 @@ def item(label: EvalLabel, v: EventClusterVersion) -> Item:
 
 
 async def _research_versions(
-    s: AsyncSession, since: datetime
+    s: AsyncSession, since: datetime, until: datetime | None = None
 ) -> list[tuple[EventCluster, EventClusterVersion]]:
-    """Latest researched version of each stock cluster first seen since ``since``."""
+    """Latest researched version of each stock cluster first seen since ``since`` (and up to ``until``)."""
     latest = (
         select(EventClusterVersion.cluster_id, func.max(EventClusterVersion.version).label("v"))
         .where(EventClusterVersion.stage == "research")
@@ -89,6 +89,8 @@ async def _research_versions(
             EventClusterVersion.direction.is_not(None),
         )
     )
+    if until is not None:
+        stmt = stmt.where(EventCluster.first_seen <= until)
     return [(c, v) for c, v in (await s.execute(stmt)).all()]
 
 
@@ -96,7 +98,7 @@ async def queue(
     s: AsyncSession, cfg: AppConfig, now: datetime, n: int, seed: int | None = None
 ) -> list[dict]:
     """Up to ``n`` unlabelled clusters, spread over source tier x event type (round robin), blind."""
-    rows = await _research_versions(s, now - timedelta(days=cfg.evaluation.queue_days))
+    rows = await _research_versions(s, now - timedelta(days=cfg.evaluation.queue_days), now)
     done = set((await s.execute(select(EvalLabel.cluster_id, EvalLabel.symbol))).all())
     groups: dict[tuple[str, str], list] = {}
     for c, v in rows:
