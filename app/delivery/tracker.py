@@ -11,7 +11,8 @@ after TP1, to the previous target after each next one. Final states:
 - ``expired``: the entry zone not reached in time (no trade);
 - ``missed``: the entry zone was touched only before the trader could act (no trade, HLD §10.0);
 - ``cancelled``: still waiting when the day's last allowed trade filled (``strategy.max_taken`` with
-  ``card_limit: taken``): no trade (``daily_cutoff``, applied by ``tracking.track_cards``);
+  ``card_limit: taken``), or no capital left in the pool when its entry filled: no trade (``daily_cutoff``,
+  ``fit_qty``, applied by ``tracking.track_cards``);
 - ``force_exit``: still open at 15:15, closed at that minute's open.
 
 Entry opens at ``entry_from`` (the close of the 5-minute candle in progress at the card,
@@ -29,6 +30,7 @@ the baselines as if they had been issued (HLD §10.2).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -179,7 +181,16 @@ def apply_cutoff(lv: Levels, tr: Track, cut: Cutoff | None, card_id: int, approv
         return tr  # entered before the limit was reached (and not by a taken trade: the trader's call)
     if tr.final and tr.closed_at is not None and tr.closed_at <= cut.at:
         return tr  # expired or missed before
-    at = max(cut.at, approved_at)
+    return cancelled(lv, max(cut.at, approved_at))
+
+
+def cancelled(lv: Levels, at: datetime) -> Track:
+    """No trade: closed as ``cancelled`` at ``at`` (trade limit filled, or no capital left at the fill)."""
     out = Track(status="cancelled", events=[(at, "cancelled", lv.entry)], closed_at=at, exit_price=lv.entry)
     out.r_multiple = 0.0
     return out
+
+
+def fit_qty(qty: int, free: float, entry: float) -> int:
+    """The card's quantity, cut to the capital pool left at the fill (``free``, Rs of position value)."""
+    return max(0, min(qty, math.floor(max(free, 0.0) / entry))) if entry > 0 else 0

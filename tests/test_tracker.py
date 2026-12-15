@@ -185,3 +185,12 @@ def test_paper_journal_takes_the_card_at_the_tracker_fills():
     assert paper_may_write(Journal(source="manual", taken=None))  # only notes so far
     assert not paper_may_write(Journal(source="manual", taken=False))
     assert not paper_may_write(Journal(source="kite", taken=None))
+
+
+def test_fit_qty_cuts_to_the_capital_left():
+    from app.delivery.tracker import fit_qty
+
+    assert fit_qty(231, 190_000, 1341.6) == 141  # what Rs 1.9 lakh buys at the entry
+    assert fit_qty(10, 5_000, 100.0) == 10  # room for all of it: unchanged
+    assert fit_qty(10, 0, 100.0) == 0 and fit_qty(10, -500, 100.0) == 0  # pool full (or over)
+    assert fit_qty(10, 5_000, 0.0) == 0

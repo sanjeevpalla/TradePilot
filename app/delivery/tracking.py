@@ -19,7 +19,7 @@ from app.db.models import Journal, TradeCard
 from app.db.repos import delivery as repo
 from app.db.repos import settings as settings_repo
 from app.db.repos import strategy as strategy_repo
-from app.delivery.tracker import Levels, Track, apply_cutoff, daily_cutoff, track
+from app.delivery.tracker import Levels, Track, apply_cutoff, cancelled, daily_cutoff, fit_qty, track
 from app.metrics.latency import TraderDelay, trader_delay
 
 
@@ -58,14 +58,27 @@ def plan_levels(direction: int, plan: dict, tradable_from: datetime | None = Non
     )
 
 
-async def _trade_limit(s: AsyncSession, cfg: AppConfig, replay_id: int | None) -> tuple[str, int]:
-    """(card_limit, max_taken): live, the Settings page's values when set; a replay, its own config."""
+@dataclass(frozen=True)
+class _Limits:
+    card_limit: str
+    max_taken: int
+    pool: float | None  # Rs of position value (capital x pool leverage); None: no capital pool
+
+
+async def _limits(s: AsyncSession, cfg: AppConfig, replay_id: int | None) -> _Limits:
+    """The day's trade limit and capital pool: live, the Settings page's values when set; a replay, its
+    own config."""
     sc = cfg.strategy
-    if replay_id is not None:
-        return sc.card_limit, sc.max_taken
-    stored = await settings_repo.current(s)
-    return stored.get("strategy.card_limit", sc.card_limit), int(
-        stored.get("strategy.max_taken", sc.max_taken)
+    stored = await settings_repo.current(s) if replay_id is None else {}
+
+    def get(key: str, default):
+        return stored.get(f"strategy.{key}", default)
+
+    pool = float(get("capital", sc.capital)) * float(get("pool_leverage", sc.pool_leverage))
+    return _Limits(
+        get("card_limit", sc.card_limit),
+        int(get("max_taken", sc.max_taken)),
+        pool if get("capital_pool", sc.capital_pool) else None,
     )
 
 
@@ -119,7 +132,12 @@ async def track_cards(
     ``auto_take`` (paper trading, live cards only) journals each triggered card at the tracker's fills.
 
     With ``card_limit: taken``, once the day's ``max_taken`` trades have filled (journal entry fills live,
-    paper ones included; triggered entries in a replay), every card still waiting is ``cancelled``."""
+    paper ones included; triggered entries in a replay), every card still waiting is ``cancelled``.
+
+    Capital pool, where the system fills (paper auto-take, replays): each new entry, in fill order, gets
+    the card's quantity cut to what the pool has left at that moment (a card is sized when issued, against
+    the open trades then, and waiting cards hold none); with nothing left it is ``cancelled``, not a trade.
+    A trader filling by hand cuts the quantity himself (the card's Telegram note)."""
     delay = cfg.market_data.candle_available_delay_s
     auto_take = auto_take and replay_id is None
     changes: list[Change] = []
@@ -131,21 +149,46 @@ async def track_cards(
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
             lv = card_levels(c)
             tracked.append((c, lv, track(lv, bars, t)))
-        cut = None
-        card_limit, max_taken = await _trade_limit(s, cfg, replay_id)
-        if card_limit == "taken" and tracked:
-            entries = await strategy_repo.entry_times(s, day, t, replay_id)
-            if replay_id is not None or auto_take:  # an entry the tracker fills now is a trade too
-                for c, _, tr in tracked:
-                    if (
-                        tr.triggered_at is not None
-                        and c.id not in entries
-                        and (replay_id is not None or paper_may_write(rows.get(c.id)))
-                    ):
-                        entries[c.id] = tr.triggered_at
-            cut = daily_cutoff(entries, max_taken)
+        lim = await _limits(s, cfg, replay_id)
+        taken_limit = lim.card_limit == "taken"
+        system_fills = replay_id is not None or auto_take  # an entry the tracker fills is a trade
+        entries = (
+            await strategy_repo.entry_times(s, day, t, replay_id)
+            if tracked and (taken_limit or (system_fills and lim.pool is not None))
+            else {}
+        )
+        no_room: dict[int, datetime] = {}  # cancelled at the fill: no capital left in the pool
+        if system_fills:
+            new = sorted(
+                ((tr.triggered_at, c.id, c, lv, tr) for c, lv, tr in tracked
+                 if tr.triggered_at is not None and c.id not in entries
+                 and (replay_id is not None or paper_may_write(rows.get(c.id)))),
+                key=lambda x: (x[0], x[1]),
+            )  # fmt: skip
+            held_now: list[tuple[datetime, datetime | None, float]] = []  # entries decided in this pass
+            for ts, cid, c, lv, tr in new:
+                prior = daily_cutoff(entries, lim.max_taken) if taken_limit else None
+                if prior is not None and ts >= prior.at:
+                    continue  # past the day's trades: cancelled by the cut-off below
+                if lim.pool is not None:
+                    held = await strategy_repo.deployed_value(s, day, ts, replay_id) + sum(
+                        v for a, z, v in held_now if a <= ts and (z is None or z > ts)
+                    )
+                    q = fit_qty(c.qty, lim.pool - held, lv.entry)
+                    if q < 1:
+                        no_room[cid] = ts
+                        continue
+                    if q < c.qty:  # the card now shows what was taken
+                        c.qty, c.risk_amount = q, round(q * c.r, 2)
+                        c.qty_capped_by, c.capital_free = "capital", round(lim.pool - held, 2)
+                    held_now.append((ts, tr.closed_at, q * lv.entry))
+                entries[cid] = ts
+        cut = daily_cutoff(entries, lim.max_taken) if taken_limit else None
         for c, lv, tr in tracked:
-            tr = apply_cutoff(lv, tr, cut, c.id, c.approved_at)
+            if c.id in no_room:
+                tr = cancelled(lv, no_room[c.id])
+            else:
+                tr = apply_cutoff(lv, tr, cut, c.id, c.approved_at)
             if auto_take and paper_may_write(rows.get(c.id)) and (v := paper_journal(c, lv, tr)):
                 await repo.upsert_journal(s, c.id, t, **v)
             if not tr.events:

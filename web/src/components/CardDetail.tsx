@@ -16,7 +16,7 @@ const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error"
 const CARD_STATUS_TEXT: Record<string, string> = {
   new: "waiting for entry", triggered: "in the entry zone", target: "all targets hit", sl: "stopped out",
   break_even: "break-even after TP1", trail_stop: "trailing stop after TP2+", expired: "expired (no entry)",
-  missed: "missed (zone reached before you could act)", cancelled: "cancelled (day's trades taken)",
+  missed: "missed (zone reached before you could act)", cancelled: "cancelled (trade limit or capital pool full)",
   force_exit: "15:15 exit",
 };
 const TP = /^tp(\d)$/;
