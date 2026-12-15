@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage, price bands and spreads for vetoes V6 / V7, V5 event windows, pre-market watchlist) |
+| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage, price bands and spreads for vetoes V6 / V7, V5 event windows, pre-market watchlist, point-in-time leak test and `pre_cutoff` flag) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 331 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 333 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -20,7 +20,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | Ingestion: news, filings, policy (§5.1) | ✅ | 16 sources running (Finnhub key set 2026-12-13) |
 | Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill done (230 instruments); Fyers backup live feed ✅ (2026-12-15, news stocks within the Standard plan's 100 symbols) |
 | Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 18 datasets running (EIA key set 2026-12-13; NSE symbol changes added 2026-12-15) |
-| Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays in place; planted-future-item leak test and `pre_cutoff` flag ⬜ |
+| Point-in-time data model (§5.1.6) | ✅ | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays, planted-future-data leak test, `pre_cutoff` flag |
 | Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
 | Intelligence: agents, evidence, reaction, regime (§5.3) | ✅ | Researcher (FinBERT, `extract_event` (LLM live since 2026-12-13), fact check, novelty, evidence grade from calibration, S), Quant (indicators exact to TradingView's Pine, T), Global Analyst (daily bias), Reaction, Regime (M5a–5d, M10, M16) |
 | Strategy (§5.4) and vetoes (§5.5) | ✅ | Live on Kite candles: score, selector, target ladder, sizer with the capital pool, card limit by trades taken, 11 vetoes; `adv_cr` filled (M13); price bands (V7) and live bid-ask spreads (V6) fed since 2026-12-16 (replays have no spreads) |
@@ -92,6 +92,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Price bands and spreads for V6 / V7 | `f269bfb` | The vetoes were written but nothing fed them, so both passed with "not recorded". **V7**: the ingestor reads the universe's circuit limits from Kite quotes (NSE's dynamic bands for F&O stocks) from 09:00 and every 5 minutes until the close (`market_data.band_refresh_s`), one request for all 218 stocks; `price_band` (migration 0024) gets a row only when a band changes and the pipeline reads the band in force at t, so replays see it too. Checked against Kite: bands for all 218, each ±10%. **V6**: Kite full-mode ticks carry the order book; the parser now reads the best bid and ask (Fyers ticks too); each stock's spread is the median over its last 20 two-sided ticks, written to Redis by the feed that owns the candles (2-minute expiry); live runs only, replays still say "not recorded". Real spreads not yet seen in session: check V6 rejections at 0.05% after the first day |
 | — | V5 event windows | `f5097fd` | `vetoes.event_windows` was empty, so V5 only blocked results days. It now holds the RBI policy decisions (4 Dec 2026, 5 Feb 2027, 10:00 IST) and the Union Budget (1 Feb 2027, 11:00–12:45, expected, not yet confirmed by the government); no cards from 30 minutes before to 30 minutes after, and an event may carry an `until` for long ones such as the Budget speech. Times must carry a time zone. US CPI and FOMC are left out: they land after the NSE close (about 18:00–19:00 and 23:30 IST). Alert `vetoes:events` when nothing is configured for the next 75 days (`vetoes.event_warn_days`): add the 2027-28 RBI calendar when it is published (usually March) |
 | — | Pre-market watchlist | `19ed121` | HLD §7.1. At 09:05 on trading days the delivery worker stores the top 10 stocks by |S| (`delivery.watchlist_size`; |S| below 0.05 left out as noise, `watchlist_min_s`) with the bias in force, in `watchlist` (migration 0025), and sends it to Telegram once: direction, S, evidence grade, strongest headline, results today, and a No-Trade warning on a risk-off bias. Point in time as of 09:05, so a late start builds the same list (not sent after the close). `GET /watchlist/today` gives the stored list, or a preview before 09:05 (`?day=` for past days); a Watchlist panel sits under the bias on Cards. Informational only: every stock is still scanned all day |
+| — | Point-in-time leak test and `pre_cutoff` flag | `09e32f8` | HLD §5.1.6, §10.2. **Leak test**: the synthetic day is replayed twice, the second time with future data of every kind planted (available from 11:00); everything before 11:00 must match, and breaking any of the six point-in-time filters fails it. **`pre_cutoff`**: training cutoffs set (June 2026), required for `extract_event`'s model. **Metrics**: a card is flagged when its news version is `pre_cutoff` or its earliest report's time is `backfill_assumed`; performance reports the split, the go-live gates use the trades without flags, a "Point in time" breakdown, the same in replay summaries and a note on the Metrics page. Live: 0 of 1 trade flagged |
 
 ---
 
@@ -103,7 +104,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 |---|---|---|
 | 1. LLMs classify, code decides | ✅ | LLM tasks return validated JSON (event, geo flag, card "Why", review); score, vetoes, plan and size are code |
 | 2. One event, one signal | ✅ | Clusters (§5.2); one S per cluster and ticker |
-| 3. Replayable, point in time | 🟡 | Whole-day replays (M8); see §4.7 for the open items |
+| 3. Replayable, point in time | ✅ | Whole-day replays (M8); leak test and `pre_cutoff` flag (§4.7) |
 | 4. Measure before scoring | ✅ | Baselines, scorers, veto value, go-live gates (M8); eval set and calibration (M10) |
 | 5. Fail safe | ✅ | Ingestion stale marking and cool-off; system guard and kill switch withhold cards (M8, M12) |
 | 6. "No trade" is valid | ✅ | Minimums and vetoes leave days empty; No-Trade Day message on Telegram |
@@ -259,8 +260,8 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Values never revised back in time | ✅ | Macro values are immutable once stored |
 | Universe, ban list, surveillance read as of date | ✅ | Dated tables |
 | Append-only cluster versions | ✅ | `event_cluster_version`; read with `gatekeeper.service.clusters_as_of(t)` |
-| PIT leak test (planted future item) | 🟡 | Replay test checks a day is rebuilt from point-in-time triggers; a planted-future-item test ⬜ |
-| `pre_cutoff` LLM flag | ⬜ | |
+| PIT leak test (planted future item) | ✅ | `tests/test_pit_leak_db.py`: the synthetic day replayed before and after planting future data of every kind the pipeline reads (cluster revision, late old news, candles, bias, results, price band, failed LLM call), all available from 11:00; every candidate and run before 11:00 must be identical, and the planted data must show after. Checked by breaking each filter in turn: all six caught |
+| `pre_cutoff` LLM flag | ✅ | Set on a version when its news was published on or before the training cutoff of the model that read it (`llm.training_cutoff`: June 2026 for Haiku, Sonnet and Opus 5.5); config refuses to load without a cutoff for `extract_event`'s model; a model with no known cutoff is flagged. No recorded news predates July 2026, so nothing is flagged yet |
 
 ---
 
@@ -368,7 +369,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 |---|---|
 | §10.0 Latency budget and stage timestamps | ✅ M11: every stage rebuilt from stored timestamps, p50 / p95 against budgets, trader chain with ATR cost, realistic fills; exported to Prometheus (M14) |
 | §10.1 Budget | ✅ Running cost so far: ₹0 (all sources free; Kite ₹500/month once subscribed) |
-| §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; labelled eval set and `backfill_assumed` split ⬜ |
+| §10.2 Edge validation (baselines, scorers, veto counterfactuals, eval set, kill switch) | 🟡 Baselines (technical-only on the news universe, sentiment-only, random), scorers A/B/D (C needs walk-forward fitting, M9), breakdowns, veto value, kill switch, go-live gates ✅; point-in-time split ✅ (cards relying on `pre_cutoff` or `backfill_assumed` news reported apart, gates on the rest, "Point in time" breakdown); labelled eval set ⬜ |
 | §10.3 Learning loop | 🟡 Card reviews (M9a), champion and challenger with walk-forward re-fit (M9b), labelled evaluation set, evidence calibration and the monthly alpha-decay study (M10) built; FinBERT fine-tune, prompt tuning and the success-probability model wait for data; the filing-category map is not started |
 | Observability (Prometheus, Grafana, Langfuse) | ✅ M14: Prometheus `/metrics` + alert rules, Grafana dashboard, LLM traces from `llm_call` (Langfuse not deployed: the table already holds every call's input, output, tokens, cost and latency) |
 | Correctness: indicators within ±0.5% of TradingView | 🟡 Exact against a bar-by-bar port of TradingView's Pine definitions (M16); a side-by-side check on a TradingView chart with `python -m app.quant SYMBOL` is the trader's (TradingView has no API) |
