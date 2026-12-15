@@ -66,7 +66,7 @@ function Level({ label, value, sub, shares, note, tone = "neutral", done, wide }
         <Tooltip title={note[1]}>
           <Typography variant="caption" sx={{
             color: "text.secondary", display: "inline-block", fontSize: 12.5, cursor: "help",
-            borderBottom: 1, borderStyle: "dotted", borderColor: "text.disabled",
+            textDecoration: "underline dotted", textUnderlineOffset: "3px",
           }}>{note[0]}</Typography>
         </Tooltip>
       )}
