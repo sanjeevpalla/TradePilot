@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers backfill started) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills started, 2023–2025 holidays in the calendar) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 302 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 303 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -82,6 +82,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Late cards not penalised when T confirms | `e5a2bc7` | A stock that moved more than 2 ATR with its news (`late`, Spec v2 §7.5) keeps its full S and its normal conviction when T confirms the news (\|T\| ≥ `t_min` in the news direction, `Decision.t_confirms`); S is halved and conviction set to Low only when T does not confirm. So a reaction that comes after the news can still make a card on the earlier news, sized as usual; the card is still marked late (card, Telegram, reviews) so late cards can be judged in paper trading |
 | — | Grounding check accepts the report date | `27fc7dd` | Fix: `extract_event` is shown each report's `published_at` and the model began citing it ("per Mint, 2026-12-15"); the date is not in the headline or body, so correct facts were dropped and `llm:fact_check` fired on evening macro items (11% vs 3.8%). Each report's date (`research.engine.report_dates`) is now accepted as a whole string, taken out of the fact before its numbers are checked, so its parts cannot ground another number |
 | — | Fyers history and categories | `61690ec`, `3e8f411` | Fyers API app set up on the Standard plan (Standard: 1-minute history from 2025, 50 requests a minute, 5,000 a day; Prime only needed for multi-year history or a full-universe backup socket): `fyers.history_rps` 0.8; 1-year backfill (`--days 365 --no-resume`: resume would start after the newest stored candle) of 230 instruments, about 92,000 one-minute bars each. Filing categories `Public Announcement-Open Offer` (mna) and `Notice Of Shareholders Meetings` (routine) mapped |
+| — | Past holidays in the calendar | `531c60e` | NSE's holiday API returns the current year only, so replays and backfills of 2023–2025 treated every weekday as a trading day (and the archive backfill asked NSE for holiday files). `calendar.past_holidays` lists the 46 holidays of 2023–2025, Diwali Muhurat days marked special; checked against Kite's NIFTY daily candles (every weekday without a candle listed, nothing else; Bakri Id 2023 was 29 June). The ingestor stores them on every calendar refresh, before NSE's list, which wins on overlap; 2026 from NSE checked the same way |
 
 ---
 
@@ -193,7 +194,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | EOD archives | ✅ | Bhavcopy, delivery, F&O bhavcopy, bulk/block deals |
 | Screeners | ⛔ | Chartink, access to confirm |
 | Reference | 🟡 | Instrument master, F&O list, universe ✅; F&O ban / MWPL / ASM / GSM ✅; sector and sector index from NSE index files ✅; 30-day ADV ✅ (M13); price bands ⬜ |
-| Trading calendar | ✅ | NSE holiday list, refreshed daily; special sessions (Muhurat) marked, times from config, recorded by the live feed, no cards (M17) |
+| Trading calendar | ✅ | NSE holiday list (current year), refreshed daily; 2023–2025 from `calendar.past_holidays`; special sessions (Muhurat) marked, times from config, recorded by the live feed, no cards (M17) |
 | Corporate actions | ✅ | Split / bonus adjustment applied on read where the stored series still jumps (M13) |
 | Corporate events | ✅ | |
 
@@ -233,7 +234,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 |---|---|
 | Record from week 1 | ✅ Recording since 2026-12-12 |
 | Candles backfill (Fyers, Kite cross-check) | 🟡 90 days from Kite done; 1 year from Fyers running (2026-12-15); more than 1 year of 1-minute history needs Fyers Prime |
-| Daily prices, delivery, participant OI, F&O backfill | ✅ `python -m app.ingest.datasets_cli backfill … --days N` |
+| Daily prices, delivery, participant OI, F&O backfill | ✅ `python -m app.ingest.datasets_cli backfill … --days N`; 3-year backfill of the bhavcopy, F&O bhavcopy, participant OI and MWPL running (2026-12-15) |
 | Macro backfill | ✅ FRED from 2015 on first run; Yahoo 5-minute bars since the last value (up to 1 month); GDELT missed files (4 days); NSDL month archive (40 days) |
 | Filings archive backfill (NSE announcements history) | 🟡 Automatic catch-up of up to 30 days (one day per request); longer history ⬜ |
 | GDELT history backfill | 🟡 Catch-up of up to 4 days of missed files; older history ⬜ |
@@ -456,7 +457,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. ~~Kite keys~~ (set 2026-12-13); ~~Fyers keys~~ (set 2026-12-15).
 2. ~~Finnhub, EIA keys~~ (set 2026-12-13).
 3. Daily: **Log in to Kite** on the dashboard before 09:00 IST.
-4. ~~Fyers login and candle backfill~~ (1 year, 2026-12-15); the NSE archive backfill (README) still open. Log in to Fyers again only on days a backfill runs.
+4. ~~Fyers login and candle backfill~~ (1 year, 2026-12-15); ~~NSE archive backfill~~ (3 years, running 2026-12-15). Log in to Fyers again only on days a backfill runs.
 5. ~~Anthropic API key~~ (set 2026-12-13, LLM live). Still open: the Telegram bot (`TP_TELEGRAM_BOT_TOKEN`, `TP_TELEGRAM_CHAT_ID`) for phone alerts.
 
 ## 15. Suggested next steps
