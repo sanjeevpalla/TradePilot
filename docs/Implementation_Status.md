@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-14 (milestone 17, capital pool, Settings page, dashboard redesign) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, one shared app image, backup at start) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 292 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 295 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -70,7 +70,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Settings page | `be3ef65` | 29 trader settings (`learning.overrides.SETTINGS`: card limits, loss limits, capital and sizing, ladder and flat-by, entry window, vetoes 5-7 and 4/9/10 off, safety pause) edited on the dashboard; tables `setting` / `setting_change` (migration 0019); `effective()` = file + settings + champion (disjoint keys), live from the next run; `GET/PUT /api/v1/settings`, `POST /settings/reset` |
 | — | Dashboard redesign | `4a182fd` | Light (default) and slate-dark themes with a toggle kept in the browser, charts follow the theme; sidebar grouped Trading / Analysis / System with status chips and IST clock; card levels as tiles; Settings panels with changed values highlighted; new login; Metrics panels no longer overflow; Date column in the Journal; Inter font; `TP_API_TARGET` for the dev proxy |
 | — | Shares per target, type | `90a5fe2` | Each target tile and the Telegram ladder show the whole shares to book there (equal parts, odd shares first); Manrope font, larger type |
-| — | Paper auto-take | (this commit) | `delivery.paper_auto_take` (Settings → Execution, on while paper trading): each live card journalled as Taken at the tracker's fills, source `paper`; counts for the card limit and capital pool, not for the trader's delay; the trader's own Taken / Skipped and Kite fills win |
+| — | Paper auto-take | `62a82a6` | `delivery.paper_auto_take` (Settings → Execution, on while paper trading): each live card journalled as Taken at the tracker's fills, source `paper`; counts for the card limit and capital pool, not for the trader's delay; the trader's own Taken / Skipped and Kite fills win |
+| — | Stack health | `b8de1d9`, `92a936a`, `de1b57e` | One shared image `tradepilot-app` for migrate, ingestor, nlp, worker and api, so a partial rebuild can no longer leave a service on old code (the ingestor had crash-looped on new config keys); the start-up catch-up backup waits for Postgres and retries until done (after a reboot Docker starts every container at once); 8 more NSE filing categories mapped |
+| — | Stream reads | `3a07df0` | Fix: redis-py's default 5 s socket timeout cut every quiet XREAD short (strategy and delivery block 5 s, Global Analyst 30 s) and the loops, reading from `$`, lost every event published while they backed off: no `candle_close` runs on 2026-12-15 until 09:35. The worker's client now has a 60 s timeout and the loops start from the stream's last id (`app/core/streams.stream_tail`), so a failed read loses nothing |
+| — | Sizing limit on cards | `4923067` | `trade_card.qty_capped_by` (migration 0020): the limit that set the quantity (risk per trade, MIS margin, liquidity, capital pool), shown under the quantity on the card ("set by liquidity", with a tooltip) and on the Telegram card line |
 
 ---
 
@@ -104,7 +107,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
 | api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
 | dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
-| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0019 via a one-shot `migrate` container |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0020 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
@@ -281,7 +284,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | fundamental_snapshot | ⛔ | Sources paid |
 | event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
 | event_reaction | ➖ | Computed point in time on read and stored on each candidate instead |
-| market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade` |
+| market_bias, pipeline_run, candidate, trade_card, journal | ✅ | Migrations 0008–0010; also `card_event`, `broker_trade`; `trade_card.capital_free` (0018), `qty_capped_by` (0020) |
 | llm_call, baseline_result | 🟡 | `llm_call` ✅; baselines priced on read from shadow plans (no table) |
 | strategy_state, card_review, model_version, challenger_run | ✅ | M8, M9a, M9b |
 | eval_label, evidence_calibration, alpha_decay_result | ✅ | M10 |
@@ -335,7 +338,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | News: live feed, filters, timestamp quality and source lag | ✅ |
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
 | Events: one row per cluster, filters, drawer with versions and items | ✅ |
-| Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards (levels as tiles, capital free), candidates, journal with date, metrics (gates, equity, baselines, breakdowns, vetoes, latency, replays), reviews, proposals, evaluation, kill switch ✅; watchlist ⬜ |
+| Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards (levels as tiles, capital free, the limit that set the quantity), candidates, journal with date, metrics (gates, equity, baselines, breakdowns, vetoes, latency, replays), reviews, proposals, evaluation, kill switch ✅; watchlist ⬜ |
 | Settings: 30 trader settings in groups, changed values highlighted, reset to file, change history | ✅ |
 | Look: sidebar navigation, status chips, IST clock, light and slate-dark themes with a toggle, Inter font | ✅ |
 
@@ -395,12 +398,12 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 
 | Item | Status |
 |---|---|
-| Docker Compose stack on the workstation | ✅ postgres, redis, migrate, ingestor, nlp, worker, api, web, backup, prometheus, grafana |
+| Docker Compose stack on the workstation | ✅ postgres, redis, migrate, ingestor, nlp, worker, api, web, backup, prometheus, grafana; the Python services share one image (`tradepilot-app`), so any rebuild updates them all and the next `docker compose up -d` recreates every container still on the old one |
 | `restart: unless-stopped`, health checks | ✅ |
 | GPU passthrough for nlp-service | ⬜ |
 | Git repository | ✅ github.com/sanjeevpalla/TradePilot, `main` |
 | CI (tests, lint, image build), container registry | ✅ GitHub Actions on every push and pull request (M15); container registry ⬜ (images are built on the workstation, phase 1) |
-| Nightly Postgres backup to object storage | 🟡 Nightly `pg_dump` at 01:30 IST by the `backup` container (checked, 14 nightly + 6 monthly kept, catch-up at start, status on the System page; restore tested). Stored on this PC (`TP_BACKUP_DIR`); off-site copy ⬜ |
+| Nightly Postgres backup to object storage | 🟡 Nightly `pg_dump` at 01:30 IST by the `backup` container (checked, 14 nightly + 6 monthly kept, catch-up at start once Postgres accepts connections, retried until done, status on the System page; restore tested). Stored on this PC (`TP_BACKUP_DIR`); off-site copy ⬜ |
 | Cloud news recorder (Oracle free tier) and nightly sync | ⬜ |
 | Shared GPU schedule (heavy jobs 02:00–06:00) | n/a until heavy jobs exist |
 
@@ -434,7 +437,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | NSE participant OI enough to replace Sensibull? | Data now recorded (participant OI daily, option chain every 3 / 15 min); decide when the V9 veto is built |
 | Kite historical candles adjusted for splits and bonuses? | No longer matters (M13): each action is applied on read only where the stored series still jumps across the ex-date |
 | Fyers API limits and terms | Chunk sizes in config are assumptions; verify on the first backfill |
-| Filing-category map | Built from the recorded categories (2026-12-13); unmapped ones are counted on the System page |
+| Filing-category map | Built from the recorded categories (2026-12-13), 8 more added 2026-12-15 (capacity addition, PIT trading plan, strategic tie-ups, record date updates, debt servicing and ALM statements); unmapped ones are counted on the System page |
 | Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
 | Delay for backfilled news | Source lag is measured per item from day one (News page) |
 
