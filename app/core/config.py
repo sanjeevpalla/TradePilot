@@ -526,11 +526,16 @@ class DeliveryConfig(_Strict):
     telegram: bool = True  # send to Telegram when the bot token and chat id are set
     no_trade_day_at: time = time(9, 20)  # a risk-off bias at this time sends the No-Trade Day note
     kite_login_check_at: time = time(9, 0)
+    watchlist_at: time = time(9, 5)  # pre-market watchlist (HLD §7.1): top stocks by |S| at this time
+    watchlist_size: int = Field(10, ge=1, le=50)
+    watchlist_min_s: float = Field(0.05, ge=0, le=1)  # leave out stocks with |S| below this (noise)
     # paper trading: the tracker's fills go into the journal as Taken, no human needed (source "paper");
     # a row the trader wrote or a Kite fill is never overwritten. Turn off before trading real money.
     paper_auto_take: bool = False
 
-    _hhmm = field_validator("no_trade_day_at", "kite_login_check_at", mode="before")(_parse_hhmm)
+    _hhmm = field_validator("no_trade_day_at", "kite_login_check_at", "watchlist_at", mode="before")(
+        _parse_hhmm
+    )
 
 
 class CostsConfig(_Strict):

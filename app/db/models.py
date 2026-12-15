@@ -198,6 +198,18 @@ class PriceBand(Base):
     upper: Mapped[float] = mapped_column(Float)
 
 
+class Watchlist(Base):
+    """The pre-market watchlist (HLD §7.1): top stocks by |S| as of ``as_of`` (09:05), informational only."""
+
+    __tablename__ = "watchlist"
+    trading_day: Mapped[date] = mapped_column(Date, primary_key=True)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    bias_label: Mapped[str | None] = mapped_column(String(16))
+    no_trade: Mapped[bool] = mapped_column(Boolean)
+    items: Mapped[list] = mapped_column(JSONB)
+
+
 class SymbolChange(Base):
     """NSE symbol changes (symbolchange.csv): rows of the old symbol dated before ``effective`` are renamed
     in the market-history tables (``repos.symbols.apply_symbol_changes``)."""

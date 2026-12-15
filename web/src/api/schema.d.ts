@@ -1092,6 +1092,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Today
+         * @description The stored list once built; before that (or for a day without one), a preview point in time.
+         */
+        get: operations["watchlist_today_api_v1_watchlist_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3098,6 +3118,53 @@ export interface components {
             /** Review */
             review: boolean;
         };
+        /** WatchItemOut */
+        WatchItemOut: {
+            /** Symbol */
+            symbol: string;
+            /** S */
+            s: number;
+            /** Side */
+            side: string;
+            /** Headline */
+            headline: string | null;
+            /** Event Type */
+            event_type: string | null;
+            /** Evidence Grade */
+            evidence_grade: string | null;
+            /** Cluster Id */
+            cluster_id: number | null;
+            /** News Count */
+            news_count: number;
+            /** Results Today */
+            results_today: boolean;
+        };
+        /**
+         * WatchlistOut
+         * @description Pre-market watchlist (HLD §7.1): informational, every stock is still scanned all day.
+         */
+        WatchlistOut: {
+            /**
+             * Trading Day
+             * Format: date
+             */
+            trading_day: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Built */
+            built: boolean;
+            /** Built At */
+            built_at: string | null;
+            /** Bias Label */
+            bias_label: string | null;
+            /** No Trade */
+            no_trade: boolean;
+            /** Items */
+            items: components["schemas"]["WatchItemOut"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -5037,6 +5104,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_today_api_v1_watchlist_today_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
                 };
             };
             /** @description Validation Error */

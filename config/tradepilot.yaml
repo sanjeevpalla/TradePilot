@@ -742,6 +742,9 @@ delivery:
   telegram: true             # needs TP_TELEGRAM_BOT_TOKEN and TP_TELEGRAM_CHAT_ID
   no_trade_day_at: "09:20"
   kite_login_check_at: "09:00"
+  watchlist_at: "09:05"      # watchlist (top stocks by |S|) stored and sent to Telegram; informational only
+  watchlist_size: 10
+  watchlist_min_s: 0.05       # |S| below this is noise; a card needs 0.30
   paper_auto_take: true      # paper trading: tracker fills journalled as Taken; set false for real money
 
 # Metrics, costs, gates and kill switch (Spec v2 §14, HLD §10.2).

@@ -13,6 +13,7 @@ import { alpha, useTheme } from "@mui/material/styles";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
 import { BiasPanel } from "../components/BiasPanel";
+import { WatchlistPanel } from "../components/WatchlistPanel";
 import { CardDetail, CardStatusChip, fmtR } from "../components/CardDetail";
 import { GradeChip } from "./EventsPage";
 
@@ -272,6 +273,7 @@ export function CardsPage() {
         <Alert severity="info">Before the session: {guard.data.reasons.join("; ")}.</Alert>
       )}
       <BiasPanel />
+      <WatchlistPanel />
       {cards.error && <Alert severity="error">{cards.error.message}</Alert>}
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
         Trade Cards {cards.data && `· ${cards.data.trading_day}`}

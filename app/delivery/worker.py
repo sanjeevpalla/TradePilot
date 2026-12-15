@@ -4,6 +4,7 @@
 - Each closed 1-minute candle (``candle.closed``), and at least once a minute: the lifecycle of open cards.
 - After the forced exit: the theoretical outcome of every candidate that was not issued (once a day).
 - Every ``journal_sync_s`` in session: the day's Kite fills (read-only), matched to cards.
+- At 09:05: the pre-market watchlist (top stocks by |S|), stored and sent once.
 - Once a minute: system alerts on a transition (HLD §11), the 08:30 Kite reminder, excluded gaps, and the
   No-Trade Day note.
 """
@@ -34,6 +35,7 @@ from app.delivery.deliver import Notifier, announce_changes, deliver_new_cards, 
 from app.delivery.journal import sync_journal
 from app.delivery.tracker import FINAL
 from app.delivery.tracking import price_candidates, track_cards
+from app.delivery.watchlist import build_watchlist
 from app.ingest import service as ingest
 from app.ingest.calendar import TradingCalendar
 from app.ingest.kite import KiteError, KiteRest
@@ -216,7 +218,7 @@ async def run_delivery(
     journal_t = _Timer(cfg.delivery.journal_sync_s)
     store = SessionStore(sessions, TokenCipher(settings.token_key.get_secret_value())) \
         if settings.token_key.get_secret_value() else None  # fmt: skip
-    priced_day = None
+    priced_day = watch_day = None
     log.info("delivery started", extra={"telegram": notifier.enabled})
     while not stop.is_set():
         with contextlib.suppress(Exception):
@@ -237,6 +239,8 @@ async def run_delivery(
         trading = calendar.is_trading_day(day)
         try:
             if trading:
+                if watch_day != day and await build_watchlist(sessions, cfg, calendar, notifier, now):
+                    watch_day = day
                 await deliver_new_cards(sessions, cfg, llm, notifier, redis, day, now)
                 if minute or track_t.due():
                     changes = await track_cards(

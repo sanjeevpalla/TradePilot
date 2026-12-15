@@ -29,6 +29,7 @@ from app.api.routers import (
     news,
     sentiment,
     system,
+    watchlist,
     ws,
 )
 from app.api.routers import settings as settings_router
@@ -77,6 +78,7 @@ routers = (
     learning,
     evaluation,
     settings_router,
+    watchlist,
 )
 for r in (m.router for m in routers):
     v1.include_router(r)

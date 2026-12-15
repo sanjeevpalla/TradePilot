@@ -128,6 +128,10 @@ async def test_login_and_read_endpoints(client):
     assert set(h["global_analyst"]) >= {"status", "runs_today", "next_run_at"}
     bias = (await client.get("/api/v1/bias/today", params={"as_of": "2001-01-01T05:00:00Z"})).json()
     assert bias["trading_day"] == "2001-01-01" and bias["latest"] is None and bias["runs"] == []
+    watch = (await client.get("/api/v1/watchlist/today", params={"day": "2001-01-01"})).json()
+    assert watch["built"] is False and watch["items"] == [] and watch["as_of"].startswith("2001-01-01T09:05")
+    today = (await client.get("/api/v1/watchlist/today")).json()
+    assert set(today) >= {"trading_day", "built", "bias_label", "no_trade", "items"}
     assert set(h["strategy"]) >= {"status", "runs_today", "cards_today"}
     assert set(h["delivery"]) >= {"status", "telegram", "open_cards", "unmatched_fills", "alerts_open"}
     old_cards = (await client.get("/api/v1/cards", params={"day": "2001-01-01"})).json()

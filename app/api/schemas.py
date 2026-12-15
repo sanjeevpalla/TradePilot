@@ -338,6 +338,30 @@ class BiasToday(BaseModel):
     runs: list[MarketBiasOut]  # every run of the day made by as_of
 
 
+class WatchItemOut(BaseModel):
+    symbol: str
+    s: float
+    side: str  # long / short: the direction the news points
+    headline: str | None
+    event_type: str | None
+    evidence_grade: str | None
+    cluster_id: int | None
+    news_count: int
+    results_today: bool
+
+
+class WatchlistOut(BaseModel):
+    """Pre-market watchlist (HLD §7.1): informational, every stock is still scanned all day."""
+
+    trading_day: date
+    as_of: datetime  # sentiment and bias as of this time (09:05, or now before then)
+    built: bool  # stored at 09:05 (and sent to Telegram); false: a preview computed on read
+    built_at: datetime | None
+    bias_label: str | None
+    no_trade: bool
+    items: list[WatchItemOut]
+
+
 class ReactionOut(BaseModel):
     """Market reaction to an event for one ticker (HLD §5.3.2). ATR units: 5-minute unless named daily."""
 

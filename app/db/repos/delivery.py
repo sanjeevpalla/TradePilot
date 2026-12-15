@@ -11,7 +11,16 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
-from app.db.models import BrokerTrade, Candidate, Candle, CardEvent, EventClusterVersion, Journal, TradeCard
+from app.db.models import (
+    BrokerTrade,
+    Candidate,
+    Candle,
+    CardEvent,
+    EventClusterVersion,
+    Journal,
+    TradeCard,
+    Watchlist,
+)
 from app.db.repos.strategy import same_replay
 
 FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "cancelled", "force_exit")
@@ -179,3 +188,14 @@ async def cards_between(session: AsyncSession, start: date, end: date) -> list[T
 async def trades_for_id(session: AsyncSession, broker: str, trade_id: str) -> list[BrokerTrade]:
     stmt = select(BrokerTrade).where(BrokerTrade.broker == broker, BrokerTrade.trade_id == trade_id)
     return list((await session.scalars(stmt)).all())
+
+
+async def watchlist_for(session: AsyncSession, day: date) -> Watchlist | None:
+    return await session.get(Watchlist, day)
+
+
+async def save_watchlist(session: AsyncSession, row: dict[str, Any]) -> bool:
+    """Store the day's watchlist once; False when the day already has one (another worker was first)."""
+    stmt = insert(Watchlist).values(**row).on_conflict_do_nothing(index_elements=["trading_day"])
+    res = await session.execute(stmt.returning(Watchlist.trading_day))
+    return res.scalar() is not None
