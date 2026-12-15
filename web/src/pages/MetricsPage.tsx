@@ -280,7 +280,7 @@ export function MetricsPage() {
       {p && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={4} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Stat label="Cards" value={`${p.cards}`} hint={`${p.expired} expired, ${p.missed ?? 0} missed (no entry), ${p.open} open`} />
+            <Stat label="Cards" value={`${p.cards}`} hint={`${p.expired} expired, ${p.missed ?? 0} missed, ${p.cancelled ?? 0} cancelled (no entry), ${p.open} open`} />
             <Stat label="Trades" value={`${p.performance.trades}`} />
             <Stat label="Expectancy (after costs)" value={fmtR(p.performance.expectancy)} hint={`before costs ${fmtR(p.performance.gross_expectancy)}`} />
             <Stat label="Win rate" value={pct(p.performance.win_rate)} />

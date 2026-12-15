@@ -486,7 +486,8 @@ class MarketBias(Base):
 # -- Milestone 6: strategy layer (HLD §5.4-5.5, §8.2) ------------------------------------------------------
 
 CARD_STATUSES = ("new", "triggered", *(f"tp{i}" for i in range(1, 10)),
-                 "target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")  # fmt: skip
+                 "target", "sl", "break_even", "trail_stop", "expired", "missed", "cancelled",
+                 "force_exit")  # fmt: skip
 
 
 class PipelineRun(Base):

@@ -96,6 +96,32 @@ async def taken_count(session: AsyncSession, day: date, t: datetime, replay_id: 
     return int(await session.scalar(stmt) or 0)
 
 
+async def entry_times(
+    session: AsyncSession, day: date, t: datetime, replay_id: int | None = None
+) -> dict[int, datetime]:
+    """Card id -> entry time of the trades counted by ``taken_count`` (the same rule), by ``t``."""
+    t = ensure_utc(t)
+    if replay_id is None:
+        stmt = (
+            select(Journal.card_id, Journal.entry_fill_ts)
+            .join(TradeCard, TradeCard.id == Journal.card_id)
+            .where(
+                TradeCard.trading_day == day,
+                TradeCard.replay_id.is_(None),
+                Journal.entry_fill_ts.is_not(None),
+                Journal.entry_fill_ts <= t,
+            )
+        )
+    else:
+        stmt = select(TradeCard.id, TradeCard.triggered_at).where(
+            TradeCard.trading_day == day,
+            TradeCard.replay_id == replay_id,
+            TradeCard.triggered_at.is_not(None),
+            TradeCard.triggered_at <= t,
+        )
+    return {int(cid): ts for cid, ts in (await session.execute(stmt)).all()}
+
+
 async def deployed_value(
     session: AsyncSession, day: date, t: datetime, replay_id: int | None = None
 ) -> float:

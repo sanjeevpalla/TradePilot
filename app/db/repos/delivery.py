@@ -14,7 +14,7 @@ from app.core.clock import ensure_utc
 from app.db.models import BrokerTrade, Candidate, Candle, CardEvent, EventClusterVersion, Journal, TradeCard
 from app.db.repos.strategy import same_replay
 
-FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")
+FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "cancelled", "force_exit")
 
 
 async def fill_delays(session: AsyncSession) -> list[float]:

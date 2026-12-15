@@ -10,6 +10,8 @@ after TP1, to the previous target after each next one. Final states:
 - ``target``: the last target reached;
 - ``expired``: the entry zone not reached in time (no trade);
 - ``missed``: the entry zone was touched only before the trader could act (no trade, HLD §10.0);
+- ``cancelled``: still waiting when the day's last allowed trade filled (``strategy.max_taken`` with
+  ``card_limit: taken``): no trade (``daily_cutoff``, applied by ``tracking.track_cards``);
 - ``force_exit``: still open at 15:15, closed at that minute's open.
 
 Entry opens at ``entry_from`` (the close of the 5-minute candle in progress at the card,
@@ -33,8 +35,8 @@ from datetime import datetime, timedelta
 
 from app.reaction.features import Bar
 
-FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "force_exit")
-NO_ENTRY = ("expired", "missed")
+FINAL = ("target", "sl", "break_even", "trail_stop", "expired", "missed", "cancelled", "force_exit")
+NO_ENTRY = ("expired", "missed", "cancelled")
 TP_STATUSES = tuple(f"tp{i}" for i in range(1, 10))
 BAR = timedelta(minutes=1)
 
@@ -151,3 +153,33 @@ def track(lv: Levels, bars: Sequence[Bar], now: datetime) -> Track:
         elif tr.triggered_at is not None and not tr.final and now >= lv.force_exit_at and bars:
             close(lv.force_exit_at, "force_exit", bars[-1].c)
     return tr
+
+
+@dataclass(frozen=True)
+class Cutoff:
+    at: datetime  # when the day's last allowed trade filled
+    allowed: frozenset[int]  # the cards whose entries are the day's trades
+
+
+def daily_cutoff(entries: dict[int, datetime], max_taken: int) -> Cutoff | None:
+    """The day's trades are its first ``max_taken`` entries (card id -> entry time; ties by card id, the
+    earlier card first). None while fewer have filled."""
+    order = sorted(entries.items(), key=lambda kv: (kv[1], kv[0]))
+    if max_taken < 1 or len(order) < max_taken:
+        return None
+    return Cutoff(order[max_taken - 1][1], frozenset(cid for cid, _ in order[:max_taken]))
+
+
+def apply_cutoff(lv: Levels, tr: Track, cut: Cutoff | None, card_id: int, approved_at: datetime) -> Track:
+    """``tr`` unless the card was still waiting at the cut-off (not entered before it, not closed before
+    it): then ``cancelled`` at the cut-off, no trade."""
+    if cut is None or card_id in cut.allowed:
+        return tr
+    if tr.triggered_at is not None and tr.triggered_at < cut.at:
+        return tr  # entered before the limit was reached (and not by a taken trade: the trader's call)
+    if tr.final and tr.closed_at is not None and tr.closed_at <= cut.at:
+        return tr  # expired or missed before
+    at = max(cut.at, approved_at)
+    out = Track(status="cancelled", events=[(at, "cancelled", lv.entry)], closed_at=at, exit_price=lv.entry)
+    out.r_multiple = 0.0
+    return out

@@ -594,6 +594,7 @@ class PerformanceReport(BaseModel):
     entered: int
     expired: int
     missed: int = 0
+    cancelled: int = 0
     open: int
     performance: PerfOut
     months: dict[str, PerfOut]

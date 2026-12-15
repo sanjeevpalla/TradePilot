@@ -105,6 +105,37 @@ def test_realistic_fill_waits_for_the_trader():
     assert track(late, bs, now_after(bs)).status == "expired"
 
 
+def test_waiting_cards_cancelled_once_the_day_trades_are_taken():
+    from dataclasses import replace
+
+    from app.delivery.tracker import apply_cutoff, daily_cutoff
+
+    t = T0 + timedelta(minutes=10)
+    assert daily_cutoff({1: t}, 2) is None  # one of two taken: nothing to cancel
+    # cards 1 and 3 fill at 10:40; card 2 fills the same minute but is the later card (ties by id)
+    cut = daily_cutoff({3: t, 1: t, 2: t + timedelta(minutes=1), 4: t}, 2)
+    assert cut is not None and cut.at == t and cut.allowed == {1, 3}
+    waiting = bars(*[(101.5, 102.0)] * 20)  # never in the zone yet
+    tr = apply_cutoff(LONG, track(LONG, waiting, now_after(waiting)), cut, 5, T0)
+    assert tr.status == "cancelled" and tr.closed_at == t and tr.r_multiple == 0.0 and tr.exit_orders == 0
+    assert tr.final and tr.events == [(t, "cancelled", LONG.entry)]
+    # the same minute as the last allowed entry, but a later card: cancelled too
+    at_cut = bars(*[(101.5, 102.0)] * 10, (99.5, 100.2), *[(100.2, 101.0)] * 5)
+    assert apply_cutoff(LONG, track(LONG, at_cut, now_after(at_cut)), cut, 4, T0).status == "cancelled"
+    # one of the day's trades: untouched
+    assert apply_cutoff(LONG, track(LONG, at_cut, now_after(at_cut)), cut, 1, T0).status == "triggered"
+    # entered before the limit was reached (the trader did not take it): untouched
+    early = bars((99.5, 100.2), *[(100.2, 101.0)] * 15)
+    assert apply_cutoff(LONG, track(LONG, early, now_after(early)), cut, 6, T0).status == "triggered"
+    # already expired before the cut-off: stays expired
+    short = replace(LONG, valid_until=T0 + timedelta(minutes=5))
+    gone = bars(*[(101.5, 102.0)] * 20)
+    assert apply_cutoff(short, track(short, gone, now_after(gone)), cut, 7, T0).status == "expired"
+    # a card issued after the cut-off is cancelled when it was issued
+    late = T0 + timedelta(minutes=12)
+    assert apply_cutoff(LONG, track(LONG, [], late), cut, 8, late).closed_at == late
+
+
 def test_entry_opens_after_the_card_candle():
     """Candles before ``entry_from`` are ignored: a spike through the zone neither fills nor is missed."""
     from dataclasses import replace

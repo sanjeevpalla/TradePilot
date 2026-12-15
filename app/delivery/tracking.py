@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import AppConfig
 from app.db.models import Journal, TradeCard
 from app.db.repos import delivery as repo
-from app.delivery.tracker import Levels, Track, track
+from app.db.repos import settings as settings_repo
+from app.db.repos import strategy as strategy_repo
+from app.delivery.tracker import Levels, Track, apply_cutoff, daily_cutoff, track
 from app.metrics.latency import TraderDelay, trader_delay
 
 
@@ -53,6 +55,17 @@ def plan_levels(direction: int, plan: dict, tradable_from: datetime | None = Non
         datetime.fromisoformat(plan["force_exit_at"]),
         tradable_from,
         datetime.fromisoformat(plan["entry_from"]) if plan.get("entry_from") else None,  # plans since 0021
+    )
+
+
+async def _trade_limit(s: AsyncSession, cfg: AppConfig, replay_id: int | None) -> tuple[str, int]:
+    """(card_limit, max_taken): live, the Settings page's values when set; a replay, its own config."""
+    sc = cfg.strategy
+    if replay_id is not None:
+        return sc.card_limit, sc.max_taken
+    stored = await settings_repo.current(s)
+    return stored.get("strategy.card_limit", sc.card_limit), int(
+        stored.get("strategy.max_taken", sc.max_taken)
     )
 
 
@@ -103,17 +116,36 @@ async def track_cards(
     auto_take: bool = False,
 ) -> list[Change]:
     """Advance every open card of ``day`` to ``t``; returns the new status changes, oldest first.
-    ``auto_take`` (paper trading, live cards only) journals each triggered card at the tracker's fills."""
+    ``auto_take`` (paper trading, live cards only) journals each triggered card at the tracker's fills.
+
+    With ``card_limit: taken``, once the day's ``max_taken`` trades have filled (journal entry fills live,
+    paper ones included; triggered entries in a replay), every card still waiting is ``cancelled``."""
     delay = cfg.market_data.candle_available_delay_s
     auto_take = auto_take and replay_id is None
     changes: list[Change] = []
     async with sessions.begin() as s:
         cards = await repo.open_cards(s, day, replay_id)
         rows = await repo.journal_for(s, [c.id for c in cards]) if auto_take and cards else {}
+        tracked = []
         for c in cards:
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
             lv = card_levels(c)
-            tr = track(lv, bars, t)
+            tracked.append((c, lv, track(lv, bars, t)))
+        cut = None
+        card_limit, max_taken = await _trade_limit(s, cfg, replay_id)
+        if card_limit == "taken" and tracked:
+            entries = await strategy_repo.entry_times(s, day, t, replay_id)
+            if replay_id is not None or auto_take:  # an entry the tracker fills now is a trade too
+                for c, _, tr in tracked:
+                    if (
+                        tr.triggered_at is not None
+                        and c.id not in entries
+                        and (replay_id is not None or paper_may_write(rows.get(c.id)))
+                    ):
+                        entries[c.id] = tr.triggered_at
+            cut = daily_cutoff(entries, max_taken)
+        for c, lv, tr in tracked:
+            tr = apply_cutoff(lv, tr, cut, c.id, c.approved_at)
             if auto_take and paper_may_write(rows.get(c.id)) and (v := paper_journal(c, lv, tr)):
                 await repo.upsert_journal(s, c.id, t, **v)
             if not tr.events:

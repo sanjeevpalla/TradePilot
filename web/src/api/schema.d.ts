@@ -2324,6 +2324,11 @@ export interface components {
              * @default 0
              */
             missed: number;
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
             /** Open */
             open: number;
             performance: components["schemas"]["PerfOut"];

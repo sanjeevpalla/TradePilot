@@ -104,6 +104,7 @@ async def performance(s: AsyncSession, cfg: AppConfig, start: date, end: date, r
         "entered": len(outs),
         "expired": sum(1 for c in cards if c.status == "expired"),
         "missed": sum(1 for c in cards if c.status == "missed"),
+        "cancelled": sum(1 for c in cards if c.status == "cancelled"),
         "open": sum(1 for c in cards if c.closed_at is None),
         "performance": p.as_dict(),
         "months": {m: v.as_dict(curve=False) for m, v in months.items()},
