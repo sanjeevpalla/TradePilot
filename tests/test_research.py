@@ -10,7 +10,7 @@ import pytest
 from app.core.config import EvidenceConfig
 from app.llm.grounding import grounded, numbers
 from app.llm.tasks import _render, _schema
-from app.research.engine import finbert_direction
+from app.research.engine import finbert_direction, report_dates
 from app.research.evidence import EvidenceInput, grade
 from app.research.sentiment import Component, age_start, cluster_value, corroboration, decay, score
 
@@ -145,6 +145,21 @@ def test_grounded_requires_every_number_in_the_sources():
     assert grounded("Revenue grew", src)
     assert not grounded("Net profit up 15%", src)
     assert not grounded("Revenue Rs 41,764 crore, margin 21.3%", src)
+
+
+def test_a_fact_may_quote_the_report_date_it_was_shown():
+    from types import SimpleNamespace
+
+    at = datetime(2026, 3, 5, 14, 10, tzinfo=ZoneInfo("UTC"))
+    src = ["IT department raids Anand Rathi Group's Mumbai office"]
+    dates = report_dates([SimpleNamespace(published_at=at), SimpleNamespace(published_at=None)])
+    assert dates == ["2026-03-05"]
+    assert grounded(
+        "IT department raided Anand Rathi Group's Mumbai office, per Mint, 2026-03-05.", src, dates
+    )
+    assert not grounded("IT department raided the office on 2026-03-04.", src, dates)  # another date
+    assert not grounded("Rs 50 crore seized, per Mint, 2026-03-05.", src, dates)  # an invented amount
+    assert not grounded("Order adds 3% to revenue (2026-03-05)", src, dates)  # the date's 3 grounds nothing
 
 
 # --- FinBERT direction and extract_event input ---------------------------------------------------------

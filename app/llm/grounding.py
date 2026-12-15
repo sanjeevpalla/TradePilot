@@ -20,7 +20,12 @@ def numbers(text: str) -> set[str]:
     return out
 
 
-def grounded(statement: str, sources: Iterable[str]) -> bool:
+def grounded(statement: str, sources: Iterable[str], quoted: Iterable[str] = ()) -> bool:
+    """``quoted``: whole strings the model was shown besides the text (a report's date, "2026-12-15"); each
+    is taken out of the statement before its numbers are checked, so it vouches only for itself and its
+    parts ("12", "15") cannot ground another number."""
+    for q in quoted:
+        statement = statement.replace(q, " ")
     need = numbers(statement)
     if not need:
         return True

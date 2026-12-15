@@ -56,6 +56,12 @@ def finbert_direction(probs: list[dict[str, float]], min_margin: float) -> tuple
     return 0, round(margin, 4)
 
 
+def report_dates(items: list[NewsItem]) -> list[str]:
+    """Each report's publication date as the LLM is shown it (``extract_event`` passes ``published_at``).
+    The model sometimes cites it ("per Mint, 2026-12-15"): the grounding check accepts it as a whole."""
+    return sorted({i.published_at.isoformat(timespec="minutes")[:10] for i in items if i.published_at})
+
+
 def _item_text(i: NewsItem, limit: int) -> str:
     body = (i.body or "").strip()
     if i.source_type == "filing" and "|SUBJECT:" in body:
@@ -251,9 +257,10 @@ class Researcher:
         facts, dropped, material_failed = None, 0, False
         if reading is not None:
             src = [f"{i.headline}\n{i.body or ''}" for i in items]
+            dates = report_dates(items)
             facts = []
             for f in reading.facts:
-                if grounded(f.statement, src):
+                if grounded(f.statement, src, dates):
                     facts.append(f.model_dump())
                 else:
                     dropped += 1
