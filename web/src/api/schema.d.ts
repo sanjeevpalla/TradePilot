@@ -2363,6 +2363,7 @@ export interface components {
             };
             /** Gates */
             gates: components["schemas"]["GateOut"][];
+            point_in_time: components["schemas"]["PointInTimeOut"];
             actual: components["schemas"]["ActualOut"] | null;
         };
         /** PipelineRunOut */
@@ -2394,6 +2395,22 @@ export interface components {
             error: string | null;
             /** Duration Ms */
             duration_ms: number | null;
+        };
+        /**
+         * PointInTimeOut
+         * @description Trades whose news relies on a pre-cutoff LLM reading or an assumed timestamp (HLD §5.1.6, §10.2).
+         *     The go-live gates use the results without them.
+         */
+        PointInTimeOut: {
+            /** Trades */
+            trades: number;
+            /** Flagged */
+            flagged: number;
+            /** Pre Cutoff */
+            pre_cutoff: number;
+            /** Backfill Assumed */
+            backfill_assumed: number;
+            without: components["schemas"]["PerfOut"];
         };
         /** ProposalIn */
         ProposalIn: {

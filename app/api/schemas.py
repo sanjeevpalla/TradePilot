@@ -611,6 +611,17 @@ class ActualOut(BaseModel):
     pnl: float = 0.0
 
 
+class PointInTimeOut(BaseModel):
+    """Trades whose news relies on a pre-cutoff LLM reading or an assumed timestamp (HLD §5.1.6, §10.2).
+    The go-live gates use the results without them."""
+
+    trades: int
+    flagged: int
+    pre_cutoff: int
+    backfill_assumed: int
+    without: PerfOut
+
+
 class PerformanceReport(BaseModel):
     start: date
     end: date
@@ -623,7 +634,8 @@ class PerformanceReport(BaseModel):
     open: int
     performance: PerfOut
     months: dict[str, PerfOut]
-    gates: list[GateOut]
+    gates: list[GateOut]  # on the trades without point-in-time flags
+    point_in_time: PointInTimeOut
     actual: ActualOut | None
 
 

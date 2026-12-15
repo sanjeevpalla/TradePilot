@@ -7,7 +7,7 @@ Gatekeeper first (real clusters), then the Researcher with a fake FinBERT and a 
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import delete, select
@@ -251,7 +251,11 @@ async def test_rejected_key_turns_the_llm_off(sessions):  # noqa: F811
             raise anthropic.AuthenticationError("bad key", response=resp, body=None)
 
     task, model = "extract_event", f"test_{uuid.uuid4().hex[:8]}"  # a real prompt file, a test model
-    cfg = LlmConfig(enabled=True, tasks={task: LlmTaskConfig(model=model, prompt_version="v1")})
+    cfg = LlmConfig(
+        enabled=True,
+        tasks={task: LlmTaskConfig(model=model, prompt_version="v1")},
+        training_cutoff={model: date(2026, 6, 30)},
+    )
     llm = LlmClient(cfg, sessions, api_key="not-a-real-key")
     await llm.aclose()  # the real client is never used
     llm._client = type("C", (), {"messages": Rejecting()})()

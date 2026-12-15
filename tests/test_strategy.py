@@ -391,3 +391,25 @@ def test_event_windows_bounds_and_alert(cfg):
         EventWindow(at=datetime(2027, 2, 5, 10, 0), label="naive")  # noqa: DTZ001
     shipped = cfg.vetoes.event_windows  # the yaml's calendar: aware times, in order
     assert shipped and [e.at for e in shipped] == sorted(e.at for e in shipped)
+
+
+def test_pre_cutoff_rule_and_config(cfg):
+    from datetime import date
+
+    from app.core.config import LlmConfig, LlmTaskConfig
+    from app.metrics.service import pit_key
+    from app.research.engine import is_pre_cutoff
+
+    cut = {"m": date(2026, 6, 30)}
+    assert is_pre_cutoff(cut, "m", datetime(2026, 6, 30, 12, 0, tzinfo=IST))
+    assert not is_pre_cutoff(cut, "m", datetime(2026, 7, 1, 4, 0, tzinfo=IST))
+    assert is_pre_cutoff(cut, "fallback-model", datetime(2026, 12, 1, tzinfo=IST))  # unknown: assume it knows
+    model = cfg.llm.tasks["extract_event"].model
+    assert model in cfg.llm.training_cutoff
+    with pytest.raises(ValueError, match="training_cutoff has no date"):
+        LlmConfig(tasks={"extract_event": LlmTaskConfig(model="x")})
+    assert LlmConfig(enabled=False, tasks={"extract_event": LlmTaskConfig(model="x")})  # off: not needed
+    assert (
+        pit_key([]) == "clean"
+        and pit_key(["pre_cutoff", "backfill_assumed"]) == "pre_cutoff + backfill_assumed"
+    )

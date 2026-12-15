@@ -144,7 +144,9 @@ async def run_replay(
         async with sessions() as s:
             perf = await metrics.performance(s, cfg, start, end, replay_id)
         summary = {k: perf[k] for k in ("cards", "entered", "expired", "missed", "gates")} | {
-            "performance": {k: v for k, v in perf["performance"].items() if k != "equity"}
+            "performance": {k: v for k, v in perf["performance"].items() if k != "equity"},
+            "point_in_time": perf["point_in_time"]
+            | {"without": {k: v for k, v in perf["point_in_time"]["without"].items() if k != "equity"}},
         }
         async with sessions.begin() as s:
             await repo.update_replay(s, replay_id, status="done", finished_at=now(), summary=summary)

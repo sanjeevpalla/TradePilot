@@ -368,6 +368,16 @@ class LlmConfig(_Strict):
     # capped at Medium until a call succeeds or the window passes without one.
     outage_window_min: float = 30
 
+    @model_validator(mode="after")
+    def _cutoff_known(self) -> LlmConfig:
+        task = self.tasks.get("extract_event")
+        if self.enabled and task is not None and task.model not in self.training_cutoff:
+            raise ValueError(
+                f"llm.training_cutoff has no date for {task.model} (extract_event): the pre_cutoff flag "
+                "needs it (HLD §5.1.6); take the training data cutoff from the model's card"
+            )
+        return self
+
 
 class ResearcherConfig(_Strict):
     """Researcher (HLD §5.3; Spec v2 §7): direction, materiality, novelty, facts, evidence grade, S."""

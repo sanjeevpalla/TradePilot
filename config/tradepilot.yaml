@@ -592,7 +592,13 @@ llm:
   replay_only: false
   outage_window_min: 30                    # LLM down (HLD §11): latest call failed (error / timeout) within this
                                            # window -> High conviction capped at Medium until a call succeeds
-  training_cutoff: {}                      # model -> YYYY-MM-DD from the model card (pre_cutoff flag, §5.1.6)
+  # Training data cutoff per model (pre_cutoff flag, HLD §5.1.6): news published on or before it may be an
+  # event whose outcome the model already knows, so backtests report those trades apart. From Anthropic's
+  # model pages (June 2026 for all three; the end of the month to be safe). Required for extract_event's model.
+  training_cutoff:
+    claude-haiku-5-5: 2026-06-30
+    claude-sonnet-5-5: 2026-06-30
+    claude-opus-5-5: 2026-06-30
   price_per_mtok:                          # USD per 1M input / output tokens
     claude-haiku-5-5: [0.10, 0.50]
     claude-sonnet-5-5: [2.0, 10.0]

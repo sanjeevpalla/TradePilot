@@ -8,6 +8,7 @@ theoretical outcome; the trader's actual fills are reported beside them from the
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
@@ -24,7 +25,12 @@ from app.metrics.stats import Outcome, breakdown, by_month, gates, perf
 
 log = logging.getLogger("app.metrics")
 
-GROUPS = ("regime", "evidence_grade", "reaction_state", "conviction", "setup", "bias_label")
+GROUPS = ("regime", "evidence_grade", "reaction_state", "conviction", "setup", "bias_label", "point_in_time")
+PIT_CLEAN = "clean"
+
+
+def pit_key(flags: list[str]) -> str:
+    return " + ".join(flags) if flags else PIT_CLEAN
 
 
 def card_net_r(cfg: AppConfig, c: TradeCard) -> float | None:
@@ -37,13 +43,15 @@ def card_net_r(cfg: AppConfig, c: TradeCard) -> float | None:
     )
 
 
-def card_outcomes(cfg: AppConfig, cards: list[TradeCard], key: str | None = None) -> list[Outcome]:
+def card_outcomes(
+    cfg: AppConfig, cards: list[TradeCard], key: str | Callable[[TradeCard], str] | None = None
+) -> list[Outcome]:
     out = []
     for c in cards:
         r = card_net_r(cfg, c)
         if r is None:
             continue
-        k = "" if key is None else str(getattr(c, key) or "n/a")
+        k = key(c) if callable(key) else "" if key is None else str(getattr(c, key) or "n/a")
         out.append(Outcome(c.trading_day, c.symbol, c.direction, r, c.status, k, c.theoretical_r))
     return out
 
@@ -83,6 +91,18 @@ async def performance(s: AsyncSession, cfg: AppConfig, start: date, end: date, r
     outs = card_outcomes(cfg, cards)
     months = by_month(outs)
     p = perf(outs)
+    # Point in time (HLD §10.2): the gates use only trades whose news needs no assumption
+    flags = await repo.pit_flags(s, cards)
+    clean_cards = [c for c in cards if not flags.get(c.id)]
+    clean = card_outcomes(cfg, clean_cards)
+    entered = [flags.get(c.id, []) for c in cards if card_net_r(cfg, c) is not None]
+    pit = {
+        "trades": len(entered),
+        "flagged": sum(1 for f in entered if f),
+        "pre_cutoff": sum(1 for f in entered if "pre_cutoff" in f),
+        "backfill_assumed": sum(1 for f in entered if "backfill_assumed" in f),
+        "without": perf(clean).as_dict(),
+    }
     tech = None
     if outs:
         cands = [to_cand(c) for c in await repo.priced_candidates(s, start, end, replay_id)]
@@ -108,7 +128,8 @@ async def performance(s: AsyncSession, cfg: AppConfig, start: date, end: date, r
         "open": sum(1 for c in cards if c.closed_at is None),
         "performance": p.as_dict(),
         "months": {m: v.as_dict(curve=False) for m, v in months.items()},
-        "gates": [g.__dict__ for g in gates(cfg.metrics.gates, p, months, tech)],
+        "gates": [g.__dict__ for g in gates(cfg.metrics.gates, perf(clean), by_month(clean), tech)],
+        "point_in_time": pit,
         "actual": actual,
     }
 
@@ -145,7 +166,10 @@ def _cells(cfg: AppConfig, outs: list[Outcome]) -> dict[str, dict]:
 
 async def breakdowns(s: AsyncSession, cfg: AppConfig, start: date, end: date, replay_id: int | None) -> dict:
     cards = await repo.cards_range(s, start, end, replay_id)
-    return {g: _cells(cfg, card_outcomes(cfg, cards, g)) for g in GROUPS}
+    flags = await repo.pit_flags(s, cards)
+    keys: dict[str, str | Callable[[TradeCard], str]] = {g: g for g in GROUPS}
+    keys["point_in_time"] = lambda c: pit_key(flags.get(c.id, []))
+    return {g: _cells(cfg, card_outcomes(cfg, cards, keys[g])) for g in GROUPS}
 
 
 async def vetoes(

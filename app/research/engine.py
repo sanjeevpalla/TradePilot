@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -67,6 +67,16 @@ def _item_text(i: NewsItem, limit: int) -> str:
     if i.source_type == "filing" and "|SUBJECT:" in body:
         body = body.split("|SUBJECT:")[0].strip()
     return body[:limit]
+
+
+def is_pre_cutoff(cutoffs: dict[str, date], model: str, first_seen: datetime) -> bool:
+    """The news predates the model's training cutoff: it may know the outcome (HLD §5.1.6). A model without
+    a known cutoff (say, a server-side fallback) is assumed to know it."""
+    cutoff = cutoffs.get(model)
+    if cutoff is None:
+        log.warning("no training cutoff for model: version flagged pre_cutoff", extra={"model": model})
+        return True
+    return first_seen.date() <= cutoff
 
 
 class Researcher:
@@ -311,8 +321,7 @@ class Researcher:
 
         pre_cutoff = False
         if reading is not None and llm_info:
-            cutoff = self._cfg.llm.training_cutoff.get(llm_info["model"])
-            pre_cutoff = cutoff is not None and cluster.first_seen.date() <= cutoff
+            pre_cutoff = is_pre_cutoff(self._cfg.llm.training_cutoff, llm_info["model"], cluster.first_seen)
 
         return {
             "event_type": event_type,

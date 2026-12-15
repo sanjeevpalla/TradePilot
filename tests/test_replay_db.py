@@ -7,12 +7,12 @@ tables are untouched and the metrics read the replay apart from live results.
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
 from app.core.config import load_config
-from app.db.models import Candidate, PipelineRun, TradeCard
+from app.db.models import Candidate, EventClusterVersion, NewsItem, PipelineRun, TradeCard
 from app.db.repos import metrics as metrics_repo
 from app.db.repos import strategy as strategy_repo
 from app.ingest.calendar import TradingCalendar
@@ -74,5 +74,33 @@ async def test_replay_of_a_day_is_point_in_time_and_kept_apart(sessions):  # noq
             assert stale and all(c.ts.astimezone(IST).time() > time(10, 40) for c in stale)
             assert isinstance(await metrics.vetoes(s, cfg, DAY, DAY, rid), list)
             assert "regime" in await metrics.breakdowns(s, cfg, DAY, DAY, rid)
+            assert (
+                perf["point_in_time"]["trades"] == perf["entered"] and perf["point_in_time"]["flagged"] == 0
+            )
+
+        # Point-in-time flags (HLD §10.2): the card's news version is pre_cutoff and its earliest report's
+        # time is assumed; a later exact report does not clear it
+        pub = datetime.combine(DAY, time(9, 50), IST)
+        async with sessions.begin() as s:
+            items = [
+                NewsItem(source="test_pit", source_type="media", source_uid=f"pit{i}", headline="h",
+                         content_hash="0" * 64, published_at=pub + timedelta(minutes=5 * i), fetched_at=pub,
+                         ts_quality=q, raw={})
+                for i, q in enumerate(("backfill_assumed", "exchange_exact"))
+            ]  # fmt: skip
+            s.add_all(items)
+            await s.flush()
+            cards = (await s.scalars(select(TradeCard).where(TradeCard.replay_id == rid))).all()
+            assert (await metrics_repo.pit_flags(s, cards)) == {c.id: [] for c in cards}
+            await s.execute(
+                update(EventClusterVersion)
+                .where(EventClusterVersion.cluster_id == cid)
+                .values(pre_cutoff=True, item_ids=[i.id for i in items])
+            )
+            flags = await metrics_repo.pit_flags(s, cards)
+            assert flags == {c.id: ["pre_cutoff", "backfill_assumed"] for c in cards}
+            assert "point_in_time" in await metrics.breakdowns(s, cfg, DAY, DAY, rid)
     finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(NewsItem).where(NewsItem.source == "test_pit"))
         await _cleanup(sessions, cid)

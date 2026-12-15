@@ -247,7 +247,7 @@ function Latency() {
 
 const GROUP_LABEL: Record<string, string> = {
   regime: "Regime", evidence_grade: "Evidence grade", reaction_state: "Reaction", conviction: "Conviction",
-  setup: "Setup", bias_label: "Market bias",
+  setup: "Setup", bias_label: "Market bias", point_in_time: "Point in time",
 };
 
 export function MetricsPage() {
@@ -321,6 +321,14 @@ export function MetricsPage() {
                 ))}
               </TableBody>
             </Table>
+            <Typography variant="caption" component="div" sx={{ opacity: 0.75, mt: 1 }}>
+              {p.point_in_time.flagged === 0
+                ? "Gates use every trade: none relies on a pre-cutoff LLM reading or an assumed timestamp."
+                : `Gates use ${p.point_in_time.trades - p.point_in_time.flagged} of ${p.point_in_time.trades} trades: ` +
+                  `${p.point_in_time.flagged} left out (${p.point_in_time.pre_cutoff} read by an LLM trained after the news, ` +
+                  `${p.point_in_time.backfill_assumed} with an assumed news time). ` +
+                  `Expectancy without them ${fmtR(p.point_in_time.without.expectancy)}.`}
+            </Typography>
           </Paper>
           <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0, overflowX: "auto" }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>By month</Typography>

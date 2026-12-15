@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Candidate, Replay, StrategyState, TradeCard
+from app.db.models import Candidate, EventClusterVersion, NewsItem, Replay, StrategyState, TradeCard
 from app.db.repos.strategy import same_replay
 
 
@@ -21,6 +21,39 @@ async def cards_range(
         same_replay(TradeCard.replay_id, replay_id),
     )
     return list((await session.scalars(stmt.order_by(TradeCard.approved_at))).all())
+
+
+async def pit_flags(session: AsyncSession, cards: list[TradeCard]) -> dict[int, list[str]]:
+    """Per card, what its news version relies on (HLD §5.1.6, §10.2): ``pre_cutoff`` (the LLM may know how
+    the event turned out) and ``backfill_assumed`` (its earliest report's time is assumed, not recorded)."""
+    if not cards:
+        return {}
+    stmt = (
+        select(Candidate.id, EventClusterVersion.pre_cutoff, EventClusterVersion.item_ids)
+        .join(
+            EventClusterVersion,
+            (EventClusterVersion.cluster_id == Candidate.cluster_id)
+            & (EventClusterVersion.version == Candidate.cluster_version),
+        )
+        .where(Candidate.id.in_([c.candidate_id for c in cards]))
+    )
+    versions = {cid: (pre, ids or []) for cid, pre, ids in (await session.execute(stmt)).all()}
+    item_ids = {i for _, ids in versions.values() for i in ids}
+    items = {}
+    if item_ids:
+        rows = await session.execute(
+            select(NewsItem.id, NewsItem.published_at, NewsItem.ts_quality).where(NewsItem.id.in_(item_ids))
+        )
+        items = {i: (pub, q) for i, pub, q in rows.all()}
+    out: dict[int, list[str]] = {}
+    for c in cards:
+        pre, ids = versions.get(c.candidate_id, (False, []))
+        flags = ["pre_cutoff"] if pre else []
+        known = [items[i] for i in ids if i in items]
+        if known and min(known, key=lambda x: x[0])[1] == "backfill_assumed":
+            flags.append("backfill_assumed")
+        out[c.id] = flags
+    return out
 
 
 async def priced_candidates(
