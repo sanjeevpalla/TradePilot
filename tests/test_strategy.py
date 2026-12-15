@@ -290,13 +290,26 @@ def test_vetoed_leader_lets_the_next_one_through(cfg):
     assert again[0].reason == "already has a card today"
 
 
-def test_late_halves_s_and_short_side(cfg):
+def test_late_halves_s_unless_technicals_confirm_and_short_side(cfg):
     from app.reaction.features import Reaction
 
     late = Reaction("AAA", 1, T, T, "confirming", True, True)
+    # late, but T +0.60 confirms the news: S kept whole (conviction still Low for a late card)
     x = replace(inp("AAA", 0.8), reaction=late)
     d = decide([x], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
-    assert d.s == 0.4 and d.late and d.conviction == "Low" and d.status == "card"
+    assert d.s == 0.8 and d.late and d.conviction == "Low" and d.status == "card"
+    # late and T does not confirm: halved (and stopped by T anyway)
+    weak = replace(inp("AAA", 0.8, t=0.1), reaction=late)
+    d = decide([weak], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.s == 0.4 and d.late and d.status != "card"
+    # S 0.5 late: halved it would miss s_min 0.30; confirmed it stays a candidate at 0.5
+    weak = replace(inp("AAA", 0.5, t=0.0), reaction=late)
+    d = decide([weak], market(), DayState(), cfg.strategy, cfg.vetoes, IST)[0]
+    assert d.s == 0.25 and d.reason.endswith("(halved: late)")
+    d = decide(
+        [replace(inp("AAA", 0.5), reaction=late)], market(), DayState(), cfg.strategy, cfg.vetoes, IST
+    )[0]
+    assert d.s == 0.5 and "|S|" not in d.reason
     short = TickerInput(
         "SSS",
         -0.8,

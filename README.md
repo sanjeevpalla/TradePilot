@@ -98,7 +98,7 @@ measures how the price has responded from closed candles: move since the first r
 (last hour and 5 days, net of Nifty), abnormal return net of the sector index or Nifty, RVOL since the
 news, opening gap, RS vs sector and VWAP position, all in ATR units. The state is `priced_in`,
 `confirming`, `contradicting` or `unreacted`, and `late` marks a move of more than 2 ATR with the news
-(Spec v2 §7.5: the card's S is halved). The regime is `risk_off`, `high_vol` (India VIX above its 1-year
+(Spec v2 §7.5: the card's S is halved, unless T confirms the news). The regime is `risk_off`, `high_vol` (India VIX above its 1-year
 80th percentile), `trending` (Nifty ADX 14 on 15-minute bars ≥ 25 on the trend side of EMA 20) or
 `range`, plus an `event_day` flag from policy and budget headlines or a major geopolitical flag. Both are
 logged for analysis and never change the score in v1; thresholds are provisional (`reaction:`,
@@ -108,7 +108,7 @@ table in the event drawer, regime chip beside the market bias.
 **Milestone 6 — Strategy, vetoes and Trade Cards (Spec v2 §9–11).** In session on trading days the worker
 runs the pipeline at every 5-minute candle close (whole universe) and as soon as stock news is assessed
 (its tickers only), one run at a time. Every ticker with news sentiment becomes a candidate: Score =
-0.6·S + 0.4·T (S halved when the move is already "late"); Long needs S ≥ +0.30 and T ≥ +0.20 (Short the
+0.6·S + 0.4·T (S halved when the move is already "late" and T does not confirm it); Long needs S ≥ +0.30 and T ≥ +0.20 (Short the
 mirror), grade C evidence is dropped, and the best per side goes through the battle plan (pullback to
 EMA9/VWAP or opening-range breakout, SL, a target ladder: TP1 at 2R, then one every 0.5R up to the
 first PDH/R1/R2/CPR level past TP1 (at most 6), valid 45 min, flat by 15:15; veto 11 rejects the plan

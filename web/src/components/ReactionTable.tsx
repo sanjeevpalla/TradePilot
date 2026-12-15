@@ -57,7 +57,7 @@ export function ReactionTable({ clusterId }: { clusterId: number }) {
                     <Chip size="small" color={s.color} label={s.label} />
                   </Tooltip>
                   {r.late && (
-                    <Tooltip title="Moved more than 2 ATR with the news since the first report: S is halved (Spec §7.5)">
+                    <Tooltip title="Moved more than 2 ATR with the news since the first report: S is halved unless T confirms the news (Spec §7.5)">
                       <Chip size="small" variant="outlined" color="warning" label="late" sx={{ ml: 0.5 }} />
                     </Tooltip>
                   )}

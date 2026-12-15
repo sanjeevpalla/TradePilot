@@ -90,6 +90,6 @@ def test_excluded_event_type_and_configured_late_multiplier():
     d = decide([inp("AAA", 0.8)], market(), DayState(), sc, cfg.vetoes, IST)[0]
     assert d.status != "card" and "excluded" in d.reason
     late = Reaction("AAA", 1, T, T, "confirming", True, True)
-    x = replace(inp("AAA", 0.8), reaction=late)
+    x = replace(inp("AAA", 0.8, t=0.1), reaction=late)  # T does not confirm the news: S is cut
     d = decide([x], market(), DayState(), cfg.strategy, cfg.vetoes, IST, late_s_multiplier=0.75)[0]
     assert d.s == pytest.approx(0.6)

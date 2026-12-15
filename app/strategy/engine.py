@@ -5,7 +5,8 @@ reason it stopped. Qualifying candidates are taken in rank order (highest Score 
 through the battle plan and the veto chain; those that pass become cards: up to ``cards_per_side`` a day
 (``card_limit`` per_side), or every one until ``max_taken`` trades are taken (``card_limit`` taken).
 Reaction, regime and evidence are recorded but do not change the score (HLD decision 18), except
-that a "late" card has S halved (Spec v2 §7.5).
+that a "late" card has S halved (Spec v2 §7.5) unless its technicals confirm the news (T at least ``t_min`` in
+the news direction): the market has reacted and is still moving, so the news keeps its full weight.
 """
 
 from __future__ import annotations
@@ -122,7 +123,10 @@ def decide(
     ranked: list[Decision] = []
     for x in inputs:
         late = bool(x.reaction and x.reaction.late)
-        s = x.s_raw * (late_s_multiplier if late else 1.0)
+        news = (x.s_raw > 0) - (x.s_raw < 0)
+        confirms = x.tech is not None and news != 0 and news * x.tech.score.t >= sc.t_min
+        halved = late and not confirms  # late but T confirms the news: S kept whole
+        s = x.s_raw * (late_s_multiplier if halved else 1.0)
         grade = x.strongest.evidence_grade if x.strongest else None
         sign = (s > 0) - (s < 0)
         d = Decision(x.symbol, sign, round(s, 4), x.s_raw, None, None, late, grade, "not_selected", "",
@@ -143,7 +147,7 @@ def decide(
         if sign == 0:
             d.reason = "S is zero"
         elif abs(s) < sc.s_min:
-            d.reason = f"|S| {abs(s):.2f} < {sc.s_min}" + (" (halved: late)" if late else "")
+            d.reason = f"|S| {abs(s):.2f} < {sc.s_min}" + (" (halved: late)" if halved else "")
         elif sign * d.t < sc.t_min:
             d.reason = f"T {d.t:+.2f} does not confirm (needs {'≥ +' if sign > 0 else '≤ -'}{sc.t_min})"
         elif grade == "C":

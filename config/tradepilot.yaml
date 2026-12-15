@@ -596,7 +596,7 @@ reaction:
   drift_days: 5
   rvol_days: 20
   priced_in_atr: 2.0          # moved > 2 ATR with the news since the first report: card is "late"
-  late_s_multiplier: 0.5      # ... and S is halved
+  late_s_multiplier: 0.5      # ... and S is halved, unless T confirms the news (|T| >= t_min, same sign)
   pre_drift_daily_atr: 1.0    # priced_in: 5-day drift net of Nifty with the news (daily ATR)
   pre_drift_60m_atr: 2.0      # priced_in: last-hour drift net of Nifty with the news
   gap_daily_atr: 0.75         # priced_in: opening gap with the news after an out-of-session event (daily ATR)
