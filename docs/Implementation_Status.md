@@ -4,7 +4,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
 | **Checks** | 308 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
@@ -86,6 +86,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Closing-auction bars in backfills | `4b3b016` | NSE's closing auction (from 2026-08-03) has not covered every stock on every day: on an auction day Kite and the live feed have no stock bars from 15:15, Fyers has flat zero-volume bars and the auction print, which distorted VWAP, RVOL and ATR. The backfill drops a stock's bars from 15:15 only on a day that window is at least 80% flat (`backfill.auction_days`); indices are never cut. Data: 348,821 Fyers auction-window bars deleted (217 stocks, 3 Aug – 4 Dec), then the real ones restored for the 14 stocks that traded on (e.g. COROMANDEL); from 2026-12-07 every stock trades to 15:30 |
 | — | MWPL history | `3856755` | Fix: files before about December 2025 have no future-equivalent OI column, so the parser stored nothing for them; NSE then measured the ban limit on plain open interest, which is now used. A damaged archive on NSE's side (combineoi of 2025-06-30) aborted every run: a corrupt dated file is now skipped with a warning, like a missing one |
 | — | NSE symbol changes | `39072c8` | Dataset `nse_symbol_change` (daily 06:15) stores NSE's symbolchange.csv (`symbol_change`, migration 0023, 1,080 changes) and `repos.symbols.apply_symbol_changes` renames the old symbol's rows dated before each change, oldest first (chains follow), in candle, oi_snapshot, eq_bhavcopy, fo_bhavcopy, mwpl, fo_ban, surveillance, universe, index_constituent, corporate_action and corporate_event; rows from the effective date on are untouched (a reused symbol), and where a row exists under both names the new one wins. Also run at the end of both backfill commands. Trading records (candidates, cards, journal, broker trades, news) keep the symbol of the day. First run: 175 renamed companies' bhavcopy history (56,176 rows), 9 universe stocks now one history each (e.g. ZOMATO→ETERNAL, TATAMOTORS→TMPV, LTIM→LTM, ICICIPRULI→ICICILIFE) |
+| — | News page: linked-only filter | `011b7da` | A "Linked only" switch hides items the gatekeeper did not link to a universe stock or to market-wide news ("not linked", or not yet processed). About 75% of a day's items are not linked, mostly NSE filings from companies outside the F&O universe and from debt issuers (credit ratings, Regulation 51). Filtered in the query (`/api/v1/news?linked=true`), so paging returns full pages; off by default |
 
 ---
 
@@ -347,7 +348,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 |---|---|
 | Login | ✅ |
 | System: session, feed, broker logins with Log in buttons, news sources, datasets, recorded tables, candle coverage | ✅ |
-| News: live feed, filters, timestamp quality and source lag | ✅ |
+| News: live feed, filters (type, source, symbol, headline, linked only), timestamp quality and source lag | ✅ |
 | Market: universe with LTP and change, candle chart 1m / 5m / 15m / 1d | ✅ |
 | Events: one row per cluster, filters, drawer with versions and items | ✅ |
 | Bias, watchlist, cards (with levels on chart, Seen button), candidates, journal, metrics, reviews, proposals, kill switch | 🟡 bias, cards (levels as tiles, capital free, the limit that set the quantity), candidates, journal with date, metrics (gates, equity, baselines, breakdowns, vetoes, latency, replays), reviews, proposals, evaluation, kill switch ✅; watchlist ⬜ |
