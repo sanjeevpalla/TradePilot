@@ -220,11 +220,20 @@ class SpecialSessionConfig(_Strict):
     _hhmm = field_validator("open", "close", mode="before")(_parse_hhmm)
 
 
+class PastHoliday(_Strict):
+    """A trading holiday of a year NSE's holiday API no longer returns (it serves the current year only)."""
+
+    date: date
+    description: str
+    muhurat: bool = False  # Diwali: closed, with a short Muhurat session in the evening (NSE's "*")
+
+
 class CalendarConfig(_Strict):
     url: str
     segment: str = "CM"
     refresh_interval_s: int = 86_400
     special_sessions: list[SpecialSessionConfig] = Field(default_factory=list)
+    past_holidays: list[PastHoliday] = Field(default_factory=list)
     special_warn_days: int = 7  # alert when a marked special session this close has no times configured
 
 

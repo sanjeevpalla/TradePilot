@@ -15,7 +15,7 @@ from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
 from app.ingest import datasets
-from app.ingest.calendar import TradingCalendar, fetch_holidays
+from app.ingest.calendar import TradingCalendar, fetch_holidays, past_holiday_rows
 from app.ingest.catchup import FeedCatchup
 from app.ingest.extra_sources import FinnhubNewsCollector, MospiCalendarCollector, NseLargeDealsCollector
 from app.ingest.health import HealthTracker
@@ -35,6 +35,8 @@ log = logging.getLogger("app.ingest")
 async def refresh_calendar_once(
     sessions, http: PoliteClient, cfg: AppConfig, cal: TradingCalendar, clock: Clock
 ) -> None:
+    async with sessions.begin() as s:  # past years first: NSE's list (current year) wins on overlap
+        await ref_repo.upsert_calendar(s, past_holiday_rows(cfg.calendar, clock.now()))
     try:
         rows = await fetch_holidays(http, cfg.calendar, clock.now())
         async with sessions.begin() as s:

@@ -100,3 +100,22 @@ async def test_special_sessions_round_trip(sessions):  # noqa: F811
     finally:
         async with sessions.begin() as s:
             await s.execute(delete(CalendarRow).where(CalendarRow.date == day))
+
+
+def test_past_holidays_from_config(cfg):
+    from app.ingest.calendar import past_holiday_rows
+
+    past = cfg.calendar.past_holidays
+    days = [h.date for h in past]
+    assert len(days) == len(set(days)) and all(d.weekday() < 5 for d in days)  # weekdays, no duplicates
+    assert {d.year for d in days} == {2023, 2024, 2025}
+    rows = past_holiday_rows(cfg.calendar, FETCHED_AT)
+    by_day = {r["date"]: r for r in rows}
+    assert by_day[date(2023, 6, 29)]["description"] == "Bakri Id"  # moved from the 28th by NSE
+    muhurat = by_day[date(2024, 11, 1)]
+    assert muhurat["is_holiday"] and muhurat["session_type"] == "special" and muhurat["source"] == "config"
+    assert muhurat["description"].endswith("*") and muhurat["open_time"] is None
+    cal = TradingCalendar()
+    cal.load(days)
+    assert not cal.is_trading_day(date(2024, 11, 1)) and not cal.is_trading_day(date(2025, 3, 14))
+    assert cal.is_trading_day(date(2024, 11, 4))  # the Monday after Diwali traded

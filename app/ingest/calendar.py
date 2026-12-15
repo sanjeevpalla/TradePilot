@@ -67,6 +67,18 @@ def with_special_sessions(
     return rows
 
 
+def past_holiday_rows(cfg: CalendarConfig, fetched_at: datetime) -> list[dict[str, Any]]:
+    """``calendar.past_holidays`` as calendar rows (years before NSE's current list, for replays and
+    backfills), stored before NSE's own list so NSE wins on any overlap."""
+    return [
+        {"date": h.date, "segment": cfg.segment, "is_holiday": True,
+         "session_type": "special" if h.muhurat else "normal", "open_time": None, "close_time": None,
+         "description": h.description + (" *" if h.muhurat else ""), "source": "config",
+         "fetched_at": fetched_at}
+        for h in cfg.past_holidays
+    ]  # fmt: skip
+
+
 async def fetch_holidays(http: PoliteClient, cfg: CalendarConfig, now: datetime) -> list[dict[str, Any]]:
     res = await http.get(SOURCE, cfg.url, budget=50, headers={"Referer": "https://www.nseindia.com/"})
     return with_special_sessions(parse_holidays(json.loads(res.content), cfg.segment, now), cfg, now)
