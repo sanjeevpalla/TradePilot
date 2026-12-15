@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills started, 2023–2025 holidays in the calendar) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 303 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 306 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -18,13 +18,13 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | HLD layer / area | Status | Notes |
 |---|---|---|
 | Ingestion: news, filings, policy (§5.1) | ✅ | 16 sources running (Finnhub key set 2026-12-13) |
-| Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill running; Fyers backup feed ⬜ |
+| Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill done (230 instruments); Fyers backup feed ⬜ |
 | Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 17 datasets running (EIA key set 2026-12-13) |
 | Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays in place; planted-future-item leak test and `pre_cutoff` flag ⬜ |
 | Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
 | Intelligence: agents, evidence, reaction, regime (§5.3) | ✅ | Researcher (FinBERT, `extract_event` (LLM live since 2026-12-13), fact check, novelty, evidence grade from calibration, S), Quant (indicators exact to TradingView's Pine, T), Global Analyst (daily bias), Reaction, Regime (M5a–5d, M10, M16) |
 | Strategy (§5.4) and vetoes (§5.5) | ✅ | Live on Kite candles: score, selector, target ladder, sizer with the capital pool, card limit by trades taken, 11 vetoes; `adv_cr` filled (M13). Not recorded yet: price band (V7) and bid-ask spread (V6) pass with a note |
-| Delivery: cards, tracker, notifier, journal sync (§5.6) | ✅ | Tracker, `explain_card`, Telegram (needs the bot token), `/ws/cards`, Kite fills matched to cards (M7) |
+| Delivery: cards, tracker, notifier, journal sync (§5.6) | ✅ | Tracker, `explain_card`, Telegram (live since 2026-12-15), `/ws/cards`, Kite fills matched to cards (M7) |
 | Dashboard (§5.6) | ✅ | 12 pages (Cards, Journal, Market, News, Events, Sentiment, Metrics, Reviews, Proposals, Evaluation, Settings, System) plus login; sidebar layout, light and slate-dark themes; watchlist ⬜ |
 | Orchestration (§6) | ✅ | Plain async steps instead of LangGraph (the graph is linear); `pipeline_run` is the checkpoint; Redis lock, coalesced triggers; replay of whole days via `python -m app.replay` or `POST /replays` (M8) |
 | REST API (§9.1) | ✅ | 67 routes under `/api/v1` plus `/ws/cards`; every HLD endpoint except watchlist |
@@ -83,6 +83,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | Grounding check accepts the report date | `27fc7dd` | Fix: `extract_event` is shown each report's `published_at` and the model began citing it ("per Mint, 2026-12-15"); the date is not in the headline or body, so correct facts were dropped and `llm:fact_check` fired on evening macro items (11% vs 3.8%). Each report's date (`research.engine.report_dates`) is now accepted as a whole string, taken out of the fact before its numbers are checked, so its parts cannot ground another number |
 | — | Fyers history and categories | `61690ec`, `3e8f411` | Fyers API app set up on the Standard plan (Standard: 1-minute history from 2025, 50 requests a minute, 5,000 a day; Prime only needed for multi-year history or a full-universe backup socket): `fyers.history_rps` 0.8; 1-year backfill (`--days 365 --no-resume`: resume would start after the newest stored candle) of 230 instruments, about 92,000 one-minute bars each. Filing categories `Public Announcement-Open Offer` (mna) and `Notice Of Shareholders Meetings` (routine) mapped |
 | — | Past holidays in the calendar | `531c60e` | NSE's holiday API returns the current year only, so replays and backfills of 2023–2025 treated every weekday as a trading day (and the archive backfill asked NSE for holiday files). `calendar.past_holidays` lists the 46 holidays of 2023–2025, Diwali Muhurat days marked special; checked against Kite's NIFTY daily candles (every weekday without a candle listed, nothing else; Bakri Id 2023 was 29 June). The ingestor stores them on every calendar refresh, before NSE's list, which wins on overlap; 2026 from NSE checked the same way |
+| — | Closing-auction bars in backfills | `4b3b016` | NSE's closing auction (from 2026-08-03) has not covered every stock on every day: on an auction day Kite and the live feed have no stock bars from 15:15, Fyers has flat zero-volume bars and the auction print, which distorted VWAP, RVOL and ATR. The backfill drops a stock's bars from 15:15 only on a day that window is at least 80% flat (`backfill.auction_days`); indices are never cut. Data: 348,821 Fyers auction-window bars deleted (217 stocks, 3 Aug – 4 Dec), then the real ones restored for the 14 stocks that traded on (e.g. COROMANDEL); from 2026-12-07 every stock trades to 15:30 |
+| — | MWPL history | `3856755` | Fix: files before about December 2025 have no future-equivalent OI column, so the parser stored nothing for them; NSE then measured the ban limit on plain open interest, which is now used. A damaged archive on NSE's side (combineoi of 2025-06-30) aborted every run: a corrupt dated file is now skipped with a warning, like a missing one |
 
 ---
 
@@ -121,7 +123,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
 | nlp-service (FinBERT, embeddings) | 🟡 | Embeddings (bge-small) and FinBERT, both ONNX on the CPU; GPU ⬜ |
-| notifier (Telegram) | ✅ | Runs in the worker's delivery loop, not its own container; needs `TP_TELEGRAM_BOT_TOKEN` / `TP_TELEGRAM_CHAT_ID` |
+| notifier (Telegram) | ✅ | Runs in the worker's delivery loop, not its own container; `TP_TELEGRAM_BOT_TOKEN` / `TP_TELEGRAM_CHAT_ID` set 2026-12-15, test message delivered |
 | observability | ✅ | `prometheus`, `grafana` containers (M14); structured JSON logs |
 
 ---
@@ -233,8 +235,8 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Item | Status |
 |---|---|
 | Record from week 1 | ✅ Recording since 2026-12-12 |
-| Candles backfill (Fyers, Kite cross-check) | 🟡 90 days from Kite done; 1 year from Fyers running (2026-12-15); more than 1 year of 1-minute history needs Fyers Prime |
-| Daily prices, delivery, participant OI, F&O backfill | ✅ `python -m app.ingest.datasets_cli backfill … --days N`; 3-year backfill of the bhavcopy, F&O bhavcopy, participant OI and MWPL running (2026-12-15) |
+| Candles backfill (Fyers, Kite cross-check) | 🟡 1 year (15 Dec 2025 – 15 Dec 2026) for all 230 instruments: Fyers, Kite for ICICILIFE (renamed from ICICIPRULI on 2026-10-23; Fyers has no history under the new symbol, Kite fetches by token); more than 1 year of 1-minute history needs Fyers Prime |
+| Daily prices, delivery, participant OI, F&O backfill | ✅ `python -m app.ingest.datasets_cli backfill … --days N`; 3 years done 2026-12-15: bhavcopy 738 days and participant OI 734 (from 18 Dec 2023; NSE has no participant OI file for 2025-09-19), F&O bhavcopy 726 (from 1 Jan 2024: the older format is not at the dated URL), MWPL 733 (NSE's file for 2025-06-30 is damaged) |
 | Macro backfill | ✅ FRED from 2015 on first run; Yahoo 5-minute bars since the last value (up to 1 month); GDELT missed files (4 days); NSDL month archive (40 days) |
 | Filings archive backfill (NSE announcements history) | 🟡 Automatic catch-up of up to 30 days (one day per request); longer history ⬜ |
 | GDELT history backfill | 🟡 Catch-up of up to 4 days of missed files; older history ⬜ |
@@ -266,7 +268,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | §5.3.3 Market regime | ✅ | M5d; stored on every candidate |
 | §5.4 Strategy | ✅ | Ranker, selector, battle plan with target ladder, sizer with capital pool (entries cut to what the pool has left at the fill, or cancelled), conviction, card limit by trades taken (waiting cards cancelled once it fills), entry only after the card's own 5-minute candle; reaction, regime and evidence stored on every candidate; limits editable on the Settings page |
 | §5.5 Vetoes | 🟡 | 11 vetoes, short-circuit, results stored per candidate; V5 macro windows come from `vetoes.event_windows` (empty); V6 spread and V7 price band not recorded yet |
-| §5.6 Delivery (cards, tracker, notifier, journal sync) | ✅ | `app/delivery`: LLM "Why" (`explain_card`, 8 s, grounded, template fallback), Telegram (cards, status, No-Trade Day, system alerts on transitions), `/ws/cards`, Kite fills read-only and matched to cards; needs the Telegram bot set up |
+| §5.6 Delivery (cards, tracker, notifier, journal sync) | ✅ | `app/delivery`: LLM "Why" (`explain_card`, 8 s, grounded, template fallback), Telegram (cards, status, No-Trade Day, system alerts on transitions), `/ws/cards`, Kite fills read-only and matched to cards; Telegram live since 2026-12-15 |
 | §6 Orchestration | ✅ | Plain steps (see above); the LLM explainer runs outside the lock (M7 delivery loop) |
 | §7.1 Pre-market flow | 🟡 | 06:00 reference refresh, corporate actions, event calendar, index constituents, 08:45 bias, 08:30 Kite reminder ✅; watchlist ⬜ |
 | §7.2 Intraday card generation | ✅ | Ticks → candles → `candle.closed` → pipeline run (M6) → delivery (M7) |
@@ -447,6 +449,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Kite historical candles adjusted for splits and bonuses? | No longer matters (M13): each action is applied on read only where the stored series still jumps across the ex-date |
 | Fyers API limits and terms | Standard plan: 5 requests a second, 50 a minute, 5,000 a day; 1-minute history from 2025. 100-day chunks for 1-minute bars work (first backfill 2026-12-15) |
 | Filing-category map | Built from the recorded categories (2026-12-13), 8 more added 2026-12-15 (capacity addition, PIT trading plan, strategic tie-ups, record date updates, debt servicing and ALM statements), then 2 more (open offer public announcement, notice of shareholders meetings); unmapped ones are counted on the System page |
+| Symbol changes | Not handled: a renamed stock's earlier rows stay under the old symbol (ICICIPRULI → ICICILIFE on 2026-10-23: candles refetched from Kite by token, the bhavcopy, F&O and MWPL rows before that date are still under ICICIPRULI) |
 | Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
 | Delay for backfilled news | Source lag is measured per item from day one (News page) |
 
@@ -457,8 +460,8 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 1. ~~Kite keys~~ (set 2026-12-13); ~~Fyers keys~~ (set 2026-12-15).
 2. ~~Finnhub, EIA keys~~ (set 2026-12-13).
 3. Daily: **Log in to Kite** on the dashboard before 09:00 IST.
-4. ~~Fyers login and candle backfill~~ (1 year, 2026-12-15); ~~NSE archive backfill~~ (3 years, running 2026-12-15). Log in to Fyers again only on days a backfill runs.
-5. ~~Anthropic API key~~ (set 2026-12-13, LLM live). Still open: the Telegram bot (`TP_TELEGRAM_BOT_TOKEN`, `TP_TELEGRAM_CHAT_ID`) for phone alerts.
+4. ~~Fyers login and candle backfill~~ (1 year, 2026-12-15); ~~NSE archive backfill~~ (3 years, 2026-12-15). Log in to Fyers again only on days a backfill runs.
+5. ~~Anthropic API key~~ (set 2026-12-13, LLM live); ~~Telegram bot~~ (set 2026-12-15).
 
 ## 15. Suggested next steps
 
@@ -467,4 +470,4 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 3. ~~Go live on market data~~ (Kite live, 90-day backfill done); ~~Fyers keys and backfill~~ (1 year, 2026-12-15).
 4. **Reference gaps**: ~~30-day ADV in `universe`~~, ~~candle back-adjustment from corporate actions~~ (M13); ~~special sessions (Muhurat) in the calendar~~ (M17).
 5. ~~Gatekeeper (§5.2)~~ done in milestone 4. ~~FinBERT, LLM client, Researcher (S)~~ done in milestone 5a; ~~Quant (T)~~ done in 5b; ~~Global Analyst (market bias)~~ done in 5c; ~~Reaction, Regime~~ done in 5d; ~~strategy layer, vetoes, cards~~ done in 6; ~~delivery (tracker, `explain_card`, Telegram, `/ws/cards`, journal)~~ done in 7; ~~replay and metrics~~ done in 8. ~~card reviews~~ done in 9a; ~~champion and challenger, walk-forward re-fit~~ done in 9b; ~~labelled evaluation set, evidence calibration, alpha decay~~ done in 10; ~~latency budget and realistic fills~~ done in 11; ~~failure handling~~ done in 12; ~~observability, CI, indicator correctness, special sessions~~ done in 14–17. Next: label about 50 items a month; the filing-category map; FinBERT fine-tuning after about 3 months of recorded news and enough labels.
-6. **Telegram**: set `TP_TELEGRAM_BOT_TOKEN` and `TP_TELEGRAM_CHAT_ID` in `.env`; until then cards and every alert (M7, M12) reach only the dashboard and the log.
+6. ~~Telegram~~ (live 2026-12-15).
