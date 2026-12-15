@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter) |
+| **As of** | 2026-12-15 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 308 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 322 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -18,7 +18,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | HLD layer / area | Status | Notes |
 |---|---|---|
 | Ingestion: news, filings, policy (§5.1) | ✅ | 16 sources running (Finnhub key set 2026-12-13) |
-| Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill done (230 instruments); Fyers backup feed ⬜ |
+| Ingestion: market data, Kite + Fyers (§5.1.3) | ✅ | Kite live (daily login from the dashboard), 90-day candle backfill from Kite done; Fyers keys set and login working (2026-12-15), 1-year Fyers backfill done (230 instruments); Fyers backup live feed ✅ (2026-12-15, news stocks within the Standard plan's 100 symbols) |
 | Ingestion: exchange data, derivatives, macro (§5.1, §5.1.2) | ✅ | 18 datasets running (EIA key set 2026-12-13; NSE symbol changes added 2026-12-15) |
 | Point-in-time data model (§5.1.6) | 🟡 | Timestamps, `as_of` reads, append-only cluster versions, point-in-time replays in place; planted-future-item leak test and `pre_cutoff` flag ⬜ |
 | Gatekeeper / dedup (§5.2) | 🟡 | Entity linking, exact / near-duplicate / semantic dedup, cluster versions running; Fact Merge (LLM) ⬜ |
@@ -30,7 +30,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | REST API (§9.1) | ✅ | 67 routes under `/api/v1` plus `/ws/cards`; every HLD endpoint except watchlist |
 | LLM interface (§9.2) | 🟡 | Client, `llm_call` store with reuse, grounding check; tasks `extract_event`, `flag_geo_risk`, `explain_card`, `draft_card_review` built, each with a rule fallback; live since 2026-12-13 (`TP_ANTHROPIC_API_KEY` set). `link_entity`, `merge_facts`, `suggest_aliases`, `extract_commentary` ⬜ |
 | Non-functional: latency, observability, edge validation, learning (§10) | 🟡 | Edge validation ✅ M8; card reviews, champion / challenger, re-fit ✅ M9; eval set, calibration, alpha decay ✅ M10; latency ✅ M11; observability ✅ M14; FinBERT fine-tune and prompt tuning wait for data |
-| Failure handling (§11) | 🟡 | Ingestion rules and the system guard that pauses cards ✅ (M12); Fyers failover, LLM-outage conviction cap, UPS ⬜ |
+| Failure handling (§11) | 🟡 | Ingestion rules and the system guard that pauses cards ✅ (M12); Fyers failover ✅ (2026-12-15); LLM-outage conviction cap, UPS ⬜ |
 | Security (§12) | 🟡 | Secrets, read-only Kite, encrypted tokens, auth, prompt-injection handling (M14) done; HTTPS ⬜ (phase 2) |
 | Deployment (§13) | 🟡 | Compose stack running locally; nightly local backups ✅; CI ✅ (M15); off-site copy, cloud recorder ⬜ |
 
@@ -87,6 +87,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | MWPL history | `3856755` | Fix: files before about December 2025 have no future-equivalent OI column, so the parser stored nothing for them; NSE then measured the ban limit on plain open interest, which is now used. A damaged archive on NSE's side (combineoi of 2025-06-30) aborted every run: a corrupt dated file is now skipped with a warning, like a missing one |
 | — | NSE symbol changes | `39072c8` | Dataset `nse_symbol_change` (daily 06:15) stores NSE's symbolchange.csv (`symbol_change`, migration 0023, 1,080 changes) and `repos.symbols.apply_symbol_changes` renames the old symbol's rows dated before each change, oldest first (chains follow), in candle, oi_snapshot, eq_bhavcopy, fo_bhavcopy, mwpl, fo_ban, surveillance, universe, index_constituent, corporate_action and corporate_event; rows from the effective date on are untouched (a reused symbol), and where a row exists under both names the new one wins. Also run at the end of both backfill commands. Trading records (candidates, cards, journal, broker trades, news) keep the symbol of the day. First run: 175 renamed companies' bhavcopy history (56,176 rows), 9 universe stocks now one history each (e.g. ZOMATO→ETERNAL, TATAMOTORS→TMPV, LTIM→LTM, ICICIPRULI→ICICILIFE) |
 | — | News page: linked-only filter | `011b7da` | A "Linked only" switch hides items the gatekeeper did not link to a universe stock or to market-wide news ("not linked", or not yet processed). About 75% of a day's items are not linked, mostly NSE filings from companies outside the F&O universe and from debt issuers (credit ratings, Regulation 51). Filtered in the query (`/api/v1/news?linked=true`), so paging returns full pages; off by default |
+| — | Fyers backup live feed | `784b0ad` | HLD §11. Kite silent for 90 s in session and Fyers logged in: the ingestor streams from Fyers' data socket (`fyers_stream`, the binary protocol ported from the official SDK) and Fyers owns the candles from the next minute; Kite takes them back after 5 minutes without a gap, at the next 15-minute boundary (1m / 5m / 15m all close there); a drop before then cancels the hand-back. `feed_failover.FeedArbiter` gives each candle to the feed owning the instant it closes; only the owner writes candles, `candle.closed` events and LTP; Fyers-built candles are `source = fyers`. Fyers Standard allows **100 symbols** on the socket (code 51001 above that), so the backup streams the 12 indices, stocks with a live card, stocks with news in the last 3 hours (newest first), then their futures, re-chosen each minute (19–66 news stocks over 2026-12-15). New rule for all cards: no card when the newest 5-minute candle closed more than 10 minutes ago (`quant.max_bar_age_s`): stocks outside the backup, halts, feed gaps. Feed status names its source ("Feed up · Fyers backup"), Telegram alerts while on the backup and when Kite is down with no Fyers login. Checked against Fyers (38 symbols, prices for all, takeover, status); not yet exercised by a real Kite outage in session |
 
 ---
 
@@ -211,9 +212,9 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | Candles 1/5/15-min, daily | ✅ | Partial first bar dropped; pre-open ticks counted |
 | Gap-fill after reconnect, EOD reconcile | ✅ | The fill on a (re)connect also covers the minute the stream joins, once it has closed; live tick-built candles can miss a short high or low by a tick or two (ticks are snapshots), the 15:45 EOD reconcile replaces them with Kite's |
 | Fyers bulk history backfill | ✅ | `python -m app.ingest.backfill`; first run 2026-12-15 (1 year, Standard plan) |
-| Fyers backup live feed (`fyers_stream.py`) | ⬜ | HLD build order: after the pipeline works |
+| Fyers backup live feed (`fyers_stream.py`) | ✅ | `784b0ad`: failover after 90 s of Kite silence, hand-back at a 15-minute boundary; up to 100 symbols (Standard plan) chosen from live cards and recent news |
 | Futures quotes with OI | ✅ | Full-mode ticks |
-| Live run against Kite / Fyers | 🟡 | Kite live ✅; Fyers login and history ✅ (2026-12-15), live feed ⬜ |
+| Live run against Kite / Fyers | 🟡 | Kite live ✅; Fyers login and history ✅ (2026-12-15); Fyers live feed checked against Fyers after hours, a real failover in session not yet seen |
 
 ### 4.5 Collector rules (§5.1.4)
 
@@ -375,8 +376,8 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Failure | Status | Notes |
 |---|---|---|
 | Kite not logged in | ✅ | 08:30 Telegram reminder, 09:00 alert, cards paused by the guard until login (M12) |
-| Kite token expired / WebSocket down | 🟡 | 30 s no-tick alert, reconnect with backoff, gap-fill, cards paused while the feed is down or no candle closes for 3 min ✅ (M12); switch to Fyers ⬜ (no Fyers session yet) |
-| Fyers backup also down | 🟡 | Cards stay paused while Kite is down (M12); Fyers live feed ⬜ |
+| Kite token expired / WebSocket down | ✅ | 30 s no-tick alert, reconnect with backoff, gap-fill, cards paused while the feed is down or no candle closes for 3 min ✅ (M12); switch to Fyers after 60 s more (90 s in all) when logged in to Fyers, back to Kite after 5 clean minutes at a 15-minute boundary ✅ (2026-12-15) |
+| Fyers backup also down | ✅ | Cards stay paused while the live feed is down (M12); the combined status shows both feeds; no Fyers login: alert that there is no backup (2026-12-15) |
 | Exchange website JSON blocked | ✅ | |
 | Option chain unavailable | 🟡 | Failures counted and shown; veto fallback n/a yet |
 | Unexplained price gap | ✅ | Open > 15% from the previous close, no corporate action ex today: excluded for the day, alert (M12) |
@@ -449,7 +450,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Confirm access to the additional free sources, especially NSE archives | Checked 2026-12-12: NSE website APIs and archives, NSDL, Yahoo, FRED, GDELT, RBI, SEBI, PIB reachable; BSE returns 403; MoSPI's calendar API refuses automated clients; Moneycontrol RSS frozen |
 | NSE participant OI enough to replace Sensibull? | Data now recorded (participant OI daily, option chain every 3 / 15 min); decide when the V9 veto is built |
 | Kite historical candles adjusted for splits and bonuses? | No longer matters (M13): each action is applied on read only where the stored series still jumps across the ex-date |
-| Fyers API limits and terms | Standard plan: 5 requests a second, 50 a minute, 5,000 a day; 1-minute history from 2025. 100-day chunks for 1-minute bars work (first backfill 2026-12-15) |
+| Fyers API limits and terms | Standard plan: 5 requests a second, 50 a minute, 5,000 a day; 1-minute history from 2025. 100-day chunks for 1-minute bars work (first backfill 2026-12-15). Live socket: **100 symbols** on Standard, 5,000 on Prime (checked 2026-12-15); the backup follows the news within 100 |
 | Filing-category map | Built from the recorded categories (2026-12-13), 8 more added 2026-12-15 (capacity addition, PIT trading plan, strategic tie-ups, record date updates, debt servicing and ALM statements), then 2 more (open offer public announcement, notice of shareholders meetings); unmapped ones are counted on the System page |
 | Symbol changes | ✅ Applied automatically since 2026-12-15 (`nse_symbol_change`, `repos.symbols`). A rename with a demerger (TATAMOTORS→TMPV, Oct 2025) gives one history with the price step at the demerger, adjusted on read by the corporate-action back-adjustment (M13) |
 | Semantic threshold 0.88 | bge-small scores same-event paraphrases 0.81–0.96 and unrelated same-company headlines up to 0.69 (checked 2026-12-13): 0.88 misses some paraphrases; tune on the weekly 50-cluster review (Spec v2 §6) |
