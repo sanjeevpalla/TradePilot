@@ -13,7 +13,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import ensure_utc
-from app.db.models import BrokerSession, Candle, CorporateAction, Instrument, Universe
+from app.db.models import (
+    BrokerSession,
+    Candle,
+    CorporateAction,
+    EventCluster,
+    Instrument,
+    TradeCard,
+    Universe,
+)
 from app.ingest.candles import INTERVAL_SECONDS, Bar
 
 _CHUNK = 2000  # 10 columns per candle row: 20k bind parameters
@@ -186,6 +194,30 @@ async def universe_symbols_nearest(session: AsyncSession, day: date) -> set[str]
 
 async def instruments(session: AsyncSession, symbols: Sequence[str]) -> list[Instrument]:
     return list((await session.scalars(select(Instrument).where(Instrument.symbol.in_(symbols)))).all())
+
+
+OPEN_CARD_STATUSES = ("new", "triggered", *(f"tp{i}" for i in range(1, 10)))
+
+
+async def backup_feed_focus(session: AsyncSession, day: date, news_since: datetime) -> list[str]:
+    """Stocks the backup feed streams first: those with a live card today (newest first), then those
+    with news since ``news_since`` (latest news first)."""
+    cards = await session.execute(
+        select(TradeCard.symbol)
+        .where(TradeCard.trading_day == day, TradeCard.replay_id.is_(None),
+               TradeCard.status.in_(OPEN_CARD_STATUSES))
+        .order_by(TradeCard.approved_at.desc())
+    )  # fmt: skip
+    sym = func.unnest(EventCluster.symbols).label("sym")
+    inner = (
+        select(sym, EventCluster.last_item_at.label("at"))
+        .where(EventCluster.scope == "stock", EventCluster.last_item_at >= news_since)
+        .subquery()
+    )
+    news = await session.execute(
+        select(inner.c.sym).group_by(inner.c.sym).order_by(func.max(inner.c.at).desc())
+    )
+    return list(dict.fromkeys([r[0] for r in cards] + [r[0] for r in news]))
 
 
 async def index_instruments(session: AsyncSession) -> list[Instrument]:

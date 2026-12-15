@@ -286,6 +286,16 @@ class FyersConfig(_Strict):
     symbol_master: str
     history_rps: float = 2
     history_chunk_days: dict[CandleInterval, int]
+    # Backup live feed (HLD §11): taken when Kite has had no ticks this long in session, given back once
+    # Kite has streamed this long without a gap, at the next boundary of this many minutes.
+    ws: str = "wss://socket.fyers.in/hsm/v1-5/prod"
+    index_hsm_map: str = "https://public.fyers.in/sym_details/index_hsm_mapping.json"
+    backup_feed: bool = True
+    failover_after_s: float = 90
+    switch_back_after_s: float = 300
+    switch_back_boundary_min: int = 15
+    backup_symbols: int = 100  # the plan's live-socket limit (Standard 100, Prime 5,000)
+    backup_news_hours: float = 3  # stocks with news this recent are streamed by the backup
 
 
 class GatekeeperConfig(_Strict):
@@ -409,6 +419,7 @@ class QuantConfig(_Strict):
     adx_period: int = 14
     opening_range_bars: int = 3  # 09:15–09:30 on 5-minute candles
     rvol_days: int = 20
+    max_bar_age_s: float = 600  # no card when the newest 5-minute candle closed longer ago (feed gap, halt)
     swing_bars: int = 2  # fractal: bars on each side
 
     @field_validator("weights")

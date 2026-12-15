@@ -67,7 +67,11 @@ async def test_replay_of_a_day_is_point_in_time_and_kept_apart(sessions):  # noq
             assert perf["cards"] == rp.cards and perf["entered"] == 0 and perf["actual"] is None
             assert (await metrics.performance(s, cfg, DAY, DAY, None))["cards"] == 0
             base = await metrics.baselines(s, cfg, DAY, DAY, rid)
-            assert base["candidates_priced"] == len(priced) and "Technical only" in base["scorers"]
+            tracked = [c for c in priced if c.tracked_at is not None]
+            assert base["candidates_priced"] == len(tracked) and "Technical only" in base["scorers"]
+            # the synthetic day's candles end at 10:30: runs 10 minutes later use no stale prices
+            stale = [c for c in priced if c.status == "no_technicals" and "since 10:30" in c.reason]
+            assert stale and all(c.ts.astimezone(IST).time() > time(10, 40) for c in stale)
             assert isinstance(await metrics.vetoes(s, cfg, DAY, DAY, rid), list)
             assert "regime" in await metrics.breakdowns(s, cfg, DAY, DAY, rid)
     finally:

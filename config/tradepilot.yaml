@@ -512,6 +512,21 @@ fyers:
   symbol_master: https://public.fyers.in/sym_details/NSE_CM.csv
   history_rps: 0.8                    # Fyers Standard: 50 requests a minute, 5,000 a day
   history_chunk_days: {1m: 100, 5m: 100, 15m: 100, 1d: 366}
+  # Backup live feed (HLD §11): no Kite ticks for failover_after_s in session (30 s to notice + 60 s
+  # to come back) and a valid Fyers login -> stream from Fyers. Back to Kite once it has streamed for
+  # switch_back_after_s without a gap, at the next 15-minute boundary (1m, 5m and 15m candles all end
+  # there, so no candle is built from both feeds).
+  ws: wss://socket.fyers.in/hsm/v1-5/prod
+  index_hsm_map: https://public.fyers.in/sym_details/index_hsm_mapping.json
+  backup_feed: true
+  failover_after_s: 90
+  switch_back_after_s: 300
+  switch_back_boundary_min: 15
+  # Fyers Standard streams at most 100 symbols (Prime: 5,000). The backup streams the indices, stocks
+  # with a live card, stocks with news in the last backup_news_hours (newest first), then their futures;
+  # refreshed each minute. During an outage other stocks get no fresh candles, so no cards.
+  backup_symbols: 100
+  backup_news_hours: 3
 
 # -- Gatekeeper: entity linking and dedup (HLD §5.2, §5.1.4; Spec v2 §6) ----------------------------------
 # Items with no universe ticker and no macro tag are dropped (processed, but never clustered).
@@ -626,6 +641,8 @@ quant:
   opening_range_bars: 3                    # 09:15-09:30
   rvol_days: 20
   swing_bars: 2
+  max_bar_age_s: 600                       # newest 5-min candle older than this: no card (feed gap, halt,
+                                           # or a stock outside the Fyers backup during a Kite outage)
 
 # Global Analyst: Daily Market Bias (Spec v2 §7.6). Each input scores +1 / 0 / -1; B = weighted sum.
 # Changes in %, FII flow in Rs crore. An input older than max_age_h counts as missing (scores 0).

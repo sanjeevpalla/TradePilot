@@ -5,6 +5,8 @@ Pieces:
 - ``RedisDbSink``: writes candles to Postgres, LTP to Redis, and ``candle.closed`` events.
 - ``run_market_data``: supervisor. Connects only on trading days inside the stream window and only with
   a valid Kite session; reconnects with backoff; gap-fills missed candles from Kite historical.
+- ``run_fyers_backup``: the backup feed (HLD §11). Streams from Fyers while Kite is down, as the
+  ``FeedArbiter`` in ``feed_failover`` decides; only the feed that owns a candle writes it.
 - ``eod_reconcile``: after the close, replaces the day's live-built candles with Kite historical ones
   (exchange-built) and stores the daily candle.
 - ``refresh_reference``: instrument master and the day's F&O universe.
@@ -16,6 +18,7 @@ import asyncio
 import contextlib
 import logging
 import time as _time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Protocol
@@ -28,6 +31,7 @@ from app.core.clock import IST, Clock
 from app.core.config import AppConfig
 from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
+from app.ingest import fyers_stream
 from app.ingest.calendar import TradingCalendar
 from app.ingest.candles import (
     INTERVAL_MINUTES,
@@ -38,7 +42,8 @@ from app.ingest.candles import (
     ist_midnight,
     resample,
 )
-from app.ingest.fyers import parse_symbol_master
+from app.ingest.feed_failover import FYERS, KITE, FeedArbiter, GatedSink, choose_backup
+from app.ingest.fyers import FyersError, FyersTokenError, parse_symbol_master
 from app.ingest.http_policy import backoff_delay
 from app.ingest.kite import KiteError, KiteRest, KiteTokenError
 from app.ingest.kite_stream import KiteAuthError, Tick, stream_ticks
@@ -57,6 +62,8 @@ class StreamInstrument:
     symbol: str
     token: int
     kind: str  # EQ / FUT / INDEX
+    fyers: str | None = None  # Fyers symbol, for the backup feed
+    name: str | None = None  # an index's exchange name ("NIFTY 50")
 
 
 class CandleSink(Protocol):
@@ -85,6 +92,7 @@ class MarketDataService:
         self.md = cfg.market_data
         self.sink = sink
         o, c = hours or (cfg.session.market_open, cfg.session.market_close)
+        self.source = source
         self.builder = MinuteBarBuilder(o, c, source)
         self.agg = Aggregator()
         self._ltp: dict[str, float] = {}
@@ -147,13 +155,13 @@ class MarketDataService:
             if silent and self.feed_up is not False:
                 self.feed_up = False
                 log.error(
-                    "no ticks in session: card generation must pause",
-                    extra={"alert": True, "no_tick_alert_s": self.md.no_tick_alert_s},
+                    f"{self.source} feed: no ticks in session",
+                    extra={"alert": self.source == "kite", "no_tick_alert_s": self.md.no_tick_alert_s},
                 )
                 await self.sink.set_feed_status("down", "no ticks")
             elif not silent and self.last_tick_at is not None and self.feed_up is not True:
                 self.feed_up = True
-                log.info("kite feed up")
+                log.info(f"{self.source} feed up")
                 await self.sink.set_feed_status("up", "")
 
     async def _complete_partial(self, now: datetime) -> None:
@@ -219,11 +227,14 @@ class RedisDbSink:
         except Exception:
             log.warning("ltp write failed", exc_info=True)
 
-    async def set_feed_status(self, status: str, detail: str) -> None:
+    async def set_feed_status(self, status: str, detail: str, source: str = KITE) -> None:
+        """The live feed's status; ``source`` names the feed in use (kite, or fyers as the backup)."""
         with contextlib.suppress(Exception):
             await self._redis.hset(
-                "feed:kite", mapping={"status": status, "detail": detail, "at": datetime.now(IST).isoformat()}
-            )
+                "feed:kite",
+                mapping={"status": status, "detail": detail, "source": source,
+                         "at": datetime.now(IST).isoformat()},
+            )  # fmt: skip
 
 
 # -- reference data -------------------------------------------------------------------------------
@@ -261,7 +272,18 @@ async def load_stream_instruments(
             uni = await market_repo.universe_as_of(s, first) if first else []
         symbols = [u.symbol for u in uni] + [u.future_symbol for u in uni if u.future_symbol]
         rows = await market_repo.instruments(s, symbols) + await market_repo.index_instruments(s)
-    return [StreamInstrument(r.symbol, r.token, r.instrument_type) for r in rows if r.token]
+    return [
+        StreamInstrument(
+            r.symbol,
+            r.token,
+            r.instrument_type,
+            # futures rows stored before their Fyers symbol was recorded: Fyers names them like Kite
+            fyers=r.fyers_symbol or (f"NSE:{r.symbol}" if r.instrument_type == "FUT" else None),
+            name=r.name if r.instrument_type == "INDEX" else None,
+        )  # fmt: skip
+        for r in rows
+        if r.token
+    ]
 
 
 # -- historical fills -----------------------------------------------------------------------------
@@ -403,23 +425,29 @@ async def _sleep(stop: asyncio.Event, seconds: float) -> None:
 
 async def _run_connection(
     service: MarketDataService,
-    cfg: AppConfig,
-    api_key: str,
-    access_token: str,
+    ticks: AsyncIterator[list[Tick]],
     clock: Clock,
     stop: asyncio.Event,
     window_end: datetime,
+    on_batch: Callable[[datetime], None] | None = None,
+    each_second: Callable[[datetime], Awaitable[bool]] | None = None,
 ) -> bool:
-    """Stream until the socket drops, the window ends or stop is set. Returns True if the socket dropped."""
-    tokens = list(service.by_token)
+    """Stream until the socket drops, the window ends, stop is set or ``each_second`` returns False.
+    Returns True if the socket dropped."""
 
     async def consume() -> None:
-        async for batch in stream_ticks(cfg.kite.ws, api_key, access_token, tokens):
-            service.on_ticks(batch, clock.now())
+        async for batch in ticks:
+            now = clock.now()
+            service.on_ticks(batch, now)
+            if on_batch is not None:
+                on_batch(now)
 
     async def clock_loop() -> None:
         while clock.now() < window_end and not stop.is_set():
-            await service.on_clock(clock.now())
+            now = clock.now()
+            await service.on_clock(now)
+            if each_second is not None and not await each_second(now):
+                return
             await _sleep(stop, 1)
 
     consumer = asyncio.create_task(consume())
@@ -435,6 +463,11 @@ async def _run_connection(
     return consumer in done
 
 
+@dataclass
+class _Feeds:
+    arbiter: FeedArbiter | None = None  # today's; replaced on the next trading day
+
+
 async def run_market_data(
     sessions: async_sessionmaker[AsyncSession],
     redis: Redis,
@@ -444,9 +477,36 @@ async def run_market_data(
     clock: Clock,
     api_key: str,
     stop: asyncio.Event,
+    fyers_client_id: str = "",
+) -> None:
+    sink = RedisDbSink(sessions, redis, cfg.ingest.stream_maxlen)
+    feeds = _Feeds()
+    backup: asyncio.Task | None = None
+    if cfg.fyers.backup_feed and fyers_client_id:
+        backup = asyncio.create_task(
+            run_fyers_backup(sessions, store, cfg, clock, fyers_client_id, stop, feeds, sink),
+            name="fyers_backup",
+        )
+    try:
+        await _run_kite(sessions, store, calendar, cfg, clock, api_key, stop, feeds, sink)
+    finally:
+        if backup is not None:
+            backup.cancel()
+            await asyncio.gather(backup, return_exceptions=True)
+
+
+async def _run_kite(
+    sessions: async_sessionmaker[AsyncSession],
+    store: SessionStore,
+    calendar: TradingCalendar,
+    cfg: AppConfig,
+    clock: Clock,
+    api_key: str,
+    stop: asyncio.Event,
+    feeds: _Feeds,
+    sink: RedisDbSink,
 ) -> None:
     md, s = cfg.market_data, cfg.session
-    sink = RedisDbSink(sessions, redis, cfg.ingest.stream_maxlen)
     no_session_alerted: date | None = None
     failures = 0
     last_gapfill = 0.0
@@ -466,6 +526,10 @@ async def run_market_data(
             await _sleep(stop, 30)
             continue
         open_t, close_t = hours
+        if feeds.arbiter is None or feeds.arbiter.day != today:
+            feeds.arbiter = FeedArbiter(today, hours, cfg.fyers, md, sink, clock)
+        arb = feeds.arbiter
+        ksink = GatedSink(sink, arb, KITE)
 
         sess = await store.load("kite", now)
         if sess is None:
@@ -475,7 +539,7 @@ async def run_market_data(
                     "No Kite session: no market data and no cards. Run: python -m app.ingest.login kite",
                     extra={"alert": True},
                 )
-                await sink.set_feed_status("down", "no kite session")
+            await ksink.set_feed_status("down", "no kite session")
             await _sleep(stop, 60)
             continue
 
@@ -486,7 +550,7 @@ async def run_market_data(
             if not instruments:
                 await refresh_reference(sessions, kite, cfg, today)
                 instruments = await load_stream_instruments(sessions, today)
-            service = MarketDataService(instruments, cfg, sink, hours=hours)
+            service = MarketDataService(instruments, cfg, ksink, hours=hours)
             if special:
                 log.info("special session: streaming", extra={"open": str(open_t), "close": str(close_t)})
             session_open = _at(today, open_t)
@@ -495,16 +559,17 @@ async def run_market_data(
                 gapfill = asyncio.create_task(
                     _gap_fill(sessions, kite, instruments, session_open, (open_t, close_t), clock, stop)
                 )
-            dropped = await _run_connection(service, cfg, api_key, sess.access_token, clock, stop, window_end)
+            ticks = stream_ticks(cfg.kite.ws, api_key, sess.access_token, list(service.by_token))
+            dropped = await _run_connection(service, ticks, clock, stop, window_end, on_batch=arb.kite_tick)
             failures = 0 if service.last_tick_at else failures + 1
             if dropped:
-                await sink.set_feed_status("down", "reconnecting")
+                await ksink.set_feed_status("down", "reconnecting")
         except (KiteAuthError, KiteTokenError) as e:
             log.error(
                 "Kite token rejected; log in again: python -m app.ingest.login kite",
                 extra={"alert": True, "error": str(e)},
             )
-            await sink.set_feed_status("down", "kite token rejected")
+            await ksink.set_feed_status("down", "kite token rejected")
             await _sleep(stop, 60)
             continue
         except Exception as e:
@@ -520,6 +585,155 @@ async def run_market_data(
                     log.warning("gap-fill failed", extra={"error": f"{type(e).__name__}: {e}"})
             await kite.aclose()
         if not stop.is_set() and clock.now() < window_end:
+            await _sleep(stop, backoff_delay(max(failures, 1), 2, 60))
+
+
+# -- Fyers backup feed (HLD §11) --------------------------------------------------------------------
+
+
+class BackupPicker:
+    """What the backup streams ({Fyers topic: token}), re-chosen at most once a minute."""
+
+    REFRESH_S = 60
+
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, day: date,
+        instruments: list[StreamInstrument], topic_of: dict[int, str],
+    ):  # fmt: skip
+        self._sessions = sessions
+        self._cfg = cfg
+        self._day = day
+        self._by_symbol = {i.symbol: i for i in instruments if i.token in topic_of}
+        self._topic_of = topic_of
+        self._indices = [i.symbol for i in instruments if i.kind == "INDEX" and i.token in topic_of]
+        self._futures: dict[str, str | None] = {}
+        self.current: dict[str, int] = {}
+        self.symbols: list[str] = []
+        self._at: datetime | None = None
+
+    async def load_universe(self) -> None:
+        async with self._sessions() as s:
+            uni = await market_repo.universe_as_of(s, self._day)
+        self._futures = {u.symbol: u.future_symbol for u in uni}
+
+    async def refresh(self, now: datetime) -> None:
+        if self._at is not None and (now - self._at).total_seconds() < self.REFRESH_S:
+            return
+        self._at = now
+        f = self._cfg.fyers
+        try:
+            async with self._sessions() as s:
+                focus = await market_repo.backup_feed_focus(
+                    s, self._day, now - timedelta(hours=f.backup_news_hours)
+                )
+        except Exception as e:
+            log.warning("backup feed: focus query failed", extra={"error": f"{type(e).__name__}: {e}"})
+            if self.current:
+                return
+            focus = []
+        futures = {k: v for k, v in self._futures.items() if k in self._by_symbol}
+        chosen = choose_backup(self._indices, focus, futures, f.backup_symbols)
+        chosen = [c for c in chosen if c in self._by_symbol]
+        self.symbols = chosen
+        self.current = {self._topic_of[self._by_symbol[c].token]: self._by_symbol[c].token for c in chosen}
+
+    def topics(self) -> dict[str, int]:
+        return self.current
+
+
+async def _backup_topics(
+    cfg: AppConfig, client_id: str, access_token: str, instruments: list[StreamInstrument]
+) -> dict[int, str]:
+    """{instrument token: Fyers topic} for the instruments that have a Fyers symbol."""
+    fy = [fyers_stream.FyersInstrument(i.token, i.fyers, i.name) for i in instruments if i.fyers]
+    topics, invalid = await fyers_stream.resolve_topics(cfg.fyers, client_id, access_token, fy)
+    if invalid:
+        log.warning(
+            "backup feed: symbols Fyers does not know", extra={"count": len(invalid), "symbols": invalid[:20]}
+        )
+    return {tok: topic for topic, tok in topics.items()}
+
+
+async def run_fyers_backup(
+    sessions: async_sessionmaker[AsyncSession],
+    store: SessionStore,
+    cfg: AppConfig,
+    clock: Clock,
+    client_id: str,
+    stop: asyncio.Event,
+    feeds: _Feeds,
+    sink: RedisDbSink,
+) -> None:
+    """Connects to Fyers only while the arbiter wants the backup (Kite silent in session, or Fyers owns
+    the feed); otherwise it just drives the arbiter's once-a-second check."""
+    resolved: tuple[date, list[StreamInstrument], dict[int, str]] | None = None
+    no_login_day: date | None = None
+    failures = 0
+    while not stop.is_set():
+        arb = feeds.arbiter
+        now = clock.now()
+        if arb is not None:
+            await arb.tick(now)
+        if arb is None or not arb.wants_fyers(now):
+            failures = 0
+            await _sleep(stop, 1)
+            continue
+        fsink = GatedSink(sink, arb, FYERS)
+        sess = await store.load("fyers", now)
+        if sess is None:
+            if no_login_day != arb.day:
+                no_login_day = arb.day
+                log.error(
+                    "Kite live feed down and no Fyers login today: no backup feed", extra={"alert": True}
+                )
+            await fsink.set_feed_status("down", "no Fyers login")
+            await _sleep(stop, 5)
+            continue
+        try:
+            if resolved is None or resolved[0] != arb.day:
+                instruments = await load_stream_instruments(sessions, arb.day)
+                resolved = (
+                    arb.day,
+                    instruments,
+                    await _backup_topics(cfg, client_id, sess.access_token, instruments),
+                )
+            _, instruments, topic_of = resolved
+            picker = BackupPicker(sessions, cfg, arb.day, instruments, topic_of)
+            await picker.load_universe()
+            await picker.refresh(now)
+            service = MarketDataService(instruments, cfg, fsink, source=FYERS, hours=arb.hours)
+            log.info("Fyers backup feed connecting", extra={"instruments": len(picker.current)})
+
+            async def each_second(t: datetime, arb: FeedArbiter = arb, picker: BackupPicker = picker) -> bool:
+                await arb.tick(t)
+                await picker.refresh(t)
+                return arb.wants_fyers(t)
+
+            ticks = fyers_stream.stream_ticks(cfg.fyers.ws, client_id, sess.access_token, picker.topics)
+            window_end = arb.close + timedelta(minutes=5)
+            dropped = await _run_connection(
+                service, ticks, clock, stop, window_end, on_batch=arb.fyers_ticking, each_second=each_second
+            )
+            failures = 0 if service.last_tick_at else failures + 1
+            await fsink.set_feed_status("down" if dropped else "off", "reconnecting" if dropped else "")
+        except FyersTokenError as e:
+            log.error(
+                "Fyers token rejected: no backup feed; log in to Fyers again",
+                extra={"alert": True, "error": str(e)},
+            )
+            await fsink.set_feed_status("down", "Fyers token rejected")
+            await _sleep(stop, 60)
+            continue
+        except FyersError as e:
+            failures += 1
+            log.error("Fyers backup feed refused", extra={"alert": True, "error": str(e)[:300]})
+            await fsink.set_feed_status("down", str(e)[:120])
+        except Exception as e:
+            failures += 1
+            log.warning(
+                "Fyers backup stream error", extra={"error": f"{type(e).__name__}: {e}"}, exc_info=True
+            )
+        if not stop.is_set():
             await _sleep(stop, backoff_delay(max(failures, 1), 2, 60))
 
 

@@ -54,8 +54,13 @@ def problems(
             )
     in_session = trading_day and market_open <= local.time() <= market_close
     if in_session and feed.get("status") == "down":
-        out["feed:kite"] = "Kite live feed is <b>down</b>" + (
+        out["feed:kite"] = "Live feed is <b>down</b>" + (
             f": {html.escape(str(feed['detail']))[:200]}" if feed.get("detail") else ""
+        )
+    elif in_session and feed.get("source") == "fyers":
+        out["feed:backup"] = (
+            "Kite live feed is down: running on the <b>Fyers backup</b> (news stocks only; "
+            "cards for other stocks wait for Kite)"
         )
     if trading_day and kite_check_at <= local.time() <= market_close and not kite_logged_in:
         out["broker:kite"] = "Kite is <b>not logged in</b>: open the dashboard and log in (System page)"

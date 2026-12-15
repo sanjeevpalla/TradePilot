@@ -341,3 +341,17 @@ def test_directionless_day_keeps_high_only(cfg):
     d = decide([inp("BBB", 0.9)], calm, DayState(), cfg.strategy, cfg.vetoes, IST)[0]
     # 4 modified the chain, so the vetoes are not clean: High is not reached either
     assert d.status == "vetoed"
+
+
+def test_no_card_when_the_newest_candle_is_stale(cfg):
+    """A stock whose candles stopped (a feed gap, a halt, or outside the Fyers backup during a Kite
+    outage) gets no card from old prices."""
+    sc = cfg.strategy
+    fresh = inp("AAA", 0.8)  # bar 10:25-10:30, run at 10:30
+    stale = inp("BBB", 0.8, bar_ts=T - timedelta(minutes=20))  # closed 10:15: 15 minutes old
+    out = {d.symbol: d for d in decide([fresh, stale], market(), DayState(), sc, cfg.vetoes, IST,
+                                       max_bar_age_s=600)}  # fmt: skip
+    assert out["AAA"].status == "card"
+    assert out["BBB"].status == "no_technicals" and "since 10:15" in out["BBB"].reason
+    # Off (replays of old configs, other callers): the candle's age is not checked.
+    assert decide([stale], market(), DayState(), sc, cfg.vetoes, IST)[0].status == "card"

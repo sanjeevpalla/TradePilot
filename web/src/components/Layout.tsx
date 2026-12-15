@@ -208,7 +208,11 @@ export function Layout() {
                   <StatusChip status={health.data.status} label={`System ${health.data.status}`} />
                   <StatusChip
                     status={health.data.trading_day ? health.data.feed.status : "unknown"}
-                    label={health.data.trading_day ? `Feed ${health.data.feed.status}` : "Market closed"}
+                    label={
+                      !health.data.trading_day
+                        ? "Market closed"
+                        : `Feed ${health.data.feed.status}${health.data.feed.source === "fyers" ? " · Fyers backup" : ""}`
+                    }
                   />
                 </>
               )}

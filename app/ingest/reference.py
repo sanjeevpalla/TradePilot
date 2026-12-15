@@ -85,7 +85,7 @@ def build_reference(
                 "symbol": fut["tradingsymbol"],
                 "token": _i(fut["instrument_token"]),
                 "exchange_token": _i(fut.get("exchange_token")),
-                "fyers_symbol": None,
+                "fyers_symbol": f"NSE:{fut['tradingsymbol']}",  # Fyers names futures like Kite
                 "name": None,
                 "instrument_type": "FUT",
                 "exchange": "NFO",

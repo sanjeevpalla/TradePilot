@@ -13,6 +13,7 @@ full weight and the card its normal conviction.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.config import CONVICTIONS, StrategyConfig, VetoConfig
@@ -120,6 +121,7 @@ def decide(
     *,
     late_s_multiplier: float = 0.5,  # reaction.late_s_multiplier (Spec v2 §7.5)
     gap_pct: float | None = None,  # guard.unexplained_gap_pct (HLD §11): such a stock is excluded today
+    max_bar_age_s: float | None = None,  # quant.max_bar_age_s: older newest candle = no fresh technicals
 ) -> list[Decision]:
     out: list[Decision] = []
     ranked: list[Decision] = []
@@ -137,6 +139,11 @@ def decide(
         out.append(d)
         if x.tech is None:
             d.status, d.reason = "no_technicals", "no closed 5-minute candle today"
+            continue
+        closed = x.tech.bar_ts + timedelta(minutes=5)
+        if max_bar_age_s is not None and (x.tech.as_of - closed).total_seconds() > max_bar_age_s:
+            d.status = "no_technicals"
+            d.reason = f"no 5-minute candle since {closed.astimezone(tz):%H:%M} (feed gap or halt)"
             continue
         gap = x.tech.gap_pct
         if gap_pct is not None and gap is not None and abs(gap) > gap_pct and not x.gap_explained:

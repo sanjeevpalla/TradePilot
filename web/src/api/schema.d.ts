@@ -1745,6 +1745,11 @@ export interface components {
             status: string;
             /** Detail */
             detail: string | null;
+            /**
+             * Source
+             * @default kite
+             */
+            source: string;
             /** At */
             at: string | null;
         };

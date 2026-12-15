@@ -188,6 +188,7 @@ async def run_pipeline(
             tz,
             late_s_multiplier=cfg.reaction.late_s_multiplier,
             gap_pct=cfg.guard.unexplained_gap_pct,
+            max_bar_age_s=cfg.quant.max_bar_age_s,
         )
         ticks = {x.symbol: x.tick for x in inputs}
         market = {

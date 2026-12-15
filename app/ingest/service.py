@@ -83,6 +83,7 @@ async def feed_status(redis: Redis) -> dict[str, str | None]:
     return {
         "status": h.get("status", "unknown"),
         "detail": h.get("detail") or None,
+        "source": h.get("source") or "kite",  # fyers while the backup feed is live
         "at": h.get("at") or None,
     }
 

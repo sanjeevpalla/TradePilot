@@ -35,6 +35,7 @@ class SourceHealth(BaseModel):
 class FeedStatus(BaseModel):
     status: str  # up / down / unknown
     detail: str | None
+    source: str = "kite"  # the live feed: kite, or fyers while the backup is in use (HLD §11)
     at: datetime | None
 
 

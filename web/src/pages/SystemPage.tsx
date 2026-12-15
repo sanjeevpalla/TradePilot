@@ -438,7 +438,7 @@ export function SystemPage() {
             polling tier: {h.tier} · config {h.config_version}
           </Typography>
         </Tile>
-        <Tile title="Kite market feed">
+        <Tile title={h.feed.source === "fyers" ? "Market feed: Fyers backup" : "Kite market feed"}>
           <StatusChip status={h.feed.status} />
           <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
             {h.feed.detail ?? (h.feed.at ? `since ${fmtIst(h.feed.at)}` : "not started")}

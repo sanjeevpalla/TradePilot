@@ -151,7 +151,11 @@ async def main() -> None:
     if settings.kite_api_key and token_key:
         sessions_store = SessionStore(sessions, TokenCipher(token_key))
         md_args = (sessions, redis, sessions_store, calendar, cfg, clock, settings.kite_api_key, stop)
-        tasks.append(asyncio.create_task(run_market_data(*md_args), name="market_data"))
+        tasks.append(
+            asyncio.create_task(
+                run_market_data(*md_args, fyers_client_id=settings.fyers_client_id), name="market_data"
+            )
+        )
         tasks.append(asyncio.create_task(run_daily_jobs(*md_args), name="market_jobs"))
     else:
         log.warning("market data disabled: set TP_KITE_API_KEY and TP_TOKEN_KEY", extra={"alert": True})
