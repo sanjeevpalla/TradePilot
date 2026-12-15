@@ -89,9 +89,10 @@ def step(conviction: str, n: int) -> str:
 
 def conviction_for(
     score: float, sc: StrategyConfig, *, bias_label: str | None, direction: int, clean: bool, late: bool,
-    bias_conflict: bool, grade: str | None,
+    bias_conflict: bool, grade: str | None, llm_cap: bool = False,
 ) -> str:  # fmt: skip
-    """Spec v2 §9.2, then capped by the evidence grade (HLD §5.3.1)."""
+    """Spec v2 §9.2, then capped by the evidence grade (HLD §5.3.1) and, while the LLM is down or the
+    market bias has no geo-risk flag, at Medium (``llm_cap``, HLD §11)."""
     a = abs(score)
     agrees = bias_label == ("bullish" if direction > 0 else "bearish")
     if a >= sc.high_at and clean and agrees:
@@ -108,6 +109,8 @@ def conviction_for(
         c = "Low"
     if grade != "A" and c == "High":
         c = "Medium"  # grade B (or not yet graded) caps conviction at Medium
+    if llm_cap and c == "High":
+        c = "Medium"
     return c
 
 
@@ -204,7 +207,7 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     d.conviction = conviction_for(
         d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not mods,
         late=d.late and not d.t_confirms,
-        bias_conflict=10 in mods, grade=d.evidence_grade,
+        bias_conflict=10 in mods, grade=d.evidence_grade, llm_cap=market.conviction_cap is not None,
     )  # fmt: skip
     reduced = 4 in mods
     if reduced and d.conviction != "High":

@@ -105,3 +105,16 @@ async def cards_by_status(session: AsyncSession, day: date) -> dict[str, int]:
 
 
 __all__ = ["LlmRates", "cards_by_status", "inferred_by_source", "llm_calls", "llm_rates", "pipeline_runs"]
+
+
+LLM_DOWN_STATUSES = ("error", "timeout")
+
+
+async def llm_failing(session: AsyncSession, t: datetime, window: timedelta) -> LlmCall | None:
+    """The latest LLM call in (t - window, t] when it failed with an error or a timeout (the provider is
+    down, HLD §11); None when it succeeded, refused or returned bad output, or there was no call."""
+    t = ensure_utc(t)
+    last = await session.scalar(
+        select(LlmCall).where(LlmCall.ts > t - window, LlmCall.ts <= t).order_by(LlmCall.ts.desc()).limit(1)
+    )
+    return last if last is not None and last.status in LLM_DOWN_STATUSES else None

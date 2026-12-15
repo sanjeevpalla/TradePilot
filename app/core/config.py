@@ -363,6 +363,9 @@ class LlmConfig(_Strict):
     # USD per 1M input / output tokens, for llm_call.cost_usd
     price_per_mtok: dict[str, tuple[float, float]] = Field(default_factory=dict)
     tasks: dict[str, LlmTaskConfig] = Field(default_factory=dict)
+    # LLM API down (HLD §11): the latest call in this window failed (error or timeout) -> conviction is
+    # capped at Medium until a call succeeds or the window passes without one.
+    outage_window_min: float = 30
 
 
 class ResearcherConfig(_Strict):

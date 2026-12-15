@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AppConfig
 from app.db.models import PipelineRun
+from app.db.repos import health as health_repo
 from app.db.repos import intel as intel_repo
 from app.db.repos import market as market_repo
 from app.db.repos import strategy as repo
@@ -74,6 +75,20 @@ async def market_state(session: AsyncSession, cfg: AppConfig, t: datetime, bias_
     if first:
         rng = (max(b.h for b in first) - min(b.l for b in first)) / first[0].o * 100
     return MarketState(t, bias_label, day.stops, day.loss_r, adx, rng)
+
+
+async def conviction_cap(session: AsyncSession, cfg: AppConfig, t: datetime, bias) -> str | None:
+    """Why conviction is capped at Medium at ``t`` (HLD §11), point in time; None when it is not:
+    the market bias was computed without the geo-risk flag, or the LLM's latest call failed."""
+    if bias is not None and not bias.geo_available:
+        return "market bias without the geo-risk flag (LLM unavailable at its run)"
+    if not cfg.llm.enabled:
+        return None  # off by choice: every reading is FinBERT-only, so grades stay below A already
+    failed = await health_repo.llm_failing(session, t, timedelta(minutes=cfg.llm.outage_window_min))
+    if failed is None:
+        return None
+    at = failed.ts.astimezone(ZoneInfo(cfg.timezone))
+    return f"LLM down: {failed.task} {failed.status} at {at:%H:%M}"
 
 
 async def day_state(session: AsyncSession, day, t: datetime, replay_id: int | None = None) -> DayState:
@@ -177,6 +192,7 @@ async def run_pipeline(
             day = await day_state(s, today, t, replay_id)
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
             m.paused, m.guard = paused, guard
+            m.conviction_cap = await conviction_cap(s, cfg, t, bias)
             inputs = await gather(s, cfg, calendar, t, scope, redis if trigger == "new_cluster" else None)
             wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         decisions = decide(
@@ -203,6 +219,7 @@ async def run_pipeline(
             "cards_before": {str(k): v for k, v in day.cards.items()},
             "paused": paused,
             "guard": guard,
+            "conviction_cap": m.conviction_cap,
         }
         cards = []
         async with sessions.begin() as s:

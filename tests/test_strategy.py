@@ -226,6 +226,18 @@ def test_conviction_rules():
     assert conviction_for(0.35, sc, grade="A", **kw) == "Low"
     assert conviction_for(0.7, sc, grade="A", **(kw | {"late": True})) == "Low"
     assert conviction_for(0.7, sc, grade="A", **(kw | {"clean": False})) == "Medium"
+    # LLM down or no geo-risk flag (HLD §11): High capped at Medium, lower ones unchanged
+    assert conviction_for(0.7, sc, grade="A", llm_cap=True, **kw) == "Medium"
+    assert conviction_for(0.35, sc, grade="A", llm_cap=True, **kw) == "Low"
+
+
+def test_llm_cap_turns_a_high_card_medium(cfg):
+    sc = cfg.strategy
+    high = decide([inp("AAA", 0.95, t=0.9)], market(), DayState(), sc, cfg.vetoes, IST)[0]
+    assert high.status == "card" and high.conviction == "High"
+    down = market(conviction_cap="LLM down: extract_event timeout at 10:20")
+    capped = decide([inp("AAA", 0.95, t=0.9)], down, DayState(), sc, cfg.vetoes, IST)[0]
+    assert capped.status == "card" and capped.conviction == "Medium"
 
 
 def inp(sym, s, t=0.6, grade="A", **kw) -> TickerInput:

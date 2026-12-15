@@ -43,6 +43,7 @@ class MarketState:
     first_hour_range_pct: float | None
     paused: str | None = None  # kill switch (HLD §10.2): no new card while set; the reason
     guard: str | None = None  # system guard (HLD §11): no new card while set; the reasons
+    conviction_cap: str | None = None  # LLM down or no geo-risk flag (HLD §11): High capped at Medium; why
 
 
 @dataclass
