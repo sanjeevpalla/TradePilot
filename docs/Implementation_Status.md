@@ -4,10 +4,10 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 
 | | |
 |---|---|
-| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage, price bands and spreads for vetoes V6 / V7, V5 event windows, pre-market watchlist, point-in-time leak test and `pre_cutoff` flag) |
+| **As of** | 2026-12-16 (stream-read fix, sizing limit on cards, entry after the card's candle, waiting cards cancelled at the trade limit, gap-fill over a restart, capital pool at the fill, late cards not penalised when T confirms, grounding check accepts the report date, Fyers and NSE archive backfills done, 2023–2025 holidays in the calendar, closing-auction bars, MWPL fixes, Telegram live, ICICILIFE history under one symbol, NSE symbol changes applied automatically, News page linked-only filter, Fyers backup live feed, conviction cap during an LLM outage, price bands and spreads for vetoes V6 / V7, V5 event windows, pre-market watchlist, point-in-time leak test and `pre_cutoff` flag, results XBRL parsing) |
 | **Phase** | Build complete through the HLD's v1 scope; recording live and paper trading next (HLD §10.3) |
 | **Deployment** | Phase 1, local workstation, Docker Compose (HLD §13.1) |
-| **Checks** | 333 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
+| **Checks** | 339 tests pass (unit, parser fixtures from real payloads, DB and API integration); ruff clean; 2 import-linter contracts kept; frontend type-check and build clean; all of it in GitHub Actions on every push (M15) |
 
 **Legend:** ✅ Done · 🟡 Partial · ⬜ Not started · ⛔ Blocked or excluded · 🔑 Built, waiting for a key or login
 
@@ -93,6 +93,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | — | V5 event windows | `f5097fd` | `vetoes.event_windows` was empty, so V5 only blocked results days. It now holds the RBI policy decisions (4 Dec 2026, 5 Feb 2027, 10:00 IST) and the Union Budget (1 Feb 2027, 11:00–12:45, expected, not yet confirmed by the government); no cards from 30 minutes before to 30 minutes after, and an event may carry an `until` for long ones such as the Budget speech. Times must carry a time zone. US CPI and FOMC are left out: they land after the NSE close (about 18:00–19:00 and 23:30 IST). Alert `vetoes:events` when nothing is configured for the next 75 days (`vetoes.event_warn_days`): add the 2027-28 RBI calendar when it is published (usually March) |
 | — | Pre-market watchlist | `19ed121` | HLD §7.1. At 09:05 on trading days the delivery worker stores the top 10 stocks by |S| (`delivery.watchlist_size`; |S| below 0.05 left out as noise, `watchlist_min_s`) with the bias in force, in `watchlist` (migration 0025), and sends it to Telegram once: direction, S, evidence grade, strongest headline, results today, and a No-Trade warning on a risk-off bias. Point in time as of 09:05, so a late start builds the same list (not sent after the close). `GET /watchlist/today` gives the stored list, or a preview before 09:05 (`?day=` for past days); a Watchlist panel sits under the bias on Cards. Informational only: every stock is still scanned all day |
 | — | Point-in-time leak test and `pre_cutoff` flag | `09e32f8` | HLD §5.1.6, §10.2. **Leak test**: the synthetic day is replayed twice, the second time with future data of every kind planted (available from 11:00); everything before 11:00 must match, and breaking any of the six point-in-time filters fails it. **`pre_cutoff`**: training cutoffs set (June 2026), required for `extract_event`'s model. **Metrics**: a card is flagged when its news version is `pre_cutoff` or its earliest report's time is `backfill_assumed`; performance reports the split, the go-live gates use the trades without flags, a "Point in time" breakdown, the same in replay summaries and a note on the Metrics page. Live: 0 of 1 trade flagged |
+| — | Results XBRL parsing | `92a41ce` | HLD §5.3.1. Results since the March 2025 quarter are NSE "Integrated Filing (Financials)" (the old financial-results API ends at December 2024). Ingestor job `results_xbrl`: a universe stock with results news in the last 48 h or a results board meeting today or yesterday is checked on its filing list (at most every 5 min, doubling to 1 h while nothing new); the quarter's XBRL goes into `financial_result` (migration 0026, append-only) with the year-ago and previous quarters (`ts_assumed`), and the stock's results clusters are queued again. Researcher: revenue, EBITDA and margin, net profit, diluted EPS (banks: total income, NII, operating profit before provisions, provisions, net profit) against a year ago and the previous quarter become facts (`source: xbrl`, marked on the Events page), are shown to the LLM as a report and ground its numbers; a version is never available before its XBRL was. Checked read-only on RELIANCE and HDFCBANK Q2 FY27; first live filings in the Q3 season (mid-January 2027) |
 
 ---
 
@@ -126,7 +127,7 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | ingestor | ✅ | All collectors, datasets and (with keys) the Kite stream and daily market jobs |
 | api | ✅ | FastAPI behind Nginx; healthcheck on `/healthz` |
 | dashboard (web) | ✅ | Nginx serves the React build, proxies `/api` and `/ws`, sets security headers; bound to 127.0.0.1:8080 |
-| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0025 via a one-shot `migrate` container |
+| PostgreSQL 16 + TimescaleDB + pgvector | ✅ | `timescale/timescaledb-ha:pg16`; migrations 0001–0026 via a one-shot `migrate` container |
 | Redis | ✅ | AOF on |
 | scheduler | ➖ | Not a separate container: schedules run inside the ingestor (datasets, daily market jobs) and the worker (bias, learning loop, replays after the close) |
 | pipeline-worker | ✅ | `python -m app.worker`: gatekeeper, Researcher, Global Analyst, strategy pipeline, delivery loop, learning loop, replays |
@@ -271,7 +272,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 |---|---|---|
 | §5.2 Gatekeeper | 🟡 | Exact, near-duplicate, semantic ✅; syndicated copies count once ✅; social-only hold ✅ (no social sources yet); Fact check ✅ (Researcher); Fact Merge (LLM) ⬜ |
 | §5.3 Intelligence agents | ✅ | Researcher ✅ (FinBERT + `extract_event`, S recomputed at read time with overnight aging from 09:15); Quant ✅ (indicators and T, exact to Pine, M16); Global Analyst ✅ (Daily Market Bias, schedule, geo flag); Reaction ✅ and Regime ✅ on Kite candles |
-| §5.3.1 Evidence model | 🟡 | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from `evidence_calibration` (M10) once a cell has 30 labels, provisional per-tier accuracies until then; XBRL results parsing ⬜ |
+| §5.3.1 Evidence model | ✅ | Rule event type for filings ✅, fact check ✅, model agreement ✅, grade A/B/C ✅ from `evidence_calibration` (M10) once a cell has 30 labels, provisional per-tier accuracies until then; XBRL results parsing ✅ (revenue, EBITDA, profit, margins from NSE's integrated filing XBRL as facts and LLM input) |
 | §5.3.2 Market reaction | ✅ | M5d; stored on every candidate |
 | §5.3.3 Market regime | ✅ | M5d; stored on every candidate |
 | §5.4 Strategy | ✅ | Ranker, selector, battle plan with target ladder, sizer with capital pool (entries cut to what the pool has left at the fill, or cancelled), conviction, card limit by trades taken (waiting cards cancelled once it fills), entry only after the card's own 5-minute candle; reaction, regime and evidence stored on every candidate; limits editable on the Settings page |
@@ -299,7 +300,7 @@ Of the HLD's 22 free sources meant for automatic collection, **20 are built** (B
 | macro_snapshot | ✅ | Hypertable |
 | participant_oi | ✅ | |
 | corporate_event | ✅ | |
-| **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `price_band` (0024), `watchlist` (0025), `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
+| **Added beyond §8.2** | ✅ | `oi_snapshot` (hypertable; named in §3.3), `fo_ban`, `mwpl`, `surveillance`, `price_band` (0024), `watchlist` (0025), `financial_result` (0026), `index_constituent`, `eq_bhavcopy`, `fo_bhavcopy`, `broker_session` (encrypted tokens), `ingest_run` (heartbeat for downtime); `oi_snapshot.source` (nse / kite-rebuilt) |
 | fundamental_snapshot | ⛔ | Sources paid |
 | event_cluster, event_cluster_version | ✅ | Plus `news_item.url_hash`, `dedup_kind`, `link` |
 | event_reaction | ➖ | Computed point in time on read and stored on each candidate instead |
