@@ -31,9 +31,40 @@ from app.ingest.sessions import SessionStore, TokenCipher
 log = logging.getLogger("app.ingest.backfill")
 
 
-def derive(bars_1m: list[Bar], cfg: AppConfig) -> list[Bar]:
+AUCTION_START = time(15, 15)  # NSE closing auction (from 2026-08-03, not every stock on every day)
+AUCTION_FLAT_SHARE = 0.8  # share of the 15:15-15:27 minutes with high == low that marks an auction day
+AUCTION_MIN_BARS = 10
+
+
+def auction_days(bars_1m: list[Bar]) -> set:
+    """Days on which a stock was in the closing auction rather than trading on to 15:30. Kite and the live
+    feed have no bars from 15:15 on such a day; Fyers has flat, zero-volume bars and the auction print, which
+    would distort VWAP, RVOL and ATR. Taken from the bars themselves: NSE has run the auction for some stocks
+    and days and not others."""
+    window: dict = {}
+    for b in bars_1m:
+        local = b.ts.astimezone(IST)
+        if AUCTION_START <= local.time() < time(15, 28):
+            window.setdefault(local.date(), []).append(b.h == b.l)
+    return {
+        d
+        for d, flat in window.items()
+        if len(flat) >= AUCTION_MIN_BARS and sum(flat) >= AUCTION_FLAT_SHARE * len(flat)
+    }
+
+
+def derive(bars_1m: list[Bar], cfg: AppConfig, stock: bool = False) -> list[Bar]:
+    """Session bars and their 5 / 15-minute candles. ``stock``: on a day the stock was in the closing auction
+    (``auction_days``) its bars end at 15:15, as from Kite and the live feed; indices are never cut."""
     o, c = cfg.session.market_open, cfg.session.market_close
-    bars = [b for b in bars_1m if o <= b.ts.astimezone(IST).time() < c]
+    cut = auction_days(bars_1m) if stock else set()
+
+    def keep(b: Bar) -> bool:
+        local = b.ts.astimezone(IST)
+        end = AUCTION_START if local.date() in cut else c
+        return o <= local.time() < end
+
+    bars = [b for b in bars_1m if keep(b)]
     out = list(bars)
     for iv in INTERVAL_MINUTES:
         if iv != "1m":
@@ -115,7 +146,9 @@ async def backfill(args: argparse.Namespace) -> None:
                 log.warning("history failed; skipped", extra={"symbol": inst.symbol, "error": str(e)})
                 continue
             async with sessions.begin() as s:
-                added = await market_repo.upsert_candles(s, derive(m1, cfg) + d1, overwrite=False)
+                added = await market_repo.upsert_candles(
+                    s, derive(m1, cfg, stock=inst.instrument_type == "EQ") + d1, overwrite=False
+                )
             log.info(
                 "backfilled",
                 extra={

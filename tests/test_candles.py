@@ -127,3 +127,36 @@ def test_chart_view_builds_the_forming_bar_and_follows_the_price():
     assert m[-1].ts.astimezone(IST).strftime("%H:%M") == "09:22" and m[-1].c == 197.6
     # nothing today yet (before the open): the price is not attached to yesterday's bar
     assert with_forming(old5, [], "5m", 197.6, now, close) == old5
+
+
+def test_backfill_drops_stock_bars_only_on_closing_auction_days(cfg):
+    """NSE's closing auction (from 2026-08-03) has not covered every stock on every day. On an auction day
+    Fyers has flat, zero-volume bars from 15:15 and the auction print, which Kite and the live feed do not:
+    those are dropped. A stock that traded on to 15:30 keeps its bars, and indices are never cut."""
+    from app.ingest.backfill import auction_days, derive
+
+    def day(d: int, auction: bool) -> list[Bar]:
+        start = datetime(2026, 8, d, 9, 15, tzinfo=IST)
+        out = []
+        for i in range(375):
+            ts = start + timedelta(minutes=i)
+            flat = auction and ts.astimezone(IST).time() >= time(15, 15) and i < 374
+            hi = 100.0 if flat else 100.5 + (i % 3) * 0.1  # the auction print (15:29) moves
+            out.append(Bar("X", "1m", ts, 100.0, hi, 100.0, 100.0, 0 if flat else 500, None, "fyers"))
+        return out
+
+    def last(bars: list[Bar], d: int, iv: str = "1m") -> str:
+        return (
+            max(b.ts for b in bars if b.interval == iv and b.ts.astimezone(IST).day == d)
+            .astimezone(IST)
+            .strftime("%H:%M")
+        )
+
+    bars = day(20, auction=True) + day(21, auction=False)
+    assert auction_days(bars) == {datetime(2026, 8, 20, tzinfo=IST).date()}
+    stock = derive(bars, cfg, stock=True)
+    assert (
+        last(stock, 20) == "15:14" and last(stock, 20, "5m") == "15:10" and last(stock, 20, "15m") == "15:00"
+    )
+    assert last(stock, 21) == "15:29"  # traded on: kept
+    assert last(derive(bars, cfg), 20) == "15:29"  # an index: never cut
