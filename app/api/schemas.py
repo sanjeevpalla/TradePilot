@@ -226,6 +226,8 @@ class EventFact(BaseModel):
     statement: str
     material: bool
     source: str | None = None  # "xbrl": parsed from the exchange's results XBRL, not read by the LLM
+    sources: list[str] | None = None  # Fact Merge: the publishers that state it
+    conflict: bool = False  # Fact Merge: the reports give different figures for it
 
 
 class EventVersionOut(BaseModel):

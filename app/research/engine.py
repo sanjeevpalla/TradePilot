@@ -7,6 +7,11 @@ For each cluster whose latest version is not yet assessed (``event_cluster.resea
    fixed it. Routine event types skip the LLM (direction 0). Without an LLM answer, FinBERT's direction is
    used and the evidence grade is capped at B (conviction Medium, HLD §9.2).
 3. Fact check: each fact's numbers must appear in a source item; failing facts are dropped and counted.
+   Fact Merge (``merge_facts``, HLD §5.2) on a cluster with several independent sources, when the reading
+   adds facts the last merge did not have: one canonical headline and the facts, each with the reports that
+   state it, duplicates merged and conflicting figures marked. Each merged fact must be grounded in its own
+   reports. Without an answer the extracted facts are kept (sources attached, not merged) and the merge is
+   tried again on the next update; with no new facts the last merge is kept.
 4. Novelty: an earlier cluster on the same ticker with the same event type within the window -> repeat.
 5. Evidence grade in code (``evidence.py``).
 
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta
 
@@ -34,8 +40,8 @@ from app.db.repos import results as results_repo
 from app.gatekeeper.engine import ATTACHED_KINDS, SOURCE_KINDS
 from app.gatekeeper.text import embed_text, strip_filing_lead
 from app.llm.client import LlmClient
-from app.llm.grounding import grounded
-from app.llm.tasks import DIRECTION, EventReading, Report, extract_event
+from app.llm.grounding import grounded, numbers
+from app.llm.tasks import DIRECTION, EventReading, Report, extract_event, merge_facts
 from app.nlp.client import EmbedderUnavailable, SentimentModel
 from app.research.evidence import CalibrationTable, EvidenceInput, agreement_key, grade
 from app.research.xbrl import summarize as xbrl_summary
@@ -69,6 +75,16 @@ def _item_text(i: NewsItem, limit: int) -> str:
     if i.source_type == "filing" and "|SUBJECT:" in body:
         body = body.split("|SUBJECT:")[0].strip()
     return body[:limit]
+
+
+def covered_by(fact: str, merged: str) -> bool:
+    """A merged fact already says it: all of its numbers are in the merged statement (which may add the
+    other reports' figures), or, without numbers, most of its words are."""
+    nf = numbers(fact)
+    if nf:
+        return nf <= numbers(merged)
+    wa, wb = set(re.findall(r"[a-z]{3,}", fact.lower())), set(re.findall(r"[a-z]{3,}", merged.lower()))
+    return bool(wa) and len(wa & wb) / len(wa) >= 0.6
 
 
 def is_pre_cutoff(cutoffs: dict[str, date], model: str, first_seen: datetime) -> bool:
@@ -170,7 +186,6 @@ class Researcher:
                 s,
                 c,
                 available_at=avail,
-                headline=base.headline,
                 credibility_max=base.credibility_max,
                 source_tier=base.source_tier,
                 source_count=base.source_count,
@@ -236,6 +251,7 @@ class Researcher:
         reading: EventReading | None = None
         llm_info = None
         skip = event_type in r.skip_llm_event_types
+        news_reports: list[Report] = []
         if self._llm is not None and self._llm.enabled and not skip:
             reports = [
                 Report(
@@ -247,6 +263,7 @@ class Researcher:
                 )  # fmt: skip
                 for i in items[: 6 - len(xbrl)]
             ]
+            news_reports = reports
             reports = [
                 Report(0, "NSE results XBRL", datetime.fromisoformat(v["filed_at"]),
                        f"{sym} {v['quarter']} results ({v['basis']})", v["text"])
@@ -302,6 +319,15 @@ class Researcher:
             ev["fact_check"] = "material_failed" if material_failed else ("dropped" if dropped else "passed")
         else:
             ev["fact_check"] = None
+        headline = None
+        if facts is not None and len(news_reports) >= 2 and base.source_count >= r.merge_min_sources:
+            headline, facts, m_dropped, m_failed = await self._merge(
+                base, news_reports, facts, {s: names.get(s) or s for s in symbols}, ev
+            )
+            dropped += m_dropped
+            material_failed |= m_failed
+            if m_dropped:
+                ev["fact_check"] = "material_failed" if material_failed else "dropped"
         if xbrl_facts:
             facts = xbrl_facts + (facts or [])
         self.stats["facts_dropped"] += dropped
@@ -348,8 +374,12 @@ class Researcher:
         pre_cutoff = False
         if reading is not None and llm_info:
             pre_cutoff = is_pre_cutoff(self._cfg.llm.training_cutoff, llm_info["model"], cluster.first_seen)
+        merge = ev.get("merge") or {}
+        if merge.get("status") == "ok" and not merge.get("reused") and merge.get("model"):
+            pre_cutoff |= is_pre_cutoff(self._cfg.llm.training_cutoff, merge["model"], cluster.first_seen)
 
         return {
+            "headline": headline or base.headline,
             "event_type": event_type,
             "event_type_origin": origin,
             "direction": direction,
@@ -362,6 +392,52 @@ class Researcher:
             "evidence_grade": g,
             "pre_cutoff": pre_cutoff,
         }
+
+    async def _merge(
+        self,
+        base: EventClusterVersion,
+        reports: list[Report],
+        facts: list[dict],
+        symbols: dict[str, str],
+        ev: dict,
+    ) -> tuple[str | None, list[dict], int, bool]:
+        """Fact Merge (HLD §5.2): (canonical headline or None, facts, facts dropped, material fact failed).
+        The facts are the merged ones, or the extracted ones when there is no merge."""
+        prev = [f for f in (base.facts or []) if f.get("sources") is not None]
+        prev_head = (base.evidence or {}).get("merge", {}).get("headline")
+        new = [f for f in facts if not any(covered_by(f["statement"], p["statement"]) for p in prev)]
+        if not new:
+            if prev:  # nothing to add: keep the last merge
+                ev["merge"] = dict((base.evidence or {}).get("merge") or {}, kept=True)
+                return prev_head, prev, 0, False
+            return None, facts, 0, False  # no facts to merge
+        candidates = [p["statement"] for p in prev] + [f["statement"] for f in new]
+        res, merged = await merge_facts(self._llm, symbols=symbols, reports=reports, facts=candidates)
+        info: dict = {"status": res.status, "model": res.model, "prompt_version": res.prompt_version,
+                      "reused": res.reused, "new_facts": len(new)}  # fmt: skip
+        self.stats[f"merge_{res.status}"] += 1
+        if merged is None:  # sources stay attached without merging; tried again on the next update
+            ev["merge"] = info
+            return None, facts, 0, False
+        texts = [f"{x.headline}\n{x.text}" for x in reports]
+        dates = sorted({x.published_at.isoformat(timespec="minutes")[:10] for x in reports})
+        out: list[dict] = []
+        dropped, failed = 0, False
+        for f in merged.facts:
+            own = [texts[k - 1] for k in f.reports]
+            if grounded(f.statement, own, dates):
+                out.append({"statement": f.statement, "material": f.material, "conflict": f.conflict,
+                            "sources": sorted({reports[k - 1].publisher for k in f.reports})})  # fmt: skip
+            else:
+                dropped += 1
+                failed |= f.material
+        headline = merged.headline if merged.headline and grounded(merged.headline, texts, dates) else None
+        info |= {"headline": headline, "facts": len(out), "dropped": dropped,
+                 "conflicts": sum(1 for f in out if f["conflict"])}  # fmt: skip
+        ev["merge"] = info
+        if not out:  # nothing survived the check: keep the extracted facts
+            return headline, facts, dropped, failed
+        return headline, out, dropped, failed
 
     async def _publish(self, cluster: EventCluster, version: int, avail: datetime) -> None:
         if self._redis is None:

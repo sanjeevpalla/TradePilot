@@ -136,6 +136,98 @@ async def extract_event(
     return res, reading
 
 
+# --- merge_facts (Researcher, HLD §5.2, §9.2) ------------------------------------------------------------
+
+MAX_MERGED_FACTS = 6
+
+
+class MergedFact(BaseModel):
+    statement: str
+    material: bool
+    reports: list[int]  # report numbers (1-based) that state it
+    conflict: bool = False  # the reports give different figures for it
+
+
+class MergedEvent(BaseModel):
+    headline: str
+    facts: list[MergedFact] = Field(default_factory=list)
+
+
+MERGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "headline": {"type": "string"},
+        "facts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "statement": {"type": "string"},
+                    "material": {"type": "boolean"},
+                    "reports": {"type": "array", "items": {"type": "integer"}},
+                    "conflict": {"type": "boolean"},
+                },
+                "required": ["statement", "material", "reports", "conflict"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["headline", "facts"],
+    "additionalProperties": False,
+}
+
+
+def _render_merge(payload: dict) -> str:
+    lines = []
+    syms = payload["symbols"]
+    lines.append("Symbols: " + (", ".join(f"{s} ({n})" for s, n in syms.items()) if syms else "none (macro)"))
+    lines.append("\nFacts read so far (may repeat or conflict):")
+    lines += [f"- {_defang(f)}" for f in payload["facts"]] or ["- none"]
+    for i, r in enumerate(payload["reports"], 1):
+        source = _defang(str(r["publisher"])).replace('"', "'")
+        lines.append(f'\n<report n="{i}" source="{source}" published="{r["published_at"]}">')
+        lines.append(f"Headline: {_defang(r['headline'])}")
+        if r["text"]:
+            lines.append(_defang(r["text"]))
+        lines.append("</report>")
+    return "\n".join(lines)
+
+
+async def merge_facts(
+    llm: LlmClient,
+    *,
+    symbols: dict[str, str],
+    reports: Sequence[Report],
+    facts: Sequence[str],
+) -> tuple[LlmResult, MergedEvent | None]:
+    """One canonical event from several reports of it: a neutral headline and the facts, each with the
+    reports that state it, duplicates merged and conflicting figures marked (HLD §5.2). A report number
+    outside the reports is removed; a fact left with none is dropped. The caller checks each fact's numbers
+    against its own reports (grounding)."""
+    payload = {
+        "symbols": dict(sorted(symbols.items())),
+        "facts": list(facts),
+        "reports": [
+            {"publisher": r.publisher, "published_at": r.published_at.isoformat(timespec="minutes"),
+             "headline": r.headline, "text": r.text}
+            for r in reports
+        ],
+    }  # fmt: skip
+    res = await llm.run("merge_facts", payload, _render_merge(payload), MERGE_SCHEMA, MergedEvent)
+    if not res.ok or res.output is None:
+        return res, None
+    merged = MergedEvent.model_validate(res.output)
+    n = len(reports)
+    kept = []
+    for f in merged.facts:
+        f.reports = sorted({k for k in f.reports if 1 <= k <= n})
+        if f.reports and f.statement.strip():
+            kept.append(f)
+    merged.facts = kept[:MAX_MERGED_FACTS]
+    merged.headline = " ".join(merged.headline.split())
+    return res, merged
+
+
 # --- flag_geo_risk (Global Analyst, HLD §5.3) -----------------------------------------------------------
 
 

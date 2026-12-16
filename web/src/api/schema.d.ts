@@ -1857,6 +1857,13 @@ export interface components {
             material: boolean;
             /** Source */
             source?: string | null;
+            /** Sources */
+            sources?: string[] | null;
+            /**
+             * Conflict
+             * @default false
+             */
+            conflict: boolean;
         };
         /** EventOut */
         EventOut: {

@@ -405,6 +405,7 @@ class ResearcherConfig(_Strict):
     max_text_chars: int = 4000  # per item text sent to the LLM
     backlog_after_s: float = 120  # same rule as the gatekeeper (HLD §5.1.6)
     assumed_processing_s: float = 15
+    merge_min_sources: int = 2  # merge_facts (HLD §5.2) on clusters with this many independent sources
 
 
 class ResultsXbrlConfig(_Strict):

@@ -386,7 +386,9 @@ class Gatekeeper:
             s,
             cluster,
             available_at=max(avail, prev.available_at) if prev else avail,
-            headline=sources[0].headline if sources else trigger.headline,
+            # the canonical headline from the last Fact Merge, until the Researcher merges again
+            headline=(evidence.get("merge") or {}).get("headline")
+            or (sources[0].headline if sources else trigger.headline),
             event_type=event_type,
             event_type_origin=origin,
             materiality=materiality,

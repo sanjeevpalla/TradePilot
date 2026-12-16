@@ -174,6 +174,12 @@ function EventDrawer({ id, onClose }: { id: number | null; onClose: () => void }
                       <Typography component="div" variant="body2" sx={{ fontWeight: f.material ? 600 : 400 }}>
                         {f.statement}
                         {f.source === "xbrl" && <Chip size="small" variant="outlined" label="exchange XBRL" sx={{ ml: 1 }} />}
+                        {f.conflict && <Chip size="small" color="warning" variant="outlined" label="sources disagree" sx={{ ml: 1 }} />}
+                        {f.sources && f.sources.length > 0 && (
+                          <Typography component="span" variant="caption" sx={{ ml: 1, opacity: 0.7 }}>
+                            {f.sources.join(", ")}
+                          </Typography>
+                        )}
                       </Typography>
                     </li>
                   ))}

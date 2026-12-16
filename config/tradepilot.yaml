@@ -616,6 +616,7 @@ llm:
   tasks:
     extract_event: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 2048, prompt_version: v1}
     # Entity linking fallback and alias suggestions (HLD §5.1.4): Haiku, low effort; links are reviewed by hand
+    merge_facts: {model: claude-sonnet-5-5, effort: medium, timeout_s: 8, max_tokens: 2048, prompt_version: v1}
     link_entity: {model: claude-haiku-5-5, effort: low, timeout_s: 8, max_tokens: 1024, prompt_version: v1}
     suggest_aliases: {model: claude-haiku-5-5, effort: low, timeout_s: 60, max_tokens: 1024, prompt_version: v1}
     flag_geo_risk: {model: claude-sonnet-5-5, effort: medium, timeout_s: 8, max_tokens: 4096, prompt_version: v1,
@@ -652,6 +653,7 @@ researcher:
   max_text_chars: 4000
   backlog_after_s: 120
   assumed_processing_s: 15
+  merge_min_sources: 2                     # merge_facts: one canonical event once a 2nd source joins (HLD §5.2)
 
 # Evidence grade (HLD §5.3.1). Provisional accuracies until evidence_calibration is fitted (§10.2).
 evidence:

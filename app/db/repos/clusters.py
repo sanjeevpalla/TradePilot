@@ -298,6 +298,7 @@ ASSESSMENT_EVIDENCE = (
     "direction_accuracy",
     "novelty_repeat_of",
     "xbrl",
+    "merge",
 )
 
 
