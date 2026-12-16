@@ -25,7 +25,14 @@ from cryptography.fernet import Fernet
 from app.core.clock import IST, SystemClock
 from app.core.config import Settings, load_config
 from app.db.session import make_engine, make_sessionmaker
-from app.ingest.broker_login import CODE_PARAM, BrokerLoginError, exchange, login_url, missing_settings
+from app.ingest.broker_login import (
+    CODE_PARAM,
+    BrokerLoginError,
+    early_login_note,
+    exchange,
+    login_url,
+    missing_settings,
+)
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
@@ -106,6 +113,8 @@ async def login(broker: str) -> None:
         f"\n{broker} session stored for {r.user_id or 'user'}; valid until "
         f"{r.expires_at.astimezone(IST):%Y-%m-%d %H:%M} IST."
     )
+    if r.early:
+        print(f"\nWarning: {early_login_note(cfg)}")
 
 
 def main() -> None:

@@ -119,7 +119,7 @@ class FeedArbiter:
         self.switches.append((at, FYERS))
         log.error(
             "Kite live feed down: switching to the Fyers backup",
-            extra={"alert": True, "at": at.astimezone(IST).strftime("%H:%M"),
+            extra={"alert": True, "notify": False, "at": at.astimezone(IST).strftime("%H:%M"),
                    "kite_silent_s": round(self.kite_silent_s(now))},
         )  # fmt: skip
 

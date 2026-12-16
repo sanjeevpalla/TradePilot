@@ -55,7 +55,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         )
     brokers = [
         BrokerSessionStatus(
-            **asdict(await ingest.broker_status(session, b, now)),
+            **asdict(await ingest.broker_status(session, b, now, st.cfg)),
             configured=ingest.broker_configured(st.settings, b),
         )
         for b in ("kite", "fyers")
@@ -71,6 +71,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         any(s.status == "stale" for s in sources)
         or (trading and feed.status == "down")
         or backup.status in ("stale", "failed")
+        or any(b.rejected_at is not None for b in brokers)
         or gk.status == "down"
         or rs.status == "down"
         or ga.status == "down"

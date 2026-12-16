@@ -919,3 +919,9 @@ guard:
   llm_baseline_days: 30
   llm_ratio: 2.0
   llm_min_rate: 0.05
+  broker_check_every_min: 10    # does the stored Kite / Fyers token still work (trading days, 06:00 to close)
+  kite_safe_login_after: "07:30"  # Zerodha may cancel a token made during its 06:00 reset; warn before this
+  ingestor_stale_s: 180
+  api_health_url: http://api:8000/healthz
+  delivery_stale_s: 180         # the API alerts when the delivery worker (which sends all others) is down
+  log_alert_repeat_min: 60      # alert-flagged log errors from any service: the same one at most hourly

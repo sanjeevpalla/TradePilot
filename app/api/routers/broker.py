@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import AppState, require_user, state
-from app.api.schemas import BrokerLoginStart
+from app.api.schemas import BrokerCheckOut, BrokerLoginStart
 from app.ingest import service as ingest
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,13 @@ async def start_login(broker: Broker, st: AppState = Depends(state)) -> BrokerLo
     return BrokerLoginStart(url=url)
 
 
+@router.post("/{broker}/check", response_model=BrokerCheckOut, dependencies=[Depends(require_user)])
+async def check_token(broker: Broker, st: AppState = Depends(state)) -> BrokerCheckOut:
+    """Ask the broker now whether the stored token still works (the worker also checks every few min)."""
+    r = await ingest.check_broker_token(st.sessions, st.settings, st.cfg, broker, st.clock.now())
+    return BrokerCheckOut(broker=r.broker, status=r.status, detail=r.detail)
+
+
 @router.get("/{broker}/callback", include_in_schema=False)
 async def callback(broker: Broker, request: Request, st: AppState = Depends(state)) -> RedirectResponse:
     back = {"broker": broker}
@@ -42,7 +49,9 @@ async def callback(broker: Broker, request: Request, st: AppState = Depends(stat
             st.redis, st.settings, st.cfg, st.sessions, broker, dict(request.query_params), st.clock.now()
         )
         back |= {"login": "ok", "user": r.user_id or ""}
-        log.info("broker login stored", extra={"broker": broker, "user": r.user_id})
+        if r.early:
+            back["early"] = "1"
+        log.info("broker login stored", extra={"broker": broker, "user": r.user_id, "early": r.early})
     except Exception as e:  # any failure goes back to the dashboard as a message, never a stack trace
         detail = str(e) if isinstance(e, ingest.BrokerLoginError) else f"{broker} rejected the login: {e}"
         log.warning("broker login failed", extra={"broker": broker, "error": detail})

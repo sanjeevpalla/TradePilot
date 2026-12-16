@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AppConfig, Settings
+from app.ingest.broker_check import early_login
 from app.ingest.fyers import FyersRest, fyers_auth_url
 from app.ingest.kite import KiteRest, kite_login_url
 from app.ingest.sessions import SessionStore, TokenCipher
@@ -25,6 +26,15 @@ from app.ingest.sessions import SessionStore, TokenCipher
 BROKERS = ("kite", "fyers")
 CODE_PARAM = {"kite": "request_token", "fyers": "auth_code"}
 STATE_TTL_S = 600
+
+
+def early_login_note(cfg: AppConfig) -> str:
+    return (
+        f"Logged in before {cfg.guard.kite_safe_login_after:%H:%M} IST: Zerodha sometimes cancels tokens "
+        "made during its 06:00 reset. TradePilot checks the token every "
+        f"{cfg.guard.broker_check_every_min:g} min and alerts on Telegram if it stops working; "
+        f"logging in again after {cfg.guard.kite_safe_login_after:%H:%M} avoids it."
+    )
 
 
 class BrokerLoginError(Exception):
@@ -36,6 +46,7 @@ class LoginResult:
     broker: str
     user_id: str | None
     expires_at: datetime
+    early: bool = False  # Kite login during Zerodha's morning reset window: it may be cancelled later
 
 
 def missing_settings(settings: Settings, broker: str) -> list[str]:
@@ -97,7 +108,8 @@ async def exchange(
             await fy.aclose()
     store = SessionStore(sessions, TokenCipher(settings.token_key.get_secret_value()))
     expires = await store.save(broker, token, user, now)
-    return LoginResult(broker, user, expires)
+    early = broker == "kite" and early_login(now, cfg.guard.kite_safe_login_after)
+    return LoginResult(broker, user, expires, early)
 
 
 async def start(redis: Redis, settings: Settings, cfg: AppConfig, broker: str) -> str:

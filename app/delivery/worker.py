@@ -5,8 +5,10 @@
 - After the forced exit: the theoretical outcome of every candidate that was not issued (once a day).
 - Every ``journal_sync_s`` in session: the day's Kite fills (read-only), matched to cards.
 - At 09:05: the pre-market watchlist (top stocks by |S|), stored and sent once.
-- Once a minute: system alerts on a transition (HLD §11), the 08:30 Kite reminder, excluded gaps, and the
-  No-Trade Day note.
+- Once a minute: system alerts on a transition (HLD §11), the 08:30 Kite reminder, excluded gaps, the
+  No-Trade Day note, and alert-flagged log records from every service (``app.core.logging``).
+- Every ``guard.broker_check_every_min`` on trading days from 06:00 to the close: the Kite and Fyers token
+  check (a broker can cancel a token before it expires).
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ import contextlib
 import html
 import logging
 import time as _time
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+import httpx
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -52,6 +55,7 @@ WORKER_KEYS = ("gatekeeper", "researcher", "global_analyst", "strategy")
 WORKER_STALE_S = 180
 TRACK_EVERY_S = 60
 ALERT_EVERY_S = 60
+TOKEN_CHECK_FROM = time(6, 0)  # Zerodha's daily reset: tokens from before it are expired anyway
 
 
 class _Timer:
@@ -112,12 +116,22 @@ async def check_alerts(
     trading = calendar.is_trading_day(day)
     g = cfg.guard
     kite_ok, bias, guard, failed, excluded = True, None, GuardState(False), 0, {}
+    rejected: dict[str, str | None] = {}
+    ingestor_age: float | None = None
     inferred: dict[str, tuple[int, int]] = {}
     inferred_base: dict[str, tuple[int, int]] = {}
     llm = db_error = None
     try:
         async with sessions() as s:
-            kite_ok = (await ingest.broker_status(s, "kite", now)).valid
+            for broker in ("kite", "fyers"):
+                b = await ingest.broker_status(s, broker, now, cfg)
+                if broker == "kite":
+                    kite_ok = b.valid
+                if b.rejected_at is not None:
+                    rejected[broker] = b.check_detail
+            last_seen = (await ingest.downtime(s))["last_seen_at"]
+            if last_seen is not None:
+                ingestor_age = (now - last_seen).total_seconds()
             if trading:
                 bias = await intel_repo.bias_as_of(s, day, now)
                 guard = await system_pause(s, redis, cfg, calendar, now)
@@ -145,6 +159,11 @@ async def check_alerts(
         market_open=cfg.session.market_open,
         market_close=cfg.session.market_close,
         kite_check_at=cfg.delivery.kite_login_check_at,
+        rejected=rejected if trading else {},
+        ingestor_age_s=ingestor_age,
+        ingestor_stale_s=g.ingestor_stale_s,
+        api_error=await _api_error(g.api_health_url),
+        dashboard_url=g.dashboard_url,
     )
     bad |= alerts.health_problems(
         g, guard=guard.reasons, in_session=guard.in_session, failed_runs=failed,
@@ -155,9 +174,14 @@ async def check_alerts(
     bad |= alerts.event_calendar_problems(cfg.vetoes.event_windows, now, cfg.vetoes.event_warn_days)
     for msg in await alerts.transitions(redis, bad):
         await notifier.once(f"alert:{abs(hash(msg)) % 10**8}:{local:%Y%m%d%H%M}", msg)
+    for item in await alerts.take_log_alerts(redis):
+        await notifier.once(
+            alerts.log_alert_key(item), alerts.log_alert_text(item), int(g.log_alert_repeat_min * 60)
+        )
     if (
         trading
         and not kite_ok
+        and "kite" not in rejected  # the rejected-token alert says it
         and db_error is None
         and g.kite_reminder_at <= local.time() < cfg.session.market_close
     ):
@@ -168,6 +192,31 @@ async def check_alerts(
     if trading and risk_off and local.time() >= cfg.delivery.no_trade_day_at:
         text = alerts.no_trade_day_text(bias.risk_off_reasons if bias else None)
         await notifier.once(f"no_trade:{local.date()}", text, 86_400)
+
+
+async def _api_error(url: str) -> str | None:
+    """None when the API answers its liveness check (or no URL is set)."""
+    if not url:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5) as c:
+            r = await c.get(url)
+        return None if r.status_code == 200 else f"HTTP {r.status_code}"
+    except httpx.HTTPError as e:
+        return type(e).__name__
+
+
+async def check_tokens(
+    sessions: async_sessionmaker[AsyncSession], cfg: AppConfig, settings: Settings, now: datetime
+) -> None:
+    """Ask Kite and Fyers whether the stored tokens still work (recorded; the alert check reports it)."""
+    for broker in ("kite", "fyers"):
+        try:
+            await ingest.check_broker_token(sessions, settings, cfg, broker, now)
+        except Exception as e:
+            log.warning(
+                "token check failed", extra={"broker": broker, "error": f"{type(e).__name__}: {e}"[:200]}
+            )
 
 
 async def paper_auto_take(sessions: async_sessionmaker[AsyncSession], cfg: AppConfig) -> bool:
@@ -214,6 +263,7 @@ async def run_delivery(
     tz = ZoneInfo(cfg.timezone)
     ids = {s: await stream_tail(redis, s) for s in ("candle.closed", "cards.new")}
     track_t, alert_t = _Timer(TRACK_EVERY_S), _Timer(ALERT_EVERY_S)
+    token_t = _Timer(cfg.guard.broker_check_every_min * 60)
     clock_check = ClockCheck()
     journal_t = _Timer(cfg.delivery.journal_sync_s)
     store = SessionStore(sessions, TokenCipher(settings.token_key.get_secret_value())) \
@@ -264,6 +314,8 @@ async def run_delivery(
                                 log.info("journal sync", extra=out)
                     except KiteError as e:
                         log.warning("journal sync failed", extra={"error": str(e)[:200]})
+            if trading and TOKEN_CHECK_FROM <= local.time() <= cfg.session.market_close and token_t.due():
+                await check_tokens(sessions, cfg, settings, now)
             if alert_t.due():
                 await check_alerts(sessions, cfg, settings, calendar, notifier, redis, now, clock_check)
         except Exception:

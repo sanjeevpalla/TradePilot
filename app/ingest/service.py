@@ -22,11 +22,13 @@ from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
 from app.db.repos import news as news_repo
 from app.db.repos import ops as ops_repo
-from app.ingest import broker_login
+from app.ingest import broker_check, broker_login
+from app.ingest.broker_check import CheckResult
 from app.ingest.broker_login import BrokerLoginError, LoginResult
 from app.ingest.candles import Bar, ist_midnight, with_forming
+from app.ingest.sessions import SessionStore, TokenCipher
 
-__all__ = ["BrokerLoginError", "LoginResult"]
+__all__ = ["BrokerLoginError", "CheckResult", "LoginResult"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,10 @@ class BrokerStatus:
     user_id: str | None
     obtained_at: datetime | None
     expires_at: datetime | None
+    checked_at: datetime | None = None  # last token check that got an answer
+    rejected_at: datetime | None = None  # the broker refused the token (valid is then False)
+    check_detail: str | None = None
+    early: bool = False  # Kite login during the morning reset window: Zerodha may cancel it
 
 
 def _needs_key(settings: Settings | None, field: str | None) -> bool:
@@ -88,11 +94,35 @@ async def feed_status(redis: Redis) -> dict[str, str | None]:
     }
 
 
-async def broker_status(session: AsyncSession, broker: str, now: datetime) -> BrokerStatus:
+async def broker_status(
+    session: AsyncSession, broker: str, now: datetime, cfg: AppConfig | None = None
+) -> BrokerStatus:
     row = await market_repo.broker_session_status(session, broker)
     if row is None:
         return BrokerStatus(broker, False, None, None, None)
-    return BrokerStatus(broker, row.expires_at > now, row.user_id, row.obtained_at, row.expires_at)
+    live = row.expires_at > now
+    early = (
+        broker == "kite" and live and cfg is not None
+        and broker_check.early_login(row.obtained_at, cfg.guard.kite_safe_login_after)
+    )  # fmt: skip
+    return BrokerStatus(
+        broker, live and row.rejected_at is None, row.user_id, row.obtained_at, row.expires_at,
+        row.checked_at, row.rejected_at if live else None, row.check_detail, bool(early),
+    )  # fmt: skip
+
+
+async def check_broker_token(
+    sessions: async_sessionmaker[AsyncSession], settings: Settings, cfg: AppConfig, broker: str, now: datetime
+) -> CheckResult:
+    """Ask the broker whether the stored token still works, and record the answer."""
+    if not broker_configured(settings, broker):
+        return CheckResult(broker, "none")
+    store = SessionStore(sessions, TokenCipher(settings.token_key.get_secret_value()))
+    return await broker_check.check_token(store, settings, cfg, broker, now)
+
+
+def early_login(at: datetime, cfg: AppConfig) -> bool:
+    return broker_check.early_login(at, cfg.guard.kite_safe_login_after)
 
 
 def broker_configured(settings: Settings, broker: str) -> bool:

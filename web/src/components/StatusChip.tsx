@@ -5,7 +5,7 @@ type Tone = "success" | "warning" | "info" | "error" | "default";
 const TONE: Record<string, Tone> = {
   ok: "success", up: "success", valid: "success", running: "success",
   failing: "warning", degraded: "warning", "needs key": "info", unknown: "default", disabled: "default",
-  stale: "error", down: "error", expired: "error", missing: "error", failed: "error",
+  stale: "error", down: "error", expired: "error", missing: "error", failed: "error", rejected: "error",
 };
 
 const pulse = keyframes`

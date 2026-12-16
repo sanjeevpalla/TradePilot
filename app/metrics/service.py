@@ -208,7 +208,7 @@ async def evaluate_kill_switch(s: AsyncSession, cfg: AppConfig, now: datetime) -
     if reason is None:
         return None
     await repo.add_state(s, ts=now, paused=True, reason=reason, rolling=rolling)
-    log.warning("kill switch: cards paused", extra={"reason": reason, "alert": True})
+    log.warning("kill switch: cards paused", extra={"reason": reason, "alert": True, "notify": False})
     return reason
 
 

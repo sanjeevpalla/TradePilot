@@ -787,8 +787,14 @@ class GuardConfig(_Strict):
     llm_baseline_days: int = 30  # ... against the average over this many days
     llm_ratio: float = 2.0  # alert when a failure rate reaches this multiple of its average
     llm_min_rate: float = 0.05  # and is at least this (a 0% average would alert on one failure)
+    broker_check_every_min: float = 10  # token check (profile call) on trading days from 06:00 to the close
+    kite_safe_login_after: time = time(7, 30)  # a Kite login from 06:00 to this may be cancelled by Zerodha
+    ingestor_stale_s: float = 180  # no ingestor heartbeat (every 30 s) for this long -> alert
+    api_health_url: str = "http://api:8000/healthz"  # checked by the delivery worker
+    delivery_stale_s: float = 180  # checked by the API: the delivery worker sends every other alert
+    log_alert_repeat_min: float = 60  # the same alert-flagged log message at most this often on Telegram
 
-    _hhmm = field_validator("kite_reminder_at", mode="before")(_parse_hhmm)
+    _hhmm = field_validator("kite_reminder_at", "kite_safe_login_after", mode="before")(_parse_hhmm)
 
 
 class EvaluationConfig(_Strict):

@@ -1,7 +1,8 @@
 """Broker access tokens, encrypted at rest with Fernet (HLD §12).
 
 Both Kite and Fyers tokens are treated as valid until 06:00 IST on the day after login (Kite's documented
-expiry); the stream also re-checks validity with a profile call, so an early expiry is detected.
+expiry). A broker can cancel a token before that, so it is also checked during the day (``broker_check``)
+and a refusal is recorded on the stored row: the next login is a new row.
 """
 
 from __future__ import annotations
@@ -45,6 +46,8 @@ class ValidSession:
     access_token: str
     user_id: str | None
     expires_at: datetime
+    session_id: int | None = None
+    obtained_at: datetime | None = None
 
 
 class SessionStore:
@@ -65,4 +68,14 @@ class SessionStore:
             row = await market_repo.latest_broker_session(s, broker, now)
         if row is None:
             return None
-        return ValidSession(self._cipher.decrypt(row.access_token_enc), row.user_id, row.expires_at)
+        return ValidSession(
+            self._cipher.decrypt(row.access_token_enc), row.user_id, row.expires_at, row.id, row.obtained_at
+        )
+
+    async def record_check(
+        self, session_id: int | None, now: datetime, rejected: bool, detail: str | None = None
+    ) -> None:
+        if session_id is None:
+            return
+        async with self._sessions.begin() as s:
+            await market_repo.record_broker_check(s, session_id, now, rejected, detail)

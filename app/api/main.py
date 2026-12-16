@@ -5,6 +5,8 @@ Routers are thin and call module services only; the API never runs the pipeline 
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request
@@ -39,6 +41,7 @@ from app.core.config import Settings, load_config
 from app.core.logging import setup_logging
 from app.db.repos import reference as ref_repo
 from app.db.session import make_engine, make_sessionmaker
+from app.delivery.watchdog import run_watchdog
 from app.ingest.calendar import TradingCalendar
 from app.metrics import exporter
 
@@ -46,7 +49,7 @@ from app.metrics import exporter
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = Settings()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.redis_url)
     loaded = load_config(settings.config_path)
     engine = make_engine(settings.database_url)
     sessions = make_sessionmaker(engine)
@@ -55,7 +58,11 @@ async def lifespan(app: FastAPI):
     async with sessions() as s:
         await ref_repo.load_calendar(s, calendar, loaded.config.calendar.segment)
     app.state.tp = AppState(settings, loaded, sessions, redis, SystemClock(), calendar, LoginThrottle())
+    dog = asyncio.create_task(run_watchdog(redis, loaded.config, settings, SystemClock()), name="watchdog")
     yield
+    dog.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await dog
     await redis.aclose()
     await engine.dispose()
 

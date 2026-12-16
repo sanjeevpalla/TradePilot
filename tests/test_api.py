@@ -314,6 +314,36 @@ async def test_broker_login_round_trip(client, monkeypatch):
     assert parse_qs(urlsplit(r.headers["location"]).query)["login"] == ["error"]
 
 
+async def test_broker_early_login_and_token_check(client, monkeypatch):
+    from app.ingest import service as ingest_service
+
+    assert (await client.post("/api/v1/broker/kite/check")).status_code == 401
+    await _sign_in(client)
+    _with_kite_keys()
+    url = (await client.post("/api/v1/broker/kite/login")).json()["url"]
+    state = parse_qs(parse_qs(urlsplit(url).query)["redirect_params"][0])["state"][0]
+
+    async def early_exchange(settings, cfg, sessions, broker, code, now):
+        return broker_login.LoginResult(broker, "AB1234", datetime(2030, 1, 1, tzinfo=UTC), early=True)
+
+    monkeypatch.setattr(broker_login, "exchange", early_exchange)
+    r = await client.get("/api/v1/broker/kite/callback", params={"request_token": "rt", "state": state})
+    assert parse_qs(urlsplit(r.headers["location"]).query)["early"] == ["1"]
+
+    async def fake_check(sessions, settings, cfg, broker, now):
+        return ingest_service.CheckResult(broker, "rejected", "Incorrect `api_key` or `access_token`.")
+
+    monkeypatch.setattr(ingest_service, "check_broker_token", fake_check)
+    r = await client.post("/api/v1/broker/kite/check")
+    assert r.status_code == 200
+    assert r.json() == {
+        "broker": "kite",
+        "status": "rejected",
+        "detail": "Incorrect `api_key` or `access_token`.",
+    }
+    assert (await client.post("/api/v1/broker/zerodha/check")).status_code == 422
+
+
 def test_cards_websocket_needs_sign_in():
     from fastapi.testclient import TestClient
     from starlette.websockets import WebSocketDisconnect

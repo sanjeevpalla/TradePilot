@@ -99,6 +99,10 @@ class BrokerSession(Base):
     access_token_enc: Mapped[str] = mapped_column(Text)
     obtained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # token check (HLD §11): a profile call during the day; a broker can cancel a token before it expires
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_detail: Mapped[str | None] = mapped_column(Text)
 
 
 class TradingCalendar(Base):

@@ -46,6 +46,16 @@ class BrokerSessionStatus(BaseModel):
     user_id: str | None
     obtained_at: datetime | None
     expires_at: datetime | None
+    checked_at: datetime | None = None  # last token check that got an answer from the broker
+    rejected_at: datetime | None = None  # the broker refused the token: log in again (valid is False)
+    check_detail: str | None = None
+    early: bool = False  # Kite login during Zerodha's 06:00 reset window: it may be cancelled
+
+
+class BrokerCheckOut(BaseModel):
+    broker: str
+    status: Literal["ok", "rejected", "error", "none"]  # none: no stored token; error: no answer
+    detail: str | None
 
 
 class BrokerLoginStart(BaseModel):

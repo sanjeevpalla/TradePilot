@@ -4,7 +4,12 @@ Checked once a minute by the delivery worker:
 - a news source or dataset stale;
 - the Kite live feed down during market hours;
 - Kite not logged in at ``kite_login_check_at`` (09:00) on a trading day;
-- a worker heartbeat lost (gatekeeper, Researcher, Global Analyst, strategy);
+- a Kite or Fyers token refused by the broker (the token check, or the live feed): log in again;
+- a worker heartbeat lost (gatekeeper, Researcher, Global Analyst, strategy), the ingestor's heartbeat
+  lost, the API not answering;
+- the database backup failed or stale (sent by the API, which reads the backup status);
+- the delivery worker itself down (sent by the API's watchdog: the worker cannot report its own death);
+- any alert-flagged log record from a service (``app.core.logging``), the same one at most hourly;
 - No-Trade Day: the market bias is risk-off at ``no_trade_day_at`` (09:20).
 
 Failure handling (HLD §11, milestone 12), from ``health_problems``:
@@ -22,12 +27,15 @@ Each is announced once when it starts and once when it ends.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import html
+import json
 from datetime import datetime, time, timedelta
 
 from redis.asyncio import Redis
 
 from app.core.config import GuardConfig
+from app.core.logging import LOG_ALERTS_KEY
 from app.db.repos.health import LlmRates
 
 BAD_KEY = "tg:bad"  # Redis hash: problem key -> text, the problems already announced
@@ -44,8 +52,14 @@ def problems(
     market_open: time,
     market_close: time,
     kite_check_at: time,
+    rejected: dict[str, str | None] | None = None,
+    ingestor_age_s: float | None = None,
+    ingestor_stale_s: float = 180,
+    api_error: str | None = None,
+    dashboard_url: str = "",
 ) -> dict[str, str]:
-    """Problem key -> message, for what is wrong now."""
+    """Problem key -> message, for what is wrong now. ``rejected``: broker -> the broker's refusal, for a
+    stored token the broker no longer accepts."""
     out: dict[str, str] = {}
     for s in sources:
         if s.get("status") == "stale":
@@ -62,8 +76,25 @@ def problems(
             "Kite live feed is down: running on the <b>Fyers backup</b> (news stocks only; "
             "cards for other stocks wait for Kite)"
         )
-    if trading_day and kite_check_at <= local.time() <= market_close and not kite_logged_in:
+    where = f" ({html.escape(dashboard_url)}/system)" if dashboard_url else ""
+    for broker, detail in (rejected or {}).items():
+        name = "Kite" if broker == "kite" else "Fyers"
+        out[f"broker:{broker}"] = (
+            f"{name} <b>token rejected</b>" + (f" ({html.escape(str(detail)[:150])})" if detail else "")
+            + f": log in to {name} again on the System page{where}"
+            + (". No live market data and no cards until then" if broker == "kite" else
+               ". No Fyers backup feed until then")
+        )  # fmt: skip
+    check_time = kite_check_at <= local.time() <= market_close
+    if trading_day and check_time and not kite_logged_in and "kite" not in (rejected or {}):
         out["broker:kite"] = "Kite is <b>not logged in</b>: open the dashboard and log in (System page)"
+    if ingestor_age_s is not None and ingestor_age_s > ingestor_stale_s:
+        out["worker:ingestor"] = (
+            f"ingestor is <b>down</b> (no heartbeat for {ingestor_age_s / 60:.0f} min): "
+            "no news, no market data"
+        )
+    if api_error:
+        out["api"] = f"API is <b>not answering</b> ({html.escape(api_error[:150])}): the dashboard is down"
     for name, st in workers.items():
         if st == "down":
             out[f"worker:{name}"] = f"{html.escape(name)} worker is <b>down</b> (no heartbeat)"
@@ -142,6 +173,57 @@ def event_calendar_problems(events, now, warn_days: int) -> dict[str, str]:
     }
 
 
+def backup_problems(backup: dict) -> dict[str, str]:
+    """The backup container's last result (sent by the API, which has the backup volume)."""
+    st = backup.get("status")
+    if st == "failed":
+        err = f": {html.escape(str(backup['error'])[:200])}" if backup.get("error") else ""
+        return {"backup": f"database backup <b>failed</b>{err}"}
+    if st == "stale":
+        return {"backup": "database backup is <b>stale</b>: no good backup for over a day"}
+    return {}
+
+
+def delivery_problems(beat_age_s: float | None, stale_s: float) -> dict[str, str]:
+    """The API's watchdog for the delivery worker (unknown when it never ran: nothing to say)."""
+    if beat_age_s is not None and beat_age_s > stale_s:
+        return {
+            "worker:delivery": (
+                f"pipeline worker is <b>down</b> (no heartbeat for {beat_age_s / 60:.0f} min): "
+                "no news processing, no cards and no other alerts until it is back"
+            )
+        }
+    return {}
+
+
+def log_alert_text(item: dict) -> str:
+    parts = str(item.get("logger") or "").split(".")
+    service = parts[1] if len(parts) > 1 and parts[0] == "app" else (parts[0] or "service")
+    err = f"\n<code>{html.escape(str(item['error'])[:300])}</code>" if item.get("error") else ""
+    return f"⚠️ <b>{html.escape(service)}</b>: {html.escape(str(item.get('msg') or '')[:300])}{err}"
+
+
+def log_alert_key(item: dict) -> str:
+    raw = f"{item.get('logger')}|{item.get('msg')}"
+    return "log:" + hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+async def take_log_alerts(redis: Redis) -> list[dict]:
+    """The queued alert-flagged log records, removed from the queue."""
+    try:
+        pipe = redis.pipeline()
+        pipe.lrange(LOG_ALERTS_KEY, 0, -1)
+        pipe.delete(LOG_ALERTS_KEY)
+        raw, _ = await pipe.execute()
+    except Exception:
+        return []
+    out = []
+    for r in raw or []:
+        with contextlib.suppress(ValueError, TypeError):
+            out.append(json.loads(r))
+    return out
+
+
 def kite_reminder_text(dashboard_url: str) -> str:
     return (
         "🔑 Kite is <b>not logged in</b> yet: no cards without a session. Log in on the System page: "
@@ -153,19 +235,19 @@ def gap_text(symbol: str, reason: str) -> str:
     return f"⚠️ <b>{html.escape(symbol)}</b>: {html.escape(reason)}"
 
 
-async def transitions(redis: Redis, now_bad: dict[str, str]) -> list[str]:
-    """Messages for problems that started or ended since the last check."""
+async def transitions(redis: Redis, now_bad: dict[str, str], key: str = BAD_KEY) -> list[str]:
+    """Messages for problems that started or ended since the last check (``key``: one hash per checker)."""
     try:
-        before = await redis.hgetall(BAD_KEY)
+        before = await redis.hgetall(key)
     except Exception:
         return []
     msgs = [f"⚠️ {text}" for k, text in now_bad.items() if k not in before]
     msgs += [f"✅ recovered: {text}" for k, text in before.items() if k not in now_bad]
     with contextlib.suppress(Exception):
         pipe = redis.pipeline()
-        pipe.delete(BAD_KEY)
+        pipe.delete(key)
         if now_bad:
-            pipe.hset(BAD_KEY, mapping=now_bad)
+            pipe.hset(key, mapping=now_bad)
         await pipe.execute()
     return msgs
 
@@ -176,6 +258,7 @@ def no_trade_day_text(reasons: list[str] | None) -> str:
 
 
 __all__ = [
-    "BAD_KEY", "event_calendar_problems", "gap_text", "health_problems", "kite_reminder_text",
-    "no_trade_day_text", "problems", "special_session_problems", "transitions",
+    "BAD_KEY", "backup_problems", "delivery_problems", "event_calendar_problems", "gap_text",
+    "health_problems", "kite_reminder_text", "log_alert_key", "log_alert_text", "no_trade_day_text",
+    "problems", "special_session_problems", "take_log_alerts", "transitions",
 ]  # fmt: skip

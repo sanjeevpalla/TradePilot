@@ -34,6 +34,7 @@ from app.core.config import AppConfig
 from app.db.repos import datasets as datasets_repo
 from app.db.repos import market as market_repo
 from app.ingest import fyers_stream
+from app.ingest.broker_check import mark_rejected
 from app.ingest.calendar import TradingCalendar
 from app.ingest.candles import (
     INTERVAL_MINUTES,
@@ -561,7 +562,7 @@ async def _run_kite(
                 no_session_alerted = today
                 log.error(
                     "No Kite session: no market data and no cards. Run: python -m app.ingest.login kite",
-                    extra={"alert": True},
+                    extra={"alert": True, "notify": False},  # Telegram: the 08:30 reminder, 09:00 alert
                 )
             await ksink.set_feed_status("down", "no kite session")
             await _sleep(stop, 60)
@@ -589,10 +590,11 @@ async def _run_kite(
             if dropped:
                 await ksink.set_feed_status("down", "reconnecting")
         except (KiteAuthError, KiteTokenError) as e:
-            log.error(
+            log.error(  # Telegram: the broker check alert (the refusal is recorded on the login)
                 "Kite token rejected; log in again: python -m app.ingest.login kite",
-                extra={"alert": True, "error": str(e)},
+                extra={"alert": True, "notify": False, "error": str(e)},
             )
+            await mark_rejected(store, sess.session_id, clock.now(), str(e))
             await ksink.set_feed_status("down", "kite token rejected")
             await _sleep(stop, 60)
             continue
@@ -762,8 +764,9 @@ async def run_fyers_backup(
         if sess is None:
             if no_login_day != arb.day:
                 no_login_day = arb.day
-                log.error(
-                    "Kite live feed down and no Fyers login today: no backup feed", extra={"alert": True}
+                log.error(  # Telegram: the feed-down alert
+                    "Kite live feed down and no Fyers login today: no backup feed",
+                    extra={"alert": True, "notify": False},
                 )
             await fsink.set_feed_status("down", "no Fyers login")
             await _sleep(stop, 5)
@@ -798,8 +801,9 @@ async def run_fyers_backup(
         except FyersTokenError as e:
             log.error(
                 "Fyers token rejected: no backup feed; log in to Fyers again",
-                extra={"alert": True, "error": str(e)},
+                extra={"alert": True, "notify": False, "error": str(e)},
             )
+            await mark_rejected(store, sess.session_id, clock.now(), str(e))
             await fsink.set_feed_status("down", "Fyers token rejected")
             await _sleep(stop, 60)
             continue

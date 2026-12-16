@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Paper, Stack, Table, TableBody,
   TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from "@mui/material";
 import LoginIcon from "@mui/icons-material/Login";
+import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { api, unwrap, type Schemas } from "../api/client";
 import { useHealth } from "../components/Layout";
@@ -39,10 +40,29 @@ function useBrokerLogin() {
   });
 }
 
+/** Asks the broker now whether the stored token still works (the worker also checks every 10 min). */
+function useTokenCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (broker: Broker) =>
+      unwrap(await api.POST("/api/v1/broker/{broker}/check", { params: { path: { broker } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["health"] }),
+  });
+}
+
+const CHECK_TEXT: Record<string, string> = {
+  ok: "Token works.",
+  rejected: "The broker refused the token: log in again.",
+  error: "No answer from the broker; try again in a minute.",
+  none: "No stored token to check.",
+};
+
 function BrokerTile({ b }: { b: Schemas["BrokerSessionStatus"] }) {
   const broker = b.broker as Broker;
   const login = useBrokerLogin();
-  const status = b.valid ? "valid" : b.obtained_at ? "expired" : "missing";
+  const check = useTokenCheck();
+  const live = b.expires_at != null && new Date(b.expires_at) > new Date();
+  const status = b.rejected_at ? "rejected" : b.valid ? "valid" : b.obtained_at ? "expired" : "missing";
   return (
     <Tile title={`${BROKER_NAME[broker]} login`}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
@@ -50,8 +70,28 @@ function BrokerTile({ b }: { b: Schemas["BrokerSessionStatus"] }) {
         {b.user_id && <Typography variant="body2">{b.user_id}</Typography>}
       </Stack>
       <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
-        {b.valid ? `valid until ${fmtIst(b.expires_at)}` : BROKER_USE[broker]}
+        {b.rejected_at
+          ? `refused by ${BROKER_NAME[broker]} ${fmtAgo(b.rejected_at)}`
+          : b.valid
+            ? `valid until ${fmtIst(b.expires_at)}`
+            : BROKER_USE[broker]}
       </Typography>
+      {live && b.checked_at && !b.rejected_at && (
+        <Typography variant="caption" sx={{ display: "block", opacity: 0.6 }}>
+          token checked {fmtAgo(b.checked_at)}
+        </Typography>
+      )}
+      {b.rejected_at && b.check_detail && (
+        <Typography variant="caption" sx={{ display: "block", opacity: 0.6 }}>
+          {b.check_detail}
+        </Typography>
+      )}
+      {b.early && !b.rejected_at && (
+        <Alert severity="warning" sx={{ mt: 1, py: 0 }}>
+          Logged in during Zerodha's 06:00 reset window: it may cancel this token. If it does, you get a
+          Telegram alert; logging in again after 07:30 avoids it.
+        </Alert>
+      )}
       <Tooltip title={b.configured ? "" : `Add the ${BROKER_NAME[broker]} API keys to .env first`}>
         <span>
           <Button
@@ -66,6 +106,29 @@ function BrokerTile({ b }: { b: Schemas["BrokerSessionStatus"] }) {
           </Button>
         </span>
       </Tooltip>
+      {live && (
+        <Button
+          size="small"
+          variant="text"
+          startIcon={<VerifiedUserOutlinedIcon />}
+          sx={{ mt: 1, ml: 1 }}
+          disabled={check.isPending}
+          onClick={() => check.mutate(broker)}
+        >
+          {check.isPending ? "Checking…" : "Check now"}
+        </Button>
+      )}
+      {check.data && (
+        <Alert severity={check.data.status === "ok" ? "success" : check.data.status === "error" ? "info" : "error"}
+          sx={{ mt: 1, py: 0 }}>
+          {CHECK_TEXT[check.data.status]}
+        </Alert>
+      )}
+      {check.error && (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {check.error.message}
+        </Alert>
+      )}
       {login.error && (
         <Alert severity="error" sx={{ mt: 1 }}>
           {login.error.message}
@@ -222,10 +285,19 @@ function LoginResult() {
   const broker = BROKER_NAME[params.get("broker") as Broker] ?? params.get("broker");
   const clear = () => setParams({}, { replace: true });
   return result === "ok" ? (
-    <Alert severity="success" onClose={clear}>
-      {broker} login stored{params.get("user") ? ` for ${params.get("user")}` : ""}. It is valid until 06:00
-      IST tomorrow; the market feed picks it up within a minute.
-    </Alert>
+    <Stack spacing={1}>
+      <Alert severity="success" onClose={clear}>
+        {broker} login stored{params.get("user") ? ` for ${params.get("user")}` : ""}. It is valid until 06:00
+        IST tomorrow; the market feed picks it up within a minute.
+      </Alert>
+      {params.get("early") === "1" && (
+        <Alert severity="warning">
+          You logged in before 07:30 IST, during Zerodha's 06:00 token reset. Zerodha sometimes cancels tokens
+          made then. TradePilot checks the token every 10 minutes and alerts on Telegram if it stops working;
+          to be safe, log in again after 07:30.
+        </Alert>
+      )}
+    </Stack>
   ) : (
     <Alert severity="error" onClose={clear}>
       {broker} login failed: {params.get("detail") ?? "unknown error"}

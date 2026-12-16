@@ -93,7 +93,7 @@ async def run_strategy(
                 info["guard"] = guard
             log.info("pipeline run", extra=info | {"ms": run.duration_ms})
         except Exception:
-            log.exception("pipeline run failed", extra={"alert": True})
+            log.exception("pipeline run failed", extra={"alert": True, "notify": False})  # pipeline:failing
         finally:
             with contextlib.suppress(Exception):
                 await redis.delete(LOCK_KEY)

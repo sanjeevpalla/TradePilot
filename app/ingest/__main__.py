@@ -62,7 +62,7 @@ async def refresh_calendar(
 
 async def main() -> None:
     settings = Settings()
-    setup_logging(settings.log_level)
+    setup_logging(settings.log_level, settings.redis_url)
     loaded = load_config(settings.config_path)
     cfg = loaded.config
     clock = SystemClock()

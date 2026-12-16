@@ -1,7 +1,7 @@
 """Source health (HLD §5.1.4): N consecutive failures mark a source stale and raise an alert.
 
 State is kept in memory and mirrored to Redis ``health:{source}`` for the API and dashboard.
-Alerts are ERROR logs for now; the notifier (Telegram) subscribes to them in a later milestone.
+A stale source is sent to Telegram by the delivery worker's alert check (on a transition).
 """
 
 from __future__ import annotations
@@ -47,7 +47,13 @@ class HealthTracker:
             s.status = "stale"
             log.error(
                 "source stale",
-                extra={"source": source, "failures": s.failures, "error": error, "alert": True},
+                extra={
+                    "source": source,
+                    "failures": s.failures,
+                    "error": error,
+                    "alert": True,
+                    "notify": False,
+                },  # fmt: skip
             )
         elif s.status != "stale":
             s.status = "failing"

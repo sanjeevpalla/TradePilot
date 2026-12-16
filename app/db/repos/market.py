@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -427,6 +427,18 @@ async def candles_range(
         stmt = stmt.where(Candle.ts <= end)
     rows = (await session.scalars(stmt.order_by(Candle.ts.desc()).limit(limit))).all()
     return await adjusted(session, list(reversed(rows)), end or datetime.now(IST))
+
+
+async def record_broker_check(
+    session: AsyncSession, session_id: int, now: datetime, rejected: bool, detail: str | None = None
+) -> None:
+    """Result of a token check: refused by the broker (``rejected``) or working. A new login is a new row."""
+    values: dict = {"checked_at": now, "check_detail": detail}
+    values["rejected_at"] = now if rejected else None
+    stmt = update(BrokerSession).where(BrokerSession.id == session_id)
+    if rejected:  # keep the first refusal time
+        values["rejected_at"] = func.coalesce(BrokerSession.rejected_at, now)
+    await session.execute(stmt.values(**values))
 
 
 async def broker_session_status(session: AsyncSession, broker: str) -> BrokerSession | None:

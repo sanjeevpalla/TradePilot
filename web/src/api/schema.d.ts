@@ -140,6 +140,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/broker/{broker}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Token
+         * @description Ask the broker now whether the stored token still works (the worker also checks every few min).
+         */
+        post: operations["check_token_api_v1_broker__broker__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/news": {
         parameters: {
             query?: never;
@@ -1291,6 +1311,18 @@ export interface components {
                 };
             };
         };
+        /** BrokerCheckOut */
+        BrokerCheckOut: {
+            /** Broker */
+            broker: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "rejected" | "error" | "none";
+            /** Detail */
+            detail: string | null;
+        };
         /** BrokerLoginStart */
         BrokerLoginStart: {
             /** Url */
@@ -1310,6 +1342,17 @@ export interface components {
             obtained_at: string | null;
             /** Expires At */
             expires_at: string | null;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Rejected At */
+            rejected_at?: string | null;
+            /** Check Detail */
+            check_detail?: string | null;
+            /**
+             * Early
+             * @default false
+             */
+            early: boolean;
         };
         /**
          * BrokerTradeOut
@@ -3523,6 +3566,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrokerLoginStart"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_token_api_v1_broker__broker__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                broker: "kite" | "fyers";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerCheckOut"];
                 };
             };
             /** @description Validation Error */
