@@ -430,12 +430,39 @@ at 01:30, it backs up as soon as it starts again. Each dump is checked by readin
 newest dumps plus one per month for 6 months. The System page shows the last good backup; one older than 26 h,
 or a failed one, marks health as degraded.
 
-**Keep a copy off this disk.** A backup on the same drive is lost with it. In `.env`, set `TP_BACKUP_DIR` to
-another physical disk or a folder that OneDrive / Google Drive syncs, e.g. `TP_BACKUP_DIR=E:/TradePilotBackups`,
-then run `docker compose up -d backup api`.
+**Off-site copy (Google Drive, encrypted).** A backup on the same PC is lost with it. Set up once, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\offsite_setup.ps1
+```
+
+First make your own Google sign-in client (free, once; rclone's shared one is rate-limited):
+
+1. https://console.cloud.google.com → create a project (e.g. `TradePilot backup`).
+2. APIs & Services → Library → **Google Drive API** → Enable.
+3. Google Auth Platform (OAuth consent screen) → Get started: app name `TradePilot backup`, your email,
+   audience **External** → Create. Under **Audience**, click **Publish app** (in "Testing" Google expires the
+   sign-in after 7 days; `drive.file` needs no Google review).
+4. Clients → Create client → type **Desktop app** → Create. Keep the client ID and secret for the script.
+
+The script asks for the client ID and secret. It installs rclone if needed, signs in to Google in your browser (rclone can only see the files it creates),
+and writes `./rclone/rclone.conf` (git-ignored) with an encrypted folder, `TradePilot-backups` in your Drive.
+**Save the two passwords from `./rclone/RECOVERY-KEYS.txt` in your password manager**: without them the copies
+cannot be read. Within 5 minutes the `backup` container copies the newest dump; then after every nightly
+backup. Each copy is encrypted before it leaves the PC and checked against the dump (`rclone cryptcheck`).
+Off-site keeps 30 daily dumps plus one per month for 24 months (`TP_OFFSITE_KEEP_DAILY` /
+`TP_OFFSITE_KEEP_MONTHLY`). A failed copy is retried every 30 min; two failures in a row, or no copy of last
+night's backup, send a Telegram alert. The System page shows the off-site copy under the backup.
+
+Restore on a new PC: clone TradePilot, copy `.env`, run `scripts\offsite_setup.ps1 -Recover` (it asks for the
+two passwords), then `docker compose run --rm backup fetch` (the newest copy, or name one from
+`docker compose run --rm backup offsite-list`) and restore it as below.
+
+You can also point `TP_BACKUP_DIR` at another physical disk, e.g. `TP_BACKUP_DIR=E:/TradePilotBackups`.
 
 ```bash
 docker compose run --rm backup now                                  # back up now
+docker compose run --rm backup offsite                              # copy the newest dump off-site now
 docker compose run --rm backup restore tradepilot_YYYYMMDD_HHMM.dump  # into a scratch DB, tradepilot_restore
 # Replace the live database (stops recording while it runs):
 docker compose stop ingestor api
@@ -471,7 +498,8 @@ npm run gen:api                             # after any API change: regenerate s
 | `app/ingest/candles.py`, `market_data.py` | Tick → candle building, resampling, live service, supervisor, EOD jobs |
 | `app/ingest/login.py`, `backfill.py` | Daily login and history backfill commands |
 | `app/ingest/jobs.py`, `datasets.py` | Dataset scheduler (interval or daily slots, retries, catch-up) and registry |
-| `scripts/pg_backup.py` | Nightly database backup, rotation and restore (runs in the `backup` container) |
+| `scripts/pg_backup.py` | Nightly database backup, rotation, off-site copy and restore (runs in the `backup` container) |
+| `scripts/offsite_setup.ps1` | One-time set-up of the encrypted off-site copy in Google Drive (rclone) |
 | `app/ingest/catchup.py`, `option_repair.py`, `run_log.py` | Outage recovery: RSS catch-up from sitemaps / Google News, option-chain rebuild from Kite, ingestor heartbeat |
 | `app/ingest/exchange_data.py`, `option_chain.py`, `macro.py`, `extra_sources.py` | Milestone 3 parsers and datasets |
 | `config/aliases.yaml`, `config/filing_categories.yaml` | Company aliases and filing category → event type; part of the `config_version` |

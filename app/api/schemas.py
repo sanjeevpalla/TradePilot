@@ -62,12 +62,24 @@ class BrokerLoginStart(BaseModel):
     url: str  # the broker's own login page; the browser goes there and comes back to the callback
 
 
+class OffsiteStatus(BaseModel):
+    """The encrypted off-site copy of the nightly dump (Google Drive via rclone)."""
+
+    status: Literal["ok", "stale", "failed", "off", "unknown"]  # off: not set up (no rclone.conf)
+    last_ok_at: datetime | None  # when the newest dump copied off-site was taken
+    file: str | None
+    error: str | None
+    kept: int | None  # dumps off-site
+    failures: int = 0  # failed attempts in a row
+
+
 class BackupStatus(BaseModel):
     status: Literal["ok", "stale", "failed", "unknown"]  # unknown: no backup container / no status yet
     last_ok_at: datetime | None
     file: str | None
     size_bytes: int | None
     error: str | None
+    offsite: OffsiteStatus
 
 
 class GatekeeperStatus(BaseModel):

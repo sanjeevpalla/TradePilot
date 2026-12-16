@@ -231,6 +231,32 @@ async def dataset_tables(session: AsyncSession) -> list[dict[str, Any]]:
 
 
 BACKUP_STALE_AFTER = timedelta(hours=26)  # nightly backup plus slack
+OFFSITE_STALE_AFTER = timedelta(hours=28)  # the nightly dump's age once copied: the upload follows it
+
+
+def _offsite_status(o: dict | None, now: datetime) -> dict[str, Any]:
+    """The off-site copy: ok, stale, failed, off (not set up) or unknown (older backup container)."""
+    if not o:
+        return {
+            "status": "unknown",
+            "last_ok_at": None,
+            "file": None,
+            "error": None,
+            "kept": None,
+            "failures": 0,
+        }
+    last_ok = datetime.fromisoformat(o["last_ok_at"]) if o.get("last_ok_at") else None
+    status = o.get("status", "unknown")
+    if status == "ok" and (last_ok is None or now - last_ok > OFFSITE_STALE_AFTER):
+        status = "stale"
+    return {
+        "status": status,
+        "last_ok_at": last_ok,
+        "file": o.get("file"),
+        "error": o.get("error"),
+        "kept": o.get("kept"),
+        "failures": int(o.get("failures") or 0),
+    }
 
 
 def backup_status(settings: Settings, now: datetime) -> dict[str, Any]:
@@ -238,7 +264,14 @@ def backup_status(settings: Settings, now: datetime) -> dict[str, Any]:
     try:
         data = json.loads(settings.backup_status_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"status": "unknown", "last_ok_at": None, "file": None, "size_bytes": None, "error": None}
+        return {
+            "status": "unknown",
+            "last_ok_at": None,
+            "file": None,
+            "size_bytes": None,
+            "error": None,
+            "offsite": _offsite_status(None, now),
+        }
     last_ok = datetime.fromisoformat(data["last_ok_at"]) if data.get("last_ok_at") else None
     status = data.get("status", "unknown")
     if status == "ok" and (last_ok is None or now - last_ok > BACKUP_STALE_AFTER):
@@ -249,6 +282,7 @@ def backup_status(settings: Settings, now: datetime) -> dict[str, Any]:
         "file": data.get("file"),
         "size_bytes": data.get("size_bytes"),
         "error": data.get("error"),
+        "offsite": _offsite_status(data.get("offsite"), now),
     }
 
 

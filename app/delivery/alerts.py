@@ -187,9 +187,18 @@ def backup_problems(backup: dict) -> dict[str, str]:
     if st == "failed":
         err = f": {html.escape(str(backup['error'])[:200])}" if backup.get("error") else ""
         return {"backup": f"database backup <b>failed</b>{err}"}
+    out: dict[str, str] = {}
     if st == "stale":
-        return {"backup": "database backup is <b>stale</b>: no good backup for over a day"}
-    return {}
+        out["backup"] = "database backup is <b>stale</b>: no good backup for over a day"
+    off = backup.get("offsite") or {}
+    if off.get("status") == "failed" and int(off.get("failures") or 0) >= 2:  # one retry first, 30 min later
+        err = f": {html.escape(str(off['error'])[:200])}" if off.get("error") else ""
+        out["backup:offsite"] = f"off-site backup copy (Google Drive) <b>failed</b>{err}"
+    elif off.get("status") == "stale" and st == "ok":
+        out["backup:offsite"] = (
+            "off-site backup copy (Google Drive) is <b>stale</b>: last night's backup was not copied"
+        )
+    return out
 
 
 def delivery_problems(beat_age_s: float | None, stale_s: float) -> dict[str, str]:

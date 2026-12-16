@@ -114,6 +114,9 @@ async def render(
 
     backup = ingest.backup_status(settings, now)
     g("tp_backup_ok", "Last nightly backup good and fresh").set(int(backup["status"] == "ok"))
+    g("tp_backup_offsite_ok", "Last off-site copy good and fresh (off: not set up)").set(
+        int(backup["offsite"]["status"] == "ok")
+    )
     if backup["last_ok_at"] is not None:
         g("tp_backup_age_seconds", "Seconds since the last good backup").set(
             _age(now, backup["last_ok_at"]) or 0

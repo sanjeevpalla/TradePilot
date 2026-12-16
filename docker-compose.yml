@@ -41,7 +41,8 @@ services:
   # checked after writing; 14 nightly + 6 monthly kept. Runs at start if the last backup is over 24 h old.
   # Restore: docker compose run --rm backup restore <file> [--into DB] [--replace]
   backup:
-    image: timescale/timescaledb-ha:pg16   # same image as the database: matching pg_dump / pg_restore
+    build: {context: ., dockerfile: docker/backup.Dockerfile}   # the database's image + rclone
+    image: tradepilot-backup:latest
     entrypoint: ["python3", "/opt/tp/pg_backup.py"]
     command: ["serve"]
     environment:
@@ -52,9 +53,15 @@ services:
       TP_BACKUP_AT: ${TP_BACKUP_AT:-01:30}
       TP_BACKUP_KEEP_DAILY: ${TP_BACKUP_KEEP_DAILY:-14}
       TP_BACKUP_KEEP_MONTHLY: ${TP_BACKUP_KEEP_MONTHLY:-6}
+      # off-site copy (scripts/offsite_setup.ps1 writes ./rclone/rclone.conf; without it the copy is off)
+      TP_OFFSITE_REMOTE: ${TP_OFFSITE_REMOTE:-tpbackup:}
+      TP_OFFSITE_KEEP_DAILY: ${TP_OFFSITE_KEEP_DAILY:-30}
+      TP_OFFSITE_KEEP_MONTHLY: ${TP_OFFSITE_KEEP_MONTHLY:-24}
+      RCLONE_CONFIG: /config/rclone/rclone.conf
     volumes:
       - ./scripts/pg_backup.py:/opt/tp/pg_backup.py:ro
       - ${TP_BACKUP_DIR:-./backups}:/backups
+      - ./rclone:/config/rclone   # read-write: rclone saves the refreshed Google token here
     depends_on:
       postgres: {condition: service_healthy}
     restart: unless-stopped

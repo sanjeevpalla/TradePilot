@@ -543,6 +543,25 @@ export function SystemPage() {
               {h.backup.error}
             </Typography>
           )}
+          <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: "center" }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>Off-site</Typography>
+            <StatusChip status={h.backup.offsite.status} />
+          </Stack>
+          <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.8 }}>
+            {h.backup.offsite.status === "off"
+              ? "not set up: run scripts/offsite_setup.ps1 (encrypted copy to Google Drive)"
+              : h.backup.offsite.status === "unknown"
+                ? "no off-site result yet"
+                : h.backup.offsite.last_ok_at
+                  ? `Google Drive, encrypted: backup of ${fmtIst(h.backup.offsite.last_ok_at)}` +
+                    (h.backup.offsite.kept ? ` · ${h.backup.offsite.kept} copies kept` : "")
+                  : "no copy off-site yet"}
+          </Typography>
+          {h.backup.offsite.error && (
+            <Typography variant="body2" sx={{ mt: 0.5, color: "error.main" }}>
+              {h.backup.offsite.error}
+            </Typography>
+          )}
         </Tile>
       </Stack>
 

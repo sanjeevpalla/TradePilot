@@ -1243,6 +1243,7 @@ export interface components {
             size_bytes: number | null;
             /** Error */
             error: string | null;
+            offsite: components["schemas"]["OffsiteStatus"];
         };
         /**
          * BaselinesReport
@@ -2459,6 +2460,30 @@ export interface components {
             items: components["schemas"]["NewsOut"][];
             /** Next Before Id */
             next_before_id: number | null;
+        };
+        /**
+         * OffsiteStatus
+         * @description The encrypted off-site copy of the nightly dump (Google Drive via rclone).
+         */
+        OffsiteStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "stale" | "failed" | "off" | "unknown";
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** File */
+            file: string | null;
+            /** Error */
+            error: string | null;
+            /** Kept */
+            kept: number | null;
+            /**
+             * Failures
+             * @default 0
+             */
+            failures: number;
         };
         /** PerfCell */
         PerfCell: {
