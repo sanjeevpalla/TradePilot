@@ -834,6 +834,21 @@ vetoes:
   circuit_pct: 1.0
   rsi_long_max: 75
   rsi_short_min: 25
+  # Veto 9 (derivative OI; Long rules, Short is the mirror):
+  #  - futures short buildup (price down, OI up) since the previous close: reject (Spec v2);
+  #  - option writers against the trade: of the 10 strikes nearest the price (nearest expiry), today's OI
+  #    change leans >= 80% to calls written, and moved >= 5% of those strikes' OI. Reject when the futures
+  #    do not confirm the trade (long buildup or short covering), else conviction one step lower.
+  #    Option chain older than 45 min or missing (outage, replays before 2026-12): futures only.
+  #  - FII long share of index futures (participant OI, previous days) in the bottom 10% of its own last
+  #    60 trading days: conviction one step lower (market-wide context, never a reject). FIIs are short
+  #    index futures most days as a hedge (median long share ~20%), so only their own extremes count.
+  oc_max_age_min: 45
+  oc_strikes: 10
+  oc_tilt: 0.8
+  oc_min_activity: 0.05
+  fii_lookback_days: 60
+  fii_extreme_pct: 10
 
 # Learning loop (HLD §10.3): nothing changes automatically; the trader confirms reviews and approves changes.
 learning:

@@ -34,7 +34,7 @@ from app.reaction.service import reaction_as_of
 from app.research.service import sentiment_as_of
 from app.strategy.engine import DayState, Decision, TickerInput, decide, why_template
 from app.strategy.plan import battle_plan
-from app.strategy.vetoes import MarketState
+from app.strategy.vetoes import MarketState, OptionFlow, fii_positioning
 
 log = logging.getLogger("app.strategy")
 
@@ -74,7 +74,9 @@ async def market_state(session: AsyncSession, cfg: AppConfig, t: datetime, bias_
     ]
     if first:
         rng = (max(b.h for b in first) - min(b.l for b in first)) / first[0].o * 100
-    return MarketState(t, bias_label, day.stops, day.loss_r, adx, rng)
+    vc = cfg.vetoes
+    fii = fii_positioning(await market_repo.fii_index_long_share(session, today, vc.fii_lookback_days + 1))
+    return MarketState(t, bias_label, day.stops, day.loss_r, adx, rng, fii=fii)
 
 
 async def conviction_cap(session: AsyncSession, cfg: AppConfig, t: datetime, bias) -> str | None:
@@ -137,6 +139,10 @@ async def gather(
             vals = await live.mget([f"spread:{s}" for s in syms])
             spreads = {s: float(v) for s, v in zip(syms, vals, strict=True) if v}
     bands = await market_repo.bands_as_of(session, syms, t, datetime.combine(today, time(0), tz))
+    vc = cfg.vetoes
+    flows = await market_repo.option_flow_as_of(
+        session, syms, t, timedelta(minutes=vc.oc_max_age_min), vc.oc_strikes
+    )
     out: list[TickerInput] = []
     for sym in syms:
         ts = sent[sym]
@@ -165,6 +171,7 @@ async def gather(
                 gap_explained=sym in ex,
                 band=bands.get(sym),
                 spread_pct=spreads.get(sym),
+                options=OptionFlow(*flows[sym]) if sym in flows else None,
             )  # fmt: skip
         )
     return out

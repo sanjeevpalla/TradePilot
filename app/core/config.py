@@ -684,6 +684,13 @@ class VetoConfig(_Strict):
     circuit_pct: float = 1.0  # veto 7: within this % of the price band
     rsi_long_max: float = 75  # veto 8
     rsi_short_min: float = 25
+    # veto 9: futures OI (Kite), then the stock's option chain (NSE), then FII index futures positioning
+    oc_max_age_min: float = 45  # option chain older than this: futures OI only (HLD §11)
+    oc_strikes: int = 10  # strikes nearest the price, nearest expiry
+    oc_tilt: float = 0.8  # writing this one-sided against the trade ((put - call OI change) / both)
+    oc_min_activity: float = 0.05  # ... with today's OI change at least this share of the strikes' OI
+    fii_lookback_days: int = 60  # FII long share of index futures ranked against these trading days
+    fii_extreme_pct: float = 10  # bottom (top) this % against a Long (Short): conviction one step lower
 
     _hhmm = field_validator("start", "end", mode="before")(_parse_hhmm)
 

@@ -8,7 +8,7 @@ Long rules; Short is the mirror.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.config import StrategyConfig, VetoConfig
@@ -33,6 +33,47 @@ class VetoResult:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class OptionFlow:
+    """The stock's option chain near the price (veto 9): today's OI change in calls and puts."""
+
+    ts: datetime  # NSE snapshot time
+    call_chg: int
+    put_chg: int
+    call_oi: int
+    put_oi: int
+
+    @property
+    def tilt(self) -> float | None:
+        """+1: only puts written (bullish writers), -1: only calls written (bearish writers)."""
+        den = abs(self.call_chg) + abs(self.put_chg)
+        return (self.put_chg - self.call_chg) / den if den else None
+
+    @property
+    def activity(self) -> float:
+        """Today's OI change as a share of the strikes' OI."""
+        oi = self.call_oi + self.put_oi
+        return (abs(self.call_chg) + abs(self.put_chg)) / oi if oi else 0.0
+
+
+@dataclass(frozen=True)
+class FiiPositioning:
+    """FII long share of index futures on the last published day, and its rank among recent days."""
+
+    day: date
+    long_share: float
+    pct_rank: float  # 0-100: share of the lookback days with a lower long share
+
+
+def fii_positioning(history: list[tuple[date, float]], min_days: int = 20) -> FiiPositioning | None:
+    """``history``: (day, FII long share) oldest first; the last day is ranked against the ones before."""
+    if len(history) < min_days + 1:
+        return None
+    day, share = history[-1]
+    before = [s for _, s in history[:-1]]
+    return FiiPositioning(day, share, 100 * sum(1 for s in before if s < share) / len(before))
+
+
 @dataclass
 class MarketState:
     t: datetime
@@ -44,6 +85,7 @@ class MarketState:
     paused: str | None = None  # kill switch (HLD §10.2): no new card while set; the reason
     guard: str | None = None  # system guard (HLD §11): no new card while set; the reasons
     conviction_cap: str | None = None  # LLM down or no geo-risk flag (HLD §11): High capped at Medium; why
+    fii: FiiPositioning | None = None  # veto 9: market-wide positioning from participant OI
 
 
 @dataclass
@@ -60,6 +102,7 @@ class TickerState:
     band: tuple[float, float] | None = None  # (lower, upper) price band when known
     spread_pct: float | None = None
     results_today: bool = False
+    options: OptionFlow | None = None  # veto 9; None: no fresh option chain (futures OI only)
 
 
 def _r(n: int, action: str = "pass", reason: str = "", **values) -> VetoResult:
@@ -173,12 +216,48 @@ def v8_divergence(m, k, vc, sc, tz) -> VetoResult:
     return _r(8)
 
 
+FAVOUR = {1: ("long_buildup", "short_covering"), -1: ("short_buildup", "long_unwinding")}
+
+
 def v9_derivative(m, k, vc, sc, tz) -> VetoResult:
+    """Futures OI (Kite) decides alone when it is against the trade (Spec v2). The stock's option chain
+    (NSE) rejects only when the futures do not confirm; FII positioning only lowers conviction (HLD §5.5)."""
     st = k.tech.oi_state
-    against = "short_buildup" if k.direction > 0 else "long_buildup"
+    side = 1 if k.direction > 0 else -1
+    against = "short_buildup" if side > 0 else "long_buildup"
+    vals: dict = {"oi_state": st}
     if st == against:
-        return _r(9, "reject", f"futures show {st.replace('_', ' ')}", oi_state=st)
-    return _r(9, reason="" if st else "no futures OI change")
+        return _r(9, "reject", f"futures show {st.replace('_', ' ')}", **vals)
+    notes: list[str] = [] if st else ["no futures OI change"]
+    modify: list[str] = []
+    o = k.options
+    if o is None:
+        notes.append("no fresh option chain: futures OI only")
+    else:
+        tilt = o.tilt
+        vals |= {"oc_tilt": None if tilt is None else round(tilt, 3), "oc_activity": round(o.activity, 4),
+                 "oc_call_chg": o.call_chg, "oc_put_chg": o.put_chg, "oc_at": o.ts.isoformat()}  # fmt: skip
+        if tilt is not None and o.activity >= vc.oc_min_activity and tilt * side <= -vc.oc_tilt:
+            what = "calls" if side > 0 else "puts"
+            why = f"option writers lean against: {what} written ({tilt:+.2f}, {o.activity:.0%} of near OI)"
+            if st not in FAVOUR[side]:
+                return _r(9, "reject", why + (f"; futures {st.replace('_', ' ')}" if st else ""), **vals)
+            modify.append(why + f", futures confirm ({st.replace('_', ' ')})")
+    f = m.fii
+    if f is not None:
+        vals |= {"fii_long_share": round(f.long_share, 4), "fii_pct_rank": round(f.pct_rank, 1),
+                 "fii_day": f.day.isoformat()}  # fmt: skip
+        low = f.pct_rank <= vc.fii_extreme_pct
+        high = f.pct_rank >= 100 - vc.fii_extreme_pct
+        if (side > 0 and low) or (side < 0 and high):
+            pos = "short" if side > 0 else "long"
+            modify.append(
+                f"FIIs unusually {pos} in index futures ({f.long_share:.0%} long, "
+                f"{f.pct_rank:.0f}th pct of {vc.fii_lookback_days} days)"
+            )
+    if modify:
+        return _r(9, "modify", "; ".join(modify) + ": conviction one step lower", **vals)
+    return _r(9, reason="; ".join(notes), **vals)
 
 
 def v10_bias(m, k, vc, sc, tz) -> VetoResult:

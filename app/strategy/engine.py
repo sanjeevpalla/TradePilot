@@ -21,7 +21,7 @@ from app.quant.service import Technicals
 from app.reaction.features import Reaction
 from app.research.sentiment import Contribution
 from app.strategy.plan import Plan, Size, battle_plan, position_size
-from app.strategy.vetoes import MarketState, TickerState, VetoResult, run_vetoes
+from app.strategy.vetoes import MarketState, OptionFlow, TickerState, VetoResult, run_vetoes
 
 
 @dataclass
@@ -41,6 +41,7 @@ class TickerInput:
     avg_5m_value: float | None = None
     tick: float = 0.05
     gap_explained: bool = False  # a corporate action goes ex today
+    options: OptionFlow | None = None  # the stock's option chain near the price (veto 9)
 
 
 @dataclass
@@ -89,7 +90,7 @@ def step(conviction: str, n: int) -> str:
 
 def conviction_for(
     score: float, sc: StrategyConfig, *, bias_label: str | None, direction: int, clean: bool, late: bool,
-    bias_conflict: bool, grade: str | None, llm_cap: bool = False,
+    bias_conflict: bool, grade: str | None, llm_cap: bool = False, derivative_conflict: bool = False,
 ) -> str:  # fmt: skip
     """Spec v2 §9.2, then capped by the evidence grade (HLD §5.3.1) and, while the LLM is down or the
     market bias has no geo-risk flag, at Medium (``llm_cap``, HLD §11)."""
@@ -104,6 +105,8 @@ def conviction_for(
     if bias_label in (None, "neutral") and c == "High":
         c = "Medium"
     if bias_conflict:
+        c = step(c, -1)
+    if derivative_conflict:  # veto 9 modify: option writers or FIIs against the trade
         c = step(c, -1)
     if late:
         c = "Low"
@@ -196,7 +199,7 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     assert x.tech is not None and d.score is not None and d.price is not None
     d.plan = battle_plan(x.tech, d.direction, d.price, market.t, sc.plan, tz, x.tick)
     k = TickerState(x.symbol, d.direction, d.score, x.tech, d.plan, d.price, x.adv_cr, x.in_ban,
-                    x.surveillance, x.band, x.spread_pct, x.results_today)  # fmt: skip
+                    x.surveillance, x.band, x.spread_pct, x.results_today, x.options)  # fmt: skip
     d.vetoes = run_vetoes(market, k, vc, sc, tz)
     last = d.vetoes[-1]
     if last.action == "reject":
@@ -205,9 +208,10 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     mods = {v.n for v in d.vetoes if v.action == "modify"}
     assert d.plan is not None
     d.conviction = conviction_for(
-        d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not mods,
+        d.score, sc, bias_label=market.bias_label, direction=d.direction, clean=not (mods - {9}),
         late=d.late and not d.t_confirms,
         bias_conflict=10 in mods, grade=d.evidence_grade, llm_cap=market.conviction_cap is not None,
+        derivative_conflict=9 in mods,
     )  # fmt: skip
     reduced = 4 in mods
     if reduced and d.conviction != "High":

@@ -19,6 +19,7 @@ from app.db.models import (
     CorporateAction,
     EventCluster,
     Instrument,
+    ParticipantOi,
     PriceBand,
     TradeCard,
     Universe,
@@ -446,3 +447,57 @@ async def broker_session_status(session: AsyncSession, broker: str) -> BrokerSes
         select(BrokerSession).where(BrokerSession.broker == broker).order_by(BrokerSession.obtained_at.desc())
     )
     return await session.scalar(stmt.limit(1))
+
+
+_OPTION_FLOW_SQL = text("""
+with latest as (
+  select distinct on (symbol) symbol, ts from oi_snapshot
+  where symbol = any(:symbols) and fetched_at <= :t and ts >= :since and ce_chg_oi is not null
+  order by symbol, ts desc
+),
+near as (
+  select o.symbol, o.ts, o.ce_oi, o.ce_chg_oi, o.pe_oi, o.pe_chg_oi,
+         row_number() over (partition by o.symbol order by abs(o.strike - o.underlying_value)) as rk
+  from oi_snapshot o join latest l on l.symbol = o.symbol and l.ts = o.ts
+  where o.underlying_value is not null
+    and o.expiry = (select min(o2.expiry) from oi_snapshot o2 where o2.symbol = o.symbol and o2.ts = o.ts)
+)
+select symbol, max(ts), sum(ce_chg_oi), sum(pe_chg_oi), sum(ce_oi), sum(pe_oi), count(*),
+       count(ce_chg_oi) + count(pe_chg_oi)
+from near where rk <= :strikes group by symbol
+""")
+
+
+async def option_flow_as_of(
+    session: AsyncSession, symbols: Sequence[str], t: datetime, max_age: timedelta, strikes: int
+) -> dict[str, tuple[datetime, int, int, int, int]]:
+    """{symbol: (snapshot time, call OI change, put OI change, call OI, put OI)} over the ``strikes`` strikes
+    nearest the underlying, nearest expiry, from each stock's latest option chain fetched by ``t`` and taken
+    no earlier than ``t - max_age`` (veto 9). OI changes are since the previous close (NSE's ``chg_oi``);
+    a snapshot without them (rebuilt from Kite candles) is left out."""
+    if not symbols:
+        return {}
+    rows = await session.execute(
+        _OPTION_FLOW_SQL,
+        {"symbols": list(symbols), "t": ensure_utc(t), "since": ensure_utc(t - max_age), "strikes": strikes},
+    )
+    return {
+        sym: (ts, int(dce), int(dpe), int(ce or 0), int(pe or 0))
+        for sym, ts, dce, dpe, ce, pe, n, with_chg in rows
+        if with_chg == 2 * n and dce is not None and dpe is not None
+    }
+
+
+async def fii_index_long_share(session: AsyncSession, before: date, days: int) -> list[tuple[date, float]]:
+    """FII long share of index futures (long / (long + short) contracts), oldest first, for the ``days``
+    trading days before ``before`` (veto 9). A day's file is published that evening, so a decision during
+    ``before`` sees only earlier days."""
+    stmt = (
+        select(ParticipantOi.date, ParticipantOi.long_contracts, ParticipantOi.short_contracts)
+        .where(ParticipantOi.participant == "FII", ParticipantOi.segment == "future_index")
+        .where(ParticipantOi.date < before)
+        .order_by(ParticipantOi.date.desc())
+        .limit(days)
+    )
+    rows = [(d, lo / (lo + sh)) for d, lo, sh in await session.execute(stmt) if lo + sh > 0]
+    return rows[::-1]
