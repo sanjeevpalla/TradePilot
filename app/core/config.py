@@ -786,6 +786,7 @@ class GuardConfig(_Strict):
     llm_window: int = 100  # last N researched cluster versions ...
     llm_baseline_days: int = 30  # ... against the average over this many days
     llm_ratio: float = 2.0  # alert when a failure rate reaches this multiple of its average
+    llm_recover_ratio: float = 1.5  # ... and end the alert only below this multiple (no flapping)
     llm_min_rate: float = 0.05  # and is at least this (a 0% average would alert on one failure)
     broker_check_every_min: float = 10  # token check (profile call) on trading days from 06:00 to the close
     kite_safe_login_after: time = time(7, 30)  # a Kite login from 06:00 to this may be cancelled by Zerodha

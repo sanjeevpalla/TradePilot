@@ -3,7 +3,7 @@ source, LLM output quality, LLM calls, pipeline runs and cards."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import Integer, case, func, select
@@ -32,6 +32,7 @@ class LlmRates:
     n: int
     fact_fail: float  # share of researched versions with a fact dropped by the grounding check
     disagree: float  # share where FinBERT and the LLM disagree on direction (of those with both)
+    compared: int = 0  # versions with both directions: what ``disagree`` is measured on
 
 
 def _rates(rows: list[tuple[int, bool | None]]) -> LlmRates:
@@ -41,21 +42,34 @@ def _rates(rows: list[tuple[int, bool | None]]) -> LlmRates:
         n,
         sum(1 for d, _ in rows if d > 0) / n if n else 0.0,
         sum(1 for a in both if not a) / len(both) if both else 0.0,
+        len(both),
     )
 
 
 async def llm_rates(
     session: AsyncSession, now: datetime, window: int, days: int
 ) -> tuple[LlmRates, LlmRates]:
-    """(the last ``window`` researched cluster versions, all researched versions in the last ``days``)."""
+    """(the recent window, all researched versions in the last ``days``).
+
+    Recent: fact-check failures over the last ``window`` researched cluster versions; FinBERT-LLM
+    disagreement over the last ``window`` versions that have both directions. Most versions have only
+    one (no LLM reading, a skipped type, FinBERT neutral...): the last 100 versions held as few as 15
+    comparisons, too few for a rate, and the alert flapped on noise."""
     base = select(EventClusterVersion.facts_dropped, EventClusterVersion.model_agreement).where(
         EventClusterVersion.stage == "research"
     )
-    recent = await session.execute(base.order_by(EventClusterVersion.created_at.desc()).limit(window))
+    newest = EventClusterVersion.created_at.desc()
+    recent = _rates([tuple(r) for r in (await session.execute(base.order_by(newest).limit(window))).all()])
+    compared = await session.execute(
+        base.where(EventClusterVersion.model_agreement.is_not(None)).order_by(newest).limit(window)
+    )
+    both = _rates([tuple(r) for r in compared.all()])
     month = await session.execute(
         base.where(EventClusterVersion.created_at >= ensure_utc(now) - timedelta(days=days))
     )
-    return _rates([tuple(r) for r in recent.all()]), _rates([tuple(r) for r in month.all()])
+    return replace(recent, disagree=both.disagree, compared=both.compared), _rates(
+        [tuple(r) for r in month.all()]
+    )
 
 
 async def llm_calls(

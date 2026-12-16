@@ -110,7 +110,25 @@ def test_health_problems(cfg):
     assert alerts.health_problems(g, llm=(LlmRates(100, 0.04, 0.0), LlmRates(900, 0.0, 0.0))) == {}
     assert alerts.health_problems(g, llm=(LlmRates(20, 0.9, 0.9), base)) == {}  # too few recent clusters
     r = _rates([(0, True), (1, False), (2, None), (0, True)])
-    assert r.n == 4 and r.fact_fail == 0.5 and abs(r.disagree - 1 / 3) < 1e-9
+    assert r.n == 4 and r.fact_fail == 0.5 and abs(r.disagree - 1 / 3) < 1e-9 and r.compared == 3
+
+
+def test_llm_disagreement_needs_comparisons_and_does_not_flap(cfg):
+    g = cfg.guard  # alert at 2x the average, end below 1.5x
+    base = LlmRates(2000, 0.05, 0.27, 900)
+    # 2026-12-16 10:13: 10 of only 15 comparisons in the last 100 clusters ("67%"): noise, no alert
+    assert alerts.health_problems(g, llm=(LlmRates(100, 0.05, 0.67, 15), base)) == {}
+    bad = alerts.health_problems(g, llm=(LlmRates(100, 0.05, 0.60, 100), base))
+    assert (
+        set(bad) == {"llm:disagree"} and "60% over the last 100 clusters read by both" in bad["llm:disagree"]
+    )
+    hovering = LlmRates(100, 0.05, 0.50, 100)  # below 2x (54%), above 1.5x (40.5%)
+    assert alerts.health_problems(g, llm=(hovering, base)) == {}  # not raised ...
+    assert set(alerts.health_problems(g, llm=(hovering, base), open_keys={"llm:disagree"})) == {
+        "llm:disagree"
+    }
+    recovered = LlmRates(100, 0.05, 0.35, 100)
+    assert alerts.health_problems(g, llm=(recovered, base), open_keys={"llm:disagree"}) == {}  # ... ended
     assert "System page" in alerts.kite_reminder_text("http://localhost:8080")
 
 

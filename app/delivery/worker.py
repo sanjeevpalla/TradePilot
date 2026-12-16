@@ -165,8 +165,11 @@ async def check_alerts(
         api_error=await _api_error(g.api_health_url),
         dashboard_url=g.dashboard_url,
     )
+    open_keys: set[str] = set()
+    with contextlib.suppress(Exception):
+        open_keys = set(await redis.hkeys(alerts.BAD_KEY))
     bad |= alerts.health_problems(
-        g, guard=guard.reasons, in_session=guard.in_session, failed_runs=failed,
+        g, open_keys=open_keys, guard=guard.reasons, in_session=guard.in_session, failed_runs=failed,
         clock_offset=await clock.offset_now(cfg, redis) if clock is not None else None,
         inferred=inferred, inferred_base=inferred_base, llm=llm, db_error=db_error,
     )  # fmt: skip

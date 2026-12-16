@@ -918,6 +918,7 @@ guard:
   llm_window: 100
   llm_baseline_days: 30
   llm_ratio: 2.0
+  llm_recover_ratio: 1.5        # an open LLM quality alert ends below 1.5x the average, not 2x (no flapping)
   llm_min_rate: 0.05
   broker_check_every_min: 10    # does the stored Kite / Fyers token still work (trading days, 06:00 to close)
   kite_safe_login_after: "07:30"  # Zerodha may cancel a token made during its 06:00 reset; warn before this

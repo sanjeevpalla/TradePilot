@@ -112,7 +112,10 @@ def health_problems(
     inferred_base: dict[str, tuple[int, int]] | None = None,
     llm: tuple[LlmRates, LlmRates] | None = None,
     db_error: str | None = None,
+    open_keys: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, str]:
+    """``open_keys``: problems already announced. An open LLM quality alert ends only below
+    ``guard.llm_recover_ratio`` × the average, so a rate hovering at the line does not flap."""
     out: dict[str, str] = {}
     if db_error:
         out["db"] = f"database <b>unreachable</b>: {html.escape(db_error)[:200]}. No cards are issued"
@@ -133,16 +136,21 @@ def health_problems(
             )
     if llm is not None:
         recent, base = llm
-        if recent.n >= g.llm_window // 2 and base.n >= g.llm_window:
-            for key, label, now_r, avg in (
-                ("llm:fact_check", "fact-check failures", recent.fact_fail, base.fact_fail),
-                ("llm:disagree", "FinBERT-LLM direction disagreement", recent.disagree, base.disagree),
-            ):
-                if now_r >= g.llm_min_rate and now_r >= g.llm_ratio * avg:
-                    out[key] = (
-                        f"LLM quality: {label} {now_r:.0%} over the last {recent.n} clusters vs "
-                        f"{avg:.0%} over {g.llm_baseline_days} days (check for a provider change)"
-                    )
+        checks = (
+            ("llm:fact_check", "fact-check failures", recent.fact_fail, base.fact_fail,
+             recent.n, base.n, "clusters"),
+            ("llm:disagree", "FinBERT-LLM direction disagreement", recent.disagree, base.disagree,
+             recent.compared, base.compared, "clusters read by both"),
+        )  # fmt: skip
+        for key, label, now_r, avg, n, base_n, what in checks:
+            if n < g.llm_window // 2 or base_n < g.llm_window:
+                continue  # too few to tell
+            ratio = g.llm_recover_ratio if key in open_keys else g.llm_ratio
+            if now_r >= g.llm_min_rate and now_r >= ratio * avg:
+                out[key] = (
+                    f"LLM quality: {label} {now_r:.0%} over the last {n} {what} vs "
+                    f"{avg:.0%} over {g.llm_baseline_days} days (check for a provider change)"
+                )
     return out
 
 
