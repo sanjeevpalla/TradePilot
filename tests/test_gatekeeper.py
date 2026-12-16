@@ -178,3 +178,25 @@ def test_shipped_alias_file_parses():
     idx = AliasIndex(loaded.side_yaml("aliases.yaml"))
     assert len(idx.symbols) >= 200
     assert [s for s, _ in idx.match("Reliance Power and Tata Sons news; L&T Finance up")] == ["LTF"]
+
+
+async def test_mapped_categories_leave_the_unmapped_count():
+    from types import SimpleNamespace
+
+    from app.gatekeeper.categories import CategoryMap
+    from app.gatekeeper.engine import UNMAPPED_KEY, Gatekeeper
+
+    class R:
+        h = {UNMAPPED_KEY: {"Dividend": "1", "Something new": "2"}}
+
+        async def hkeys(self, k):
+            return list(self.h[k])
+
+        async def hdel(self, k, *fields):
+            for f in fields:
+                self.h[k].pop(f, None)
+
+    r = R()
+    gk = SimpleNamespace(_redis=r, _categories=CategoryMap({"other": ["Dividend"]}))
+    await Gatekeeper.forget_mapped_categories(gk)
+    assert r.h[UNMAPPED_KEY] == {"Something new": "2"}

@@ -158,12 +158,26 @@ class Gatekeeper:
         """Load the aliases approved in the review queue, and seed the near-duplicate window with clustered
         media items from the window before the queue."""
         await self.reload_aliases()
+        await self.forget_mapped_categories()
         async with self._sessions() as s:
             queue = await repo.unprocessed(s, 1, self._prefix)
             ref = queue[0].fetched_at if queue else self._clock.now()
             rows = await repo.recent_clustered(s, ref - timedelta(hours=self._g.near_dup_window_h))
         for r in rows:
             self.near.add(r.fetched_at, r.cluster_id, r.headline)
+
+    async def forget_mapped_categories(self) -> None:
+        """Drop the unmapped-category counts that the map now covers (after filing_categories.yaml grew)."""
+        if self._redis is None:
+            return
+        try:
+            seen = await self._redis.hkeys(UNMAPPED_KEY)
+            mapped = [c for c in seen if self._categories.lookup(c) is not None]
+            if mapped:
+                await self._redis.hdel(UNMAPPED_KEY, *mapped)
+                log.info("unmapped categories now mapped", extra={"categories": len(mapped)})
+        except Exception:
+            log.warning("unmapped categories not refreshed", exc_info=True)
 
     async def reload_aliases(self) -> None:
         async with self._sessions() as s:

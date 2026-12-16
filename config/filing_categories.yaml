@@ -44,6 +44,8 @@ regulatory:
   - Action(s) initiated or orders passed
   - Action(s) taken or orders passed
   - Actions initiated/taken or orders passed
+  - Granting/withdrawal/surrender/cancellation/suspension of key licenses/ regulatory approvals
+  - Key licenses/regulatory approvals
 
 litigation:
   - Pendency of Litigation(s)/dispute(s) or the outcome impacting the Company
@@ -104,6 +106,8 @@ other:
   - Bonus
   - Stock split
   - Related Party Transactions
+  - Giving guarantees/indemnity/ becoming a surety for third party
+  - Dividend
   - News Verification
   - Rumour Verification - Regulation 30(11)
   - Price movement
@@ -127,6 +131,7 @@ routine:
   - Amendment to AOA/MOA
   - Amendment(s)
   - Address Change
+  - NOC/No dues certificate/consent/permission
   - Certificate under SEBI (Depositories and Participants) Regulations, 2018
   - Structural Digital Database
   - Record Date
