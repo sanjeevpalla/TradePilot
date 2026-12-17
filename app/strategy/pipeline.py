@@ -93,11 +93,21 @@ async def conviction_cap(session: AsyncSession, cfg: AppConfig, t: datetime, bia
     return f"LLM down: {failed.task} {failed.status} at {at:%H:%M}"
 
 
-async def day_state(session: AsyncSession, day, t: datetime, replay_id: int | None = None) -> DayState:
+NO_ENTRY_ENDS = ("expired", "missed")  # the card ended with no trade: the stock may get a new card
+
+
+async def day_state(
+    session: AsyncSession, day, t: datetime, replay_id: int | None = None, recard: bool = True
+) -> DayState:
+    """The day's cards by ``t``. A card that expired or was missed by ``t`` blocks no new card on its stock
+    when ``recard`` (strategy.recard_after_no_entry); it still counts towards max_cards_per_stock."""
     st = DayState()
     for c in await repo.cards_as_of(session, day, t, replay_id):
         st.cards[c.direction] = st.cards.get(c.direction, 0) + 1
-        st.carded.add(c.symbol)
+        st.per_symbol[c.symbol] = st.per_symbol.get(c.symbol, 0) + 1
+        ended = c.status in NO_ENTRY_ENDS and c.status_at is not None and c.status_at <= t
+        if not (recard and ended):
+            st.carded.add(c.symbol)
         if c.status in repo.CLOSED_LOSS and c.status_at is not None and c.status_at <= t:
             st.stopped.add(c.symbol)
             st.stops += 1
@@ -206,7 +216,7 @@ async def run_pipeline(
         async with sessions() as s:
             bias = await intel_repo.bias_as_of(s, today, t)
             regime = await regime_as_of(s, cfg, t)
-            day = await day_state(s, today, t, replay_id)
+            day = await day_state(s, today, t, replay_id, cfg.strategy.recard_after_no_entry)
             m = await market_state(s, cfg, t, bias.label if bias else None, day)
             m.paused, m.guard = paused, guard
             m.conviction_cap = await conviction_cap(s, cfg, t, bias)

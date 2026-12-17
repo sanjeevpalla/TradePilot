@@ -542,6 +542,9 @@ class PlanConfig(_Strict):
     max_targets: int = Field(6, ge=1, le=9)  # the ladder stops at the next chart level, or after this many
     breakout_rvol: float = 1.5
     breakout_zone_atr: float = 0.2  # breakout entry zone: OR high to OR high + this ATR
+    # the entry zone is at most this many R deep from the worst fill, so the stop stays below every fill
+    # (a pullback zone EMA9-VWAP can be wider than 1.5 ATR); 0: no cap
+    max_zone_r: float = Field(0.5, ge=0, le=1)
     valid_min: int = 45
     # the entry opens when the candle of this many minutes in progress at the card closes (0: at once), so
     # a spike in the minutes right after the card can neither fill it nor make it "missed"
@@ -633,6 +636,10 @@ class StrategyConfig(_Strict):
     # until max_taken trades are taken today (a Kite fill in the journal; in replays, the entry triggering)
     card_limit: Literal["per_side", "taken"] = "per_side"
     max_taken: int = 2
+    # a card that expired or was missed with no entry does not block a new card on the stock, up to
+    # max_cards_per_stock cards a day (a cancelled, live or traded card still blocks)
+    recard_after_no_entry: bool = True
+    max_cards_per_stock: int = Field(2, ge=1, le=5)
     capital: float = 500_000  # Rs, for sizing
     risk_pct: dict[str, float] = Field(default_factory=lambda: {"High": 1.0, "Medium": 0.75, "Low": 0.5})
     mis_leverage: float = 5  # position value <= capital x this (broker MIS margin)

@@ -5,10 +5,11 @@ card is the most the trader can lose at the stop, whatever the fill inside the z
 
 Targets are a ladder in R: TP1 at ``tp1_r`` (2R), then one every ``tp_step_r`` (0.5R). The ladder ends at
 the last step below the next chart level (PDH, R1, R2, CPR top for a Long) beyond TP1, or after
-``max_targets``. An equal part of the position is booked at each target and the stop trails one step
-behind (to entry after TP1, to the previous target after each next one). A level between the price and
-TP1 blocks the trade (``blocked_by``; veto 11 rejects it). Levels the price has already crossed are
-behind it and do not count.
+``max_targets``. The zone is at most ``max_zone_r`` (0.5R) deep from the worst fill: a pullback zone
+(EMA9 to VWAP) wider than the stop distance would otherwise hold the stop. An equal part of the position
+is booked at each target and the stop trails one step behind (to entry after TP1, to the previous
+target after each next one). A level between the price and TP1 blocks the trade (``blocked_by``; veto 11
+rejects it). Levels the price has already crossed are behind it and do not count.
 """
 
 from __future__ import annotations
@@ -104,6 +105,11 @@ def battle_plan(
         )
     if r <= 0:
         return None
+    if cfg.max_zone_r > 0:  # keep every fill in the zone well above the stop (below it for a Short)
+        if direction > 0:
+            lo = max(lo, tick_round(hi - cfg.max_zone_r * r, tick, "up"))
+        else:
+            hi = min(hi, tick_round(lo + cfg.max_zone_r * r, tick, "down"))
     targets, basis, blocked = ladder(direction, worst, r, price, levels, cfg, tick)
     local = t.astimezone(tz)
     force = datetime.combine(local.date(), cfg.force_exit, tz)

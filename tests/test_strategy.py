@@ -413,3 +413,64 @@ def test_pre_cutoff_rule_and_config(cfg):
         pit_key([]) == "clean"
         and pit_key(["pre_cutoff", "backfill_assumed"]) == "pre_cutoff + backfill_assumed"
     )
+
+
+# -- zone cap and a new card after one with no entry ------------------------------------------------------
+
+
+def test_wide_pullback_zone_is_capped_so_the_stop_stays_below_it(cfg):
+    """ZYDUSLIFE 17 Dec 10:57: VWAP 1262.0, EMA9 1272.7, ATR ~5.33: the stop (1264.7) fell inside the
+    zone 1262-1272.7. The zone is now at most 0.5R deep: 1268.7-1272.7."""
+    t = tech(price=1280.3, vwap=1262.0, ema9=1272.7, ema21=1268.0, atr=8 / 1.5, swing_low=1250.0,
+             opening_range=(1290.0, 1255.0), levels=None)  # fmt: skip
+    p = battle_plan(t, 1, 1280.3, T, cfg.strategy.plan, IST)
+    assert p.setup == "pullback" and p.sl == 1264.7 and p.r == pytest.approx(8.0)
+    assert (p.entry_low, p.entry_high) == (1268.7, 1272.7) and p.entry_low > p.sl
+    off = battle_plan(t, 1, 1280.3, T, cfg.strategy.plan.model_copy(update={"max_zone_r": 0}), IST)
+    assert (off.entry_low, off.entry_high) == (1262.0, 1272.7)  # the old zone, stop inside it
+    # Short mirror: zone 1262-1272.7 below the price, worst fill 1262, stop 1270, zone 1262-1266
+    s = tech(price=1255.0, vwap=1272.7, ema9=1262.0, ema21=1266.0, atr=8 / 1.5, swing_high=1290.0,
+             opening_range=(1290.0, 1250.0), levels=None)  # fmt: skip
+    p = battle_plan(s, -1, 1255.0, T, cfg.strategy.plan, IST)
+    assert p.sl == 1270.0 and (p.entry_low, p.entry_high) == (1262.0, 1266.0) and p.entry_high < p.sl
+
+
+def test_a_card_with_no_entry_lets_the_stock_get_another(cfg):
+    sc = cfg.strategy
+    # the first card expired with no entry: day_state leaves it out of carded but counts it
+    day = DayState(per_symbol={"AAA": 1})
+    d = decide([inp("AAA", 0.9)], market(), day, sc, cfg.vetoes, IST)[0]
+    assert d.status == "card" and day.per_symbol == {"AAA": 2}
+    again = decide([inp("AAA", 0.9)], market(), DayState(per_symbol={"AAA": 2}), sc, cfg.vetoes, IST)[0]
+    assert again.status == "not_selected" and again.reason == "2 cards on this stock today (max)"
+
+
+async def test_day_state_recard(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from app.strategy import pipeline
+
+    at = datetime(2026, 12, 17, 11, 45, tzinfo=IST)
+    cards = [
+        NS(symbol="EXP", direction=1, status="expired", status_at=at - timedelta(minutes=3)),
+        NS(symbol="MIS", direction=1, status="missed", status_at=at - timedelta(minutes=1)),
+        NS(symbol="LIVE", direction=1, status="new", status_at=None),
+        NS(symbol="LATER", direction=1, status="expired", status_at=at + timedelta(minutes=5)),  # replay
+        NS(symbol="CAN", direction=-1, status="cancelled", status_at=at - timedelta(minutes=9)),
+        NS(symbol="WON", direction=1, status="target", status_at=at - timedelta(minutes=9)),
+    ]
+
+    async def cards_as_of(*a, **k):
+        return cards
+
+    async def zero(*a, **k):
+        return 0
+
+    monkeypatch.setattr(pipeline.repo, "cards_as_of", cards_as_of)
+    monkeypatch.setattr(pipeline.repo, "taken_count", zero)
+    monkeypatch.setattr(pipeline.repo, "deployed_value", zero)
+    st = await pipeline.day_state(None, at.date(), at)
+    assert st.carded == {"LIVE", "LATER", "CAN", "WON"}  # expired / missed by now: free for a new card
+    assert st.per_symbol["EXP"] == 1 and st.cards == {1: 5, -1: 1}
+    old = await pipeline.day_state(None, at.date(), at, recard=False)
+    assert old.carded == {c.symbol for c in cards}

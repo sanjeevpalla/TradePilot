@@ -37,6 +37,7 @@ LEARNABLE: dict[str, tuple[float, float, str]] = {
     "strategy.plan.swing_buffer_atr": (0.0, 0.5, "Buffer beyond the swing point for the stop, ATR"),
     "strategy.plan.breakout_rvol": (1.0, 3.0, "Relative volume for a breakout setup"),
     "strategy.plan.breakout_zone_atr": (0.05, 0.5, "Breakout entry zone width, ATR"),
+    "strategy.plan.max_zone_r": (0.25, 1.0, "Deepest entry zone from the worst fill, R"),
     "strategy.plan.valid_min": (15, 90, "Minutes a card stays valid"),
     "reaction.priced_in_atr": (1.0, 4.0, "Move since the news, ATR, that makes a card late"),
     "reaction.late_s_multiplier": (0.0, 1.0, "S multiplier for a late card"),
@@ -74,6 +75,10 @@ SETTINGS: dict[str, Setting] = {
     ),
     "strategy.max_taken": S(_CARDS, "integer", "Trades taken a day (card limit 'taken')", 1, 10),
     "strategy.cards_per_side": S(_CARDS, "integer", "Long and Short cards a day (limit 'per_side')", 1, 5),
+    "strategy.recard_after_no_entry": S(
+        _CARDS, "bool", "A card that expired or was missed with no entry lets the stock get a new card",
+    ),
+    "strategy.max_cards_per_stock": S(_CARDS, "integer", "Cards on one stock a day", 1, 5),
     "strategy.max_stops": S(_CARDS, "integer", "Daily loss limit: stop-losses in a day", 1, 10),
     "strategy.max_loss_r": S(_CARDS, "number", "Daily loss limit: loss in a day", 0.5, 10, unit="R"),
     # capital and sizing

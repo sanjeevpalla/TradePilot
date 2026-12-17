@@ -47,7 +47,8 @@ class TickerInput:
 @dataclass
 class DayState:
     cards: dict[int, int] = field(default_factory=dict)  # direction -> cards issued today
-    carded: set[str] = field(default_factory=set)  # symbols with a card today
+    carded: set[str] = field(default_factory=set)  # symbols whose card today blocks another (see day_state)
+    per_symbol: dict[str, int] = field(default_factory=dict)  # symbol -> cards issued today
     stopped: set[str] = field(default_factory=set)  # symbols stopped out today
     stops: int = 0
     loss_r: float = 0.0
@@ -174,6 +175,8 @@ def decide(
             d.reason = "stopped out on this stock today"
         elif x.symbol in day.carded:
             d.reason = "already has a card today"
+        elif day.per_symbol.get(x.symbol, 0) >= sc.max_cards_per_stock:
+            d.reason = f"{sc.max_cards_per_stock} cards on this stock today (max)"
         else:
             ranked.append(d)
     by_input = {x.symbol: x for x in inputs}
@@ -240,6 +243,7 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     d.status, d.reason = "card", ""
     day.cards[d.direction] = day.cards.get(d.direction, 0) + 1
     day.carded.add(d.symbol)
+    day.per_symbol[d.symbol] = day.per_symbol.get(d.symbol, 0) + 1
 
 
 def why_template(d: Decision) -> str:

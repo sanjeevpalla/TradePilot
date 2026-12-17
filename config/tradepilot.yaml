@@ -740,6 +740,8 @@ strategy:
   t_min: 0.20
   card_limit: taken           # taken: new cards, any direction, until max_taken trades are taken today
   max_taken: 2                # (a Kite fill in the journal; replays count the entry triggering)
+  recard_after_no_entry: true # a card that expired / was missed with no entry lets the stock get a new card
+  max_cards_per_stock: 2      # ... up to this many cards on one stock a day
   cards_per_side: 1           # with card_limit: per_side, Long and Short cards per day
   capital: 500000             # Rs used for sizing: set it to your trading capital
   risk_pct: {High: 1.0, Medium: 0.75, Low: 0.5}   # % of capital at risk per card; halved on a reduced-size day
@@ -761,6 +763,7 @@ strategy:
     max_targets: 6          # the ladder ends below the next PDH / R1 / R2 / CPR level, or after 6 (4.5R)
     breakout_rvol: 1.5
     breakout_zone_atr: 0.2
+    max_zone_r: 0.5         # entry zone at most 0.5R deep from the worst fill: the stop stays below every fill
     valid_min: 45
     entry_after_candle_min: 5   # no fill until the 5-minute candle in progress at the card closes (0: at once)
     force_exit: "15:15"
