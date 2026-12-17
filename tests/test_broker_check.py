@@ -40,6 +40,18 @@ def test_early_login_window():
     assert not broker_check.early_login(datetime(2026, 12, 15, 20, 0, tzinfo=IST), safe)
 
 
+def test_early_warning_clears_once_the_token_works_at_the_open():
+    safe = time(7, 30)
+    login = datetime(2026, 12, 17, 6, 11, tzinfo=IST)
+    at = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=IST)  # noqa: E731
+    assert broker_check.early_risk(login, safe, None, None)  # not checked yet
+    assert broker_check.early_risk(login, safe, at(8, 0), None)  # works before the open: not proven
+    assert not broker_check.early_risk(login, safe, at(10, 1), None)  # works after the open
+    assert broker_check.early_risk(login, safe, at(10, 1), at(9, 0))  # refused
+    late = datetime(2026, 12, 17, 7, 45, tzinfo=IST)
+    assert not broker_check.early_risk(late, safe, None, None)  # not an early login
+
+
 @dataclass
 class FakeStore:
     sess: ValidSession | None

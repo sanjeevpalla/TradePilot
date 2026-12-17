@@ -103,7 +103,9 @@ async def broker_status(
     live = row.expires_at > now
     early = (
         broker == "kite" and live and cfg is not None
-        and broker_check.early_login(row.obtained_at, cfg.guard.kite_safe_login_after)
+        and broker_check.early_risk(
+            row.obtained_at, cfg.guard.kite_safe_login_after, row.checked_at, row.rejected_at
+        )
     )  # fmt: skip
     return BrokerStatus(
         broker, live and row.rejected_at is None, row.user_id, row.obtained_at, row.expires_at,

@@ -25,6 +25,9 @@ from app.ingest.sessions import SessionStore
 log = logging.getLogger(__name__)
 
 RESET_AT = time(6, 0)  # Zerodha's daily token reset (IST)
+PROVEN_AFTER = time(
+    9, 15
+)  # a token that still works at the open survived the reset (2026-12-16: refused at 09:00)
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,18 @@ def early_login(at: datetime, safe_after: time) -> bool:
     """A Kite login made during the morning reset window, when Zerodha may still cancel it."""
     t = at.astimezone(IST).time()
     return RESET_AT <= t < safe_after
+
+
+def early_risk(
+    obtained_at: datetime, safe_after: time, checked_at: datetime | None, rejected_at: datetime | None
+) -> bool:
+    """Warn about an early login until a check at or after the open (same day) found the token working."""
+    if not early_login(obtained_at, safe_after):
+        return False
+    if checked_at is None or rejected_at is not None:
+        return True
+    login, check = obtained_at.astimezone(IST), checked_at.astimezone(IST)
+    return not (check.date() == login.date() and check.time() >= PROVEN_AFTER)
 
 
 async def check_token(
