@@ -99,6 +99,17 @@ async def bias_as_of(session: AsyncSession, day: date, t: datetime) -> MarketBia
     return await session.scalar(stmt)
 
 
+async def geo_history(session: AsyncSession, t: datetime, since: datetime, n: int) -> list[MarketBias]:
+    """Up to ``n`` runs before ``t`` (and from ``since``) that had an LLM geo answer, newest first."""
+    stmt = (
+        select(MarketBias)
+        .where(MarketBias.geo_available, MarketBias.ts < ensure_utc(t), MarketBias.ts >= ensure_utc(since))
+        .order_by(MarketBias.ts.desc(), MarketBias.id.desc())
+        .limit(n)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 async def bias_runs(session: AsyncSession, day: date) -> list[MarketBias]:
     stmt = select(MarketBias).where(MarketBias.trading_day == day).order_by(MarketBias.ts, MarketBias.id)
     return list((await session.scalars(stmt)).all())

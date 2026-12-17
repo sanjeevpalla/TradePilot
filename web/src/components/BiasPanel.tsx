@@ -47,7 +47,15 @@ function InputChip({ name, i }: { name: string; i: Record<string, unknown> }) {
 
 export function BiasSummary({ b }: { b: Schemas["MarketBiasOut"] }) {
   const l = LABEL[b.label] ?? LABEL.neutral;
-  const geo = b.geo as { severity?: string; event?: string } | null;
+  const geo = b.geo as { severity?: string; event?: string; confirmed?: boolean } | null;
+  // the geo flag changes only when two runs in a row agree (global_analyst.geo_confirm_runs)
+  const major = geo?.severity === "major";
+  const geoNote =
+    geo?.confirmed === undefined || geo.confirmed === major
+      ? ""
+      : major
+        ? " · not risk-off until the next run agrees"
+        : " · flag stays on until the next run agrees";
   return (
     <Stack spacing={1}>
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -68,7 +76,7 @@ export function BiasSummary({ b }: { b: Schemas["MarketBiasOut"] }) {
       </Stack>
       <Typography variant="caption" sx={{ opacity: 0.75 }}>
         {b.geo_available
-          ? `Geopolitics: ${geo?.severity ?? "none"}${geo?.event ? ` (${geo.event})` : ""}`
+          ? `Geopolitics: ${geo?.severity ?? "none"}${geo?.event ? ` (${geo.event})` : ""}${geoNote}`
           : "Geopolitics not checked (no LLM): conviction capped at Medium"}
       </Typography>
     </Stack>

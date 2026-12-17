@@ -20,7 +20,7 @@ from app.core.config import AppConfig
 from app.db.models import MarketBias
 from app.db.repos import intel as repo
 from app.db.repos import market as market_repo
-from app.intel.bias import Observation, compute_bias
+from app.intel.bias import GEO_REASON, Observation, compute_bias, geo_flag
 from app.llm.client import LlmClient
 from app.llm.tasks import Headline, flag_geo_risk
 
@@ -90,6 +90,12 @@ async def gather(session: AsyncSession, cfg: AppConfig, t: datetime) -> tuple[di
     return obs, (spx.value if spx else None), gdelt
 
 
+def _geo_seen(r: MarketBias) -> tuple[bool, bool]:
+    """(graded major, flag in force) of an earlier run; runs before the hysteresis carry no ``confirmed``."""
+    g = r.geo or {}
+    return g.get("severity") == "major", bool(g.get("confirmed", GEO_REASON in (r.risk_off_reasons or [])))
+
+
 async def run_bias(
     sessions: async_sessionmaker[AsyncSession],
     cfg: AppConfig,
@@ -103,6 +109,7 @@ async def run_bias(
     async with sessions() as s:
         obs, spx, gdelt = await gather(s, cfg, t)
         heads = await repo.macro_headlines(s, t - timedelta(hours=ga.geo_lookback_h), t, ga.geo_max_clusters)
+        prior = await repo.geo_history(s, t, t - timedelta(hours=ga.geo_lookback_h), ga.geo_confirm_runs)
 
     geo, geo_available = None, False
     if not heads:
@@ -119,7 +126,11 @@ async def run_bias(
             geo, geo_available = flag.model_dump() | {"model": res.model, "reused": res.reused}, True
         else:
             geo = {"status": res.status, "error": res.error}
-    result = compute_bias(ga, obs, t, spx_change=spx, geo_major=bool(geo and geo.get("severity") == "major"))
+    graded = (geo or {}).get("severity") == "major" if geo_available else None
+    flagged = geo_flag(graded, [_geo_seen(r) for r in prior], ga.geo_confirm_runs)
+    if geo is not None:
+        geo = geo | {"confirmed": flagged}
+    result = compute_bias(ga, obs, t, spx_change=spx, geo_major=flagged)
     async with sessions.begin() as s:
         row = await repo.add_bias(
             s,

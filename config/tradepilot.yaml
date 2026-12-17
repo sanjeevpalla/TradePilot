@@ -695,6 +695,7 @@ global_analyst:
   risk_off_vix_pct: 10                     # Risk-off overrides: India VIX up > 10%,
   risk_off_spx_pct: -1.5                   # S&P futures down > 1.5%, or flag_geo_risk
   geo_lookback_h: 18
+  geo_confirm_runs: 2                      # the geo flag changes only when 2 runs in a row agree (LLM grades swing)
   geo_max_clusters: 40
   macro_rerun_min_s: 600
 

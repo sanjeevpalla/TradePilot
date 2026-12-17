@@ -4,16 +4,21 @@ Each input scores +1 (at or beyond its bullish threshold), -1 (at or beyond its 
 B is the weighted sum. Bullish if B >= 0.3, Bearish if B <= -0.3, else Neutral. Risk-off overrides all of
 them when India VIX rises more than 10%, S&P futures fall more than 1.5%, or a major geopolitical event is
 flagged. A missing or stale input scores 0 and is listed.
+
+The LLM grades the same story "elevated" on one run and "major" on the next, so the geo flag has
+hysteresis (``geo_flag``): it changes only when ``geo_confirm_runs`` runs in a row agree.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.core.config import BiasInputConfig, GlobalAnalystConfig
 
 LABELS = ("bullish", "neutral", "bearish", "risk_off")
+GEO_REASON = "major geopolitical event flagged"
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,19 @@ class BiasResult:
     risk_off_reasons: list[str]
     inputs: dict[str, dict]
     missing: list[str]
+
+
+def geo_flag(major: bool | None, history: Sequence[tuple[bool, bool]], runs: int) -> bool:
+    """The geo-risk flag in force after this run.
+
+    ``major``: this run's LLM grade is major (None: no LLM answer, the flag stays as it was). ``history``:
+    earlier runs with an LLM answer, newest first, as (graded major, flag in force). The flag takes a
+    grade once the last ``runs`` grades agree, else keeps its state."""
+    before = history[0][1] if history else False
+    if major is None:
+        return before
+    grades = [major, *(h[0] for h in history[: runs - 1])]
+    return major if len(grades) == runs and len(set(grades)) == 1 else before
 
 
 def compute_bias(
@@ -73,7 +91,7 @@ def compute_bias(
     if spx_change is not None and spx_change < cfg.risk_off_spx_pct:
         reasons.append(f"S&P 500 futures down {abs(spx_change):.1f}%")
     if geo_major:
-        reasons.append("major geopolitical event flagged")
+        reasons.append(GEO_REASON)
     if reasons:
         label = "risk_off"
     elif b >= cfg.bullish_at:

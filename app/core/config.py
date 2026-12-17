@@ -487,6 +487,8 @@ class GlobalAnalystConfig(_Strict):
     risk_off_vix_pct: float = 10.0  # India VIX up more than this
     risk_off_spx_pct: float = -1.5  # S&P futures down more than this
     geo_lookback_h: float = 18  # macro clusters read by flag_geo_risk
+    # the geo-risk flag turns on (or off) only when this many runs in a row with an LLM answer agree
+    geo_confirm_runs: int = Field(2, ge=1, le=5)
     geo_max_clusters: int = 40
     macro_rerun_min_s: float = 600  # a macro cluster re-runs the bias at most this often
 

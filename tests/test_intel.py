@@ -97,3 +97,33 @@ def test_next_slot_skips_non_trading_days(cfg):
     assert next_slot(cfg, cal, fri) == datetime(2026, 12, 14, 8, 45, tzinfo=IST)
     mon = datetime(2026, 12, 14, 13, 30, tzinfo=IST)  # Tue 15th is a holiday
     assert next_slot(cfg, cal, mon) == datetime(2026, 12, 16, 8, 45, tzinfo=IST)
+
+
+def test_geo_flag_needs_two_runs_in_a_row():
+    from app.intel.bias import geo_flag
+
+    # 2026-12-17: one "major" grade among "elevated" ones (08:45, 10:59) no longer turns the market risk-off
+    seq = [True, False, False, False, True, False, False]
+    hist: list[tuple[bool, bool]] = []
+    flags = []
+    for g in seq:
+        f = geo_flag(g, hist, 2)
+        flags.append(f)
+        hist.insert(0, (g, f))
+    assert flags == [False] * 7
+    # the evening's escalation (four "major" runs) turns it on at the second, and off after two calm runs
+    hist = []
+    flags = []
+    for g in [True, True, True, False, True, False, False]:
+        f = geo_flag(g, hist, 2)
+        flags.append(f)
+        hist.insert(0, (g, f))
+    assert flags == [False, True, True, True, True, True, False]
+
+
+def test_geo_flag_without_an_llm_answer_keeps_its_state_and_one_run_is_the_old_rule():
+    from app.intel.bias import geo_flag
+
+    assert geo_flag(None, [(True, True)], 2) is True
+    assert geo_flag(None, [], 2) is False
+    assert geo_flag(True, [], 1) is True and geo_flag(False, [(True, True)], 1) is False
