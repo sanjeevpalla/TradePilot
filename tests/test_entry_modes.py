@@ -174,3 +174,53 @@ def test_trend_points_at_each_close_after_the_card(cfg):
     s = today  # VWAP over today's session only
     want = sum((b.h + b.l + b.c) / 3 * b.volume for b in s) / sum(b.volume for b in s)
     assert pts[-1].vwap == pytest.approx(want) and pts[-1].close == today[-1].c
+
+
+# --- the one-year study (app.metrics.entry_study) ---
+
+
+def _setup(day: int, d: int, setup: str, run: bool, variants: dict):
+    from app.metrics.entry_study import Setup
+
+    return Setup(date(2026, 12, day), "X", d, setup, at(10, 0), run, variants)
+
+
+def test_study_v8_needs_vwap_ema_and_rsi_on_the_trade_side():
+    from app.metrics.entry_study import _v8
+
+    ok = NS(price=101, vwap=100, ema9=100.5, ema21=100.2, rsi=60)
+    assert _v8(ok, 1, 75, 25) and not _v8(ok, -1, 75, 25)
+    assert not _v8(NS(price=101, vwap=100, ema9=100.5, ema21=100.2, rsi=80), 1, 75, 25)  # stretched
+    assert not _v8(NS(price=99, vwap=100, ema9=100.5, ema21=100.2, rsi=60), 1, 75, 25)  # below VWAP
+    assert _v8(NS(price=99, vwap=100, ema9=99.5, ema21=99.8, rsi=40), -1, 75, 25)
+
+
+def test_study_report_slices_and_dump(cfg, tmp_path):
+    import json
+
+    from app.metrics.entry_study import dump, report
+
+    live = cfg.strategy.entry.live_variant
+    win = ["tp3", 3.0, 2, 100.0, 1.0]
+    sl = ["sl", -1.0, 1, 100.0, 1.0]
+    xs = [
+        _setup(15, 1, "pullback", True, {live: win, "fixed": ["expired", 0.0, 0, 100.0, 1.0]}),
+        _setup(16, -1, "breakout", False, {live: sl, "fixed": sl}),
+        _setup(17, 1, "pullback", False, {live: ["expired", 0.0, 0, 100.0, 1.0], "fixed": sl}),
+    ]
+    rep = report(xs, cfg)
+    assert rep["setups"] == 3
+    row = {r["name"]: r for r in rep["all"]}
+    assert row[live]["live"] and row[live]["plans"] == 3 and row[live]["fills"] == 2
+    assert row[live]["runs"] == 1 and row[live]["caught"] == 1 and row[live]["false_entries"] == 1
+    assert row["fixed"]["fills"] == 2 and row["fixed"]["caught"] == 0
+    assert {r["name"]: r["plans"] for r in rep["pullback"]}[live] == 2
+    assert {r["name"]: r["plans"] for r in rep["short"]}[live] == 1
+    first = {r["name"]: r["plans"] for r in rep["first half"]}[live]
+    second = {r["name"]: r["plans"] for r in rep["second half"]}[live]
+    assert (first, second) == (1, 2)  # mid day is the 16th
+
+    out = tmp_path / "s.jsonl"
+    dump(xs, str(out))
+    lines = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 3 and lines[0]["day"] == "2026-12-15" and lines[0]["variants"][live][0] == "tp3"

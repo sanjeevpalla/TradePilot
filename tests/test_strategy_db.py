@@ -178,6 +178,9 @@ async def test_pipeline_run_stores_candidates_and_a_card(sessions):  # noqa: F81
 
 async def _delivery(sm, cfg, t):
     """Milestone 7 on the issued card: lifecycle on 1-minute candles, delivery, journal, counterfactuals."""
+    # the plain fixed zone: the exact fills below are the tracker's; entry modes have their own tests
+    ec = cfg.strategy.entry.model_copy(update={"mode": "fixed", "trend_guard": False, "confirm_fill": False})
+    cfg = cfg.model_copy(update={"strategy": cfg.strategy.model_copy(update={"entry": ec})})
     async with sm() as s:
         c = (await s.scalars(select(TradeCard).where(TradeCard.symbol == SYM))).one()
     # the entry opens when the card's own 5-minute candle closes (strategy.plan.entry_after_candle_min)

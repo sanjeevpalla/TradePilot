@@ -775,11 +775,12 @@ strategy:
   #              targets move with it (R unchanged); Telegram sends the new numbers
   #   +guard:    a 5-minute close below VWAP or EMA21 while waiting cancels the card (trend broke)
   #   +confirm:  the 1-minute candle touching the zone must close at or above its top to fill
+  # Live: follow+guard+confirm, chosen by the one-year study (python -m app.metrics entry-study).
   entry:
-    mode: fixed
+    mode: follow
     tolerance_atr: 0.1
-    trend_guard: false
-    confirm_fill: false
+    trend_guard: true
+    confirm_fill: true
     shadow: [fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard,
              follow+guard+confirm]
 

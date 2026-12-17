@@ -460,6 +460,7 @@ near as (
          row_number() over (partition by o.symbol order by abs(o.strike - o.underlying_value)) as rk
   from oi_snapshot o join latest l on l.symbol = o.symbol and l.ts = o.ts
   where o.underlying_value is not null
+    and o.symbol = any(:symbols) and o.ts >= :since  -- implied by latest; lets the planner skip chunks
     and o.expiry = (select min(o2.expiry) from oi_snapshot o2 where o2.symbol = o.symbol and o2.ts = o.ts)
 )
 select symbol, max(ts), sum(ce_chg_oi), sum(pe_chg_oi), sum(ce_oi), sum(pe_oi), count(*),
