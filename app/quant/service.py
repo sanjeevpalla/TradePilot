@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -162,6 +162,51 @@ def compute(
     )
 
 
+@dataclass(frozen=True)
+class TrendPoint:
+    """The trend at one 5-minute close (entry modes): available from ``at``, the candle's close."""
+
+    at: datetime
+    close: float
+    ema9: float
+    ema21: float
+    vwap: float
+
+
+def trend_points(bars: Sequence[Candle], cfg: AppConfig, after: datetime) -> list[TrendPoint]:
+    """EMA9 / EMA21 (over all ``bars``, as ``compute``) and the session VWAP at each of today's 5-minute
+    closes after ``after``. ``bars``: closed 5-minute candles, oldest first; today is the last bar's day."""
+    if not bars:
+        return []
+    tz = ZoneInfo(cfg.timezone)
+    today = _local_day(bars[-1].ts, tz)
+    c = np.array([b.c for b in bars])
+    e9, e21 = ind.ema(c, cfg.quant.ema_fast), ind.ema(c, cfg.quant.ema_slow)
+    first = next(i for i, b in enumerate(bars) if _local_day(b.ts, tz) == today)
+    s = bars[first:]
+    vw = ind.vwap(
+        np.array([b.h for b in s]), np.array([b.l for b in s]), np.array([b.c for b in s]),
+        np.array([b.volume for b in s], dtype=float),
+    )  # fmt: skip
+    out = []
+    for j, b in enumerate(s):
+        at = b.ts + timedelta(minutes=5)
+        if at > after:
+            i = first + j
+            out.append(TrendPoint(at, float(b.c), float(e9[i]), float(e21[i]), float(vw[j])))
+    return out
+
+
+async def trend_as_of(
+    session: AsyncSession, cfg: AppConfig, symbol: str, after: datetime, t: datetime
+) -> list[TrendPoint]:
+    """Point in time: the 5-minute closes usable by ``t``, after ``after``."""
+    delay = cfg.market_data.candle_available_delay_s
+    n = BARS_PER_DAY * (cfg.quant.rvol_days + 2)
+    bars = await market_repo.candles_as_of(session, symbol, "5m", t, n, delay)
+    return trend_points(bars, cfg, after)
+
+
 async def technicals_as_of(
     session: AsyncSession, cfg: AppConfig, symbol: str, t: datetime
 ) -> Technicals | None:
@@ -178,4 +223,4 @@ async def technicals_as_of(
     return compute(symbol, t, bars, cfg, index_bars=index_bars, future_bars=future_bars)
 
 
-__all__ = ["Technicals", "compute", "technicals_as_of"]
+__all__ = ["Technicals", "TrendPoint", "compute", "technicals_as_of", "trend_as_of", "trend_points"]

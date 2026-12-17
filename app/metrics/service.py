@@ -18,6 +18,7 @@ from app.core.config import AppConfig
 from app.db.models import Candidate, TradeCard
 from app.db.repos import delivery as delivery_repo
 from app.db.repos import metrics as repo
+from app.metrics import entry as entry_cmp
 from app.metrics.baselines import Cand, Rejected, outcome_of, random_picks, rules, select, veto_value
 from app.metrics.costs import NO_TRADE, Trade, exit_count, net_r
 from app.metrics.killswitch import Closed, rolling, should_pause
@@ -180,6 +181,21 @@ async def vetoes(
     return [
         v.__dict__ for v in veto_value(rows, m.costs, cfg.strategy, m.veto_review_min, m.veto_review_avg_r)
     ]
+
+
+async def entry_modes(s: AsyncSession, cfg: AppConfig, start: date, end: date, replay_id: int | None) -> dict:
+    """The same plans under each entry variant (strategy.entry.shadow): cards, and every distinct setup."""
+    rows = [
+        p for p in (entry_cmp.read(c) for c in await repo.priced_candidates(s, start, end, replay_id)) if p
+    ]
+    ec = cfg.strategy.entry
+    names = list(dict.fromkeys([ec.live_variant, *ec.shadow]))
+    args = (names, ec.live_variant, cfg.metrics.costs, cfg.strategy)
+    return {
+        "live": ec.live_variant,
+        "cards": entry_cmp.compare([p for p in rows if p.card], *args),
+        "setups": entry_cmp.compare(entry_cmp.setups(rows), *args),
+    }
 
 
 # -- kill switch ------------------------------------------------------------------------------------------

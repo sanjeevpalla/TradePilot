@@ -110,6 +110,16 @@ def status_text(c: TradeCard, status: str, price: float | None) -> str:
     return f"<b>{html.escape(c.symbol)} {side}</b>: {describe(status)}{at}{r}"
 
 
+def moved_text(c: TradeCard) -> str:
+    """A waiting card's levels moved with the trend (entry mode follow): the numbers to use now."""
+    side = "LONG" if c.direction > 0 else "SHORT"
+    tps = " · ".join(_n(x) for x in (c.targets or [])[:3]) + (" …" if len(c.targets or []) > 3 else "")
+    return (
+        f"<b>{html.escape(c.symbol)} {side}</b>: entry zone moved with the trend\n"
+        f"Entry {_n(c.entry_low)} – {_n(c.entry_high)} · SL {_n(c.sl)} · TP {tps}"
+    )
+
+
 class Telegram:
     def __init__(self, token: str, chat_id: str, transport: httpx.AsyncBaseTransport | None = None):
         self.enabled = bool(token and chat_id)

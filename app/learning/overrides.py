@@ -107,6 +107,22 @@ SETTINGS: dict[str, Setting] = {
     # entry window and filters
     "vetoes.start": S(_ENTRY, "time", "Veto 1: no new cards before, IST", "09:15", "15:00"),
     "vetoes.end": S(_ENTRY, "time", "Veto 1: no new cards after, IST", "09:30", "15:15"),
+    "strategy.entry.mode": S(
+        _ENTRY, "choice", "Entry mode: 'fixed' zone as made; 'tolerance' top raised by the tolerance; "
+        "'follow' a pullback zone moves with EMA9 / VWAP until it fills (compare them on the Metrics page "
+        "first)",
+        choices=("fixed", "tolerance", "follow"),
+    ),
+    "strategy.entry.tolerance_atr": S(_ENTRY, "number", "Entry mode tolerance: zone top raised by", 0, 1,
+                                      unit="ATR"),
+    "strategy.entry.trend_guard": S(
+        _ENTRY, "bool", "Trend guard: a 5-minute close below VWAP or EMA21 (above, for a Short) cancels a "
+        "waiting card",
+    ),
+    "strategy.entry.confirm_fill": S(
+        _ENTRY, "bool", "Confirmed fill: the 1-minute candle touching the zone must close back at or above "
+        "its top (below its bottom, for a Short)",
+    ),
     "strategy.plan.entry_after_candle_min": S(
         _ENTRY, "integer", "Entry opens when the candle in progress at the card closes (a card at 09:35 "
         "fills from 09:40 with 5); 0: at once. Use 1, 3, 5 or 15 to line up with the candles", 0, 15,

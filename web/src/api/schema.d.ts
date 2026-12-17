@@ -586,6 +586,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metrics/entry-modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entry Modes
+         * @description Entry modes compared on the same plans: fills, runs caught, false entries and R after costs.
+         */
+        get: operations["entry_modes_api_v1_metrics_entry_modes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/metrics/vetoes": {
         parameters: {
             query?: never;
@@ -1744,6 +1764,61 @@ export interface components {
             };
             /** Reviews */
             reviews: components["schemas"]["EntityReviewOut"][];
+        };
+        /**
+         * EntryModesReport
+         * @description The same plans priced under each entry variant (strategy.entry.shadow).
+         */
+        EntryModesReport: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Replay Id */
+            replay_id: number | null;
+            /** Live */
+            live: string;
+            /** Cards */
+            cards: components["schemas"]["EntryVariantOut"][];
+            /** Setups */
+            setups: components["schemas"]["EntryVariantOut"][];
+        };
+        /** EntryVariantOut */
+        EntryVariantOut: {
+            /** Name */
+            name: string;
+            /** Live */
+            live: boolean;
+            /** Plans */
+            plans: number;
+            /** Fills */
+            fills: number;
+            /** Fill Rate */
+            fill_rate: number | null;
+            /** Runs */
+            runs: number;
+            /** Caught */
+            caught: number;
+            /** Capture */
+            capture: number | null;
+            /** False Entries */
+            false_entries: number;
+            /** False Rate */
+            false_rate: number | null;
+            /** Win Rate */
+            win_rate: number | null;
+            /** Avg R */
+            avg_r: number | null;
+            /** R Per Plan */
+            r_per_plan: number | null;
+            /** Total R */
+            total_r: number;
         };
         /** EvalExcerpt */
         EvalExcerpt: {
@@ -4431,6 +4506,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BreakdownsReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entry_modes_api_v1_metrics_entry_modes_get: {
+        parameters: {
+            query?: {
+                /** @description Default: 90 days before end */
+                start?: string | null;
+                /** @description Default: today (IST) */
+                end?: string | null;
+                /** @description A replay's results instead of live (paper) ones */
+                replay_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryModesReport"];
                 };
             };
             /** @description Validation Error */

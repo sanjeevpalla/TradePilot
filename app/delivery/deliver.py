@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import logging
 import time as _time
 from datetime import datetime, timedelta
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import AppConfig
 from app.db.models import Candidate, TradeCard
 from app.db.repos import delivery as repo
-from app.delivery.telegram import Telegram, card_text, status_text
+from app.delivery.telegram import Telegram, card_text, moved_text, status_text
 from app.delivery.tracking import Change, current_trader_delay
 from app.llm.client import LlmClient
 from app.llm.tasks import explain_card
@@ -156,7 +157,13 @@ async def announce_changes(
         c = cards.get(ch.card_id)
         if c is None:
             continue
-        await notifier.once(f"card:{c.id}:{ch.status}", status_text(c, ch.status, ch.price), ttl_s=86_400)
+        if ch.status == "moved":  # one message per new zone
+            await notifier.once(
+                f"card:{c.id}:moved:{c.entry_low}:{c.entry_high}", moved_text(c), ttl_s=86_400
+            )
+        else:
+            text = status_text(c, ch.status, ch.price) + (f" ({html.escape(ch.note)})" if ch.note else "")
+            await notifier.once(f"card:{c.id}:{ch.status}", text, ttl_s=86_400)
         await publish(redis, type="status", card_id=c.id, symbol=c.symbol, status=ch.status, price=ch.price,
                       ts=ch.ts.isoformat())  # fmt: skip
 

@@ -624,6 +624,42 @@ class ReplayConfig(_Strict):
     poll_s: float = 10.0
 
 
+ENTRY_MODES = ("fixed", "tolerance", "follow")
+
+
+class EntryConfig(_Strict):
+    """How a card's entry fills (Long rules; Short is the mirror). ``mode``:
+    fixed: the zone set when the card is made; tolerance: its top raised by ``tolerance_atr`` ATR (R from
+    the higher worst fill); follow: a pullback zone moves with EMA9 / VWAP at each 5-minute close until it
+    fills, the stop and targets with it (R unchanged). ``trend_guard``: a 5-minute close below VWAP or EMA21
+    cancels a waiting card. ``confirm_fill``: the 1-minute candle touching the zone must close at or above its
+    top. ``shadow``: variants priced for every candidate (Metrics, entry modes): mode[+guard][+confirm]."""
+
+    mode: Literal["fixed", "tolerance", "follow"] = "fixed"
+    tolerance_atr: float = Field(0.1, ge=0, le=1)
+    trend_guard: bool = False
+    confirm_fill: bool = False
+    shadow: list[str] = Field(
+        default_factory=lambda: [
+            "fixed", "fixed+guard", "fixed+confirm", "tolerance", "tolerance+guard", "follow", "follow+guard",
+            "follow+guard+confirm",
+        ]
+    )  # fmt: skip
+
+    @field_validator("shadow")
+    @classmethod
+    def _variants(cls, v: list[str]) -> list[str]:
+        for name in v:
+            mode, *flags = name.split("+")
+            if mode not in ENTRY_MODES or any(f not in ("guard", "confirm") for f in flags):
+                raise ValueError(f"unknown entry variant {name!r}: mode[+guard][+confirm]")
+        return v
+
+    @property
+    def live_variant(self) -> str:
+        return self.mode + ("+guard" if self.trend_guard else "") + ("+confirm" if self.confirm_fill else "")
+
+
 class StrategyConfig(_Strict):
     """Ranking, selection, conviction and sizing (Spec v2 §9; HLD §5.4)."""
 
@@ -655,6 +691,7 @@ class StrategyConfig(_Strict):
     # Event types that move too fast for a manual entry (alpha-decay study, HLD §10.0): never carded
     excluded_event_types: list[str] = Field(default_factory=list)
     plan: PlanConfig = Field(default_factory=PlanConfig)
+    entry: EntryConfig = Field(default_factory=EntryConfig)
 
 
 class EventWindow(_Strict):

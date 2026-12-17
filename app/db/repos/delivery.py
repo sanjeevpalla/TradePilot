@@ -114,6 +114,22 @@ async def untracked_candidates(
     return list((await session.scalars(stmt.order_by(Candidate.symbol, Candidate.ts))).all())
 
 
+async def priced_candidates_of(
+    session: AsyncSession, day: date, replay_id: int | None = None
+) -> list[Candidate]:
+    """Candidates of the day already priced (theoretical outcome set)."""
+    stmt = select(Candidate).where(
+        Candidate.trading_day == day,
+        Candidate.tracked_at.is_not(None),
+        same_replay(Candidate.replay_id, replay_id),
+    )
+    return list((await session.scalars(stmt.order_by(Candidate.symbol, Candidate.ts))).all())
+
+
+async def set_candidate_shadow(session: AsyncSession, cand_id: int, shadow: dict) -> None:
+    await session.execute(update(Candidate).where(Candidate.id == cand_id).values(shadow=shadow))
+
+
 async def set_candidate_outcome(
     session: AsyncSession, cand_id: int, outcome: str | None, r: float | None, at: datetime,
     shadow: dict | None = None,

@@ -767,6 +767,21 @@ strategy:
     valid_min: 45
     entry_after_candle_min: 5   # no fill until the 5-minute candle in progress at the card closes (0: at once)
     force_exit: "15:15"
+  # How a card's entry fills (Long rules; Short the mirror). Live cards use mode + flags; every candidate is
+  # also priced under each `shadow` variant, compared on the Metrics page (entry modes) on the same plans.
+  #   fixed:     the zone set when the card is made
+  #   tolerance: the zone's top raised by tolerance_atr ATR (R from the higher fill, targets keep their R)
+  #   follow:    a pullback zone moves with max(EMA9, VWAP) at each 5-minute close until it fills; stop and
+  #              targets move with it (R unchanged); Telegram sends the new numbers
+  #   +guard:    a 5-minute close below VWAP or EMA21 while waiting cancels the card (trend broke)
+  #   +confirm:  the 1-minute candle touching the zone must close at or above its top to fill
+  entry:
+    mode: fixed
+    tolerance_atr: 0.1
+    trend_guard: false
+    confirm_fill: false
+    shadow: [fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard,
+             follow+guard+confirm]
 
 # Delivery (HLD §5.6, §7.3): card lifecycle, the LLM "Why", Telegram and the Kite journal (read-only).
 delivery:

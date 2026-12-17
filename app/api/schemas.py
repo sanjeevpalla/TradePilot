@@ -741,6 +741,34 @@ class VetoValueOut(BaseModel):
     review: bool  # rejected setups average above the threshold: the veto may be blocking winners
 
 
+class EntryVariantOut(BaseModel):
+    name: str  # mode[+guard][+confirm]
+    live: bool  # the variant live cards use (strategy.entry)
+    plans: int
+    fills: int
+    fill_rate: float | None
+    runs: int  # plans whose price ran >= 2R beyond the planned worst fill
+    caught: int  # of those, filled
+    capture: float | None
+    false_entries: int  # fills stopped before TP1
+    false_rate: float | None
+    win_rate: float | None
+    avg_r: float | None  # per fill, after costs
+    r_per_plan: float | None  # per plan, after costs (no fill counts 0)
+    total_r: float
+
+
+class EntryModesReport(BaseModel):
+    """The same plans priced under each entry variant (strategy.entry.shadow)."""
+
+    start: date
+    end: date
+    replay_id: int | None
+    live: str
+    cards: list[EntryVariantOut]  # the cards issued
+    setups: list[EntryVariantOut]  # every distinct setup (day, stock, side) as if issued
+
+
 class StrategyStateOut(BaseModel):
     paused: bool
     reason: str | None

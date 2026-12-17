@@ -15,21 +15,24 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import AppConfig
-from app.db.models import Journal, TradeCard
+from app.db.models import Candidate, Journal, TradeCard
 from app.db.repos import delivery as repo
 from app.db.repos import settings as settings_repo
 from app.db.repos import strategy as strategy_repo
+from app.delivery import entry_modes as em
 from app.delivery.tracker import Levels, Track, apply_cutoff, cancelled, daily_cutoff, fit_qty, track
 from app.metrics.latency import TraderDelay, trader_delay
+from app.quant.service import TrendPoint, trend_as_of
 
 
 @dataclass(frozen=True)
 class Change:
     card_id: int
     symbol: str
-    status: str
+    status: str  # a lifecycle status, or "moved": a waiting card's levels changed (entry mode follow)
     ts: datetime
     price: float | None
+    note: str = ""  # e.g. why a card was cancelled
 
 
 async def current_trader_delay(s: AsyncSession, cfg: AppConfig) -> TraderDelay:
@@ -42,6 +45,31 @@ def card_levels(c: TradeCard) -> Levels:
         c.direction, c.entry_low, c.entry_high, c.sl, tuple(c.targets), c.valid_until, c.force_exit_at,
         c.tradable_from, c.entry_from,
     )  # fmt: skip
+
+
+def base_levels(c: TradeCard, cand: Candidate | None) -> Levels:
+    """The card as planned (the candidate's plan), with the card's timing: what the entry modes move from.
+    The card row itself shows the levels in force."""
+    lv = card_levels(c)
+    plan = cand.plan if cand is not None and isinstance(cand.plan, dict) else None
+    if not plan:
+        return lv
+    p = plan_levels(c.direction, plan)
+    return Levels(c.direction, p.entry_low, p.entry_high, p.sl, p.targets, lv.valid_until, lv.force_exit_at,
+                  lv.tradable_from, lv.entry_from)  # fmt: skip
+
+
+def _atr(cand: Candidate | None) -> float | None:
+    tech = cand.technicals if cand is not None and isinstance(cand.technicals, dict) else {}
+    a = tech.get("atr")
+    return float(a) if a else None
+
+
+def _level_values(lv: Levels, c: TradeCard) -> dict:
+    """Card columns for levels in force (follow moves them; tolerance raises the worst fill)."""
+    r = round(lv.r, 4)
+    return {"entry_low": lv.entry_low, "entry_high": lv.entry_high, "sl": lv.sl, "targets": list(lv.targets),
+            "r": r, "risk_amount": round(c.qty * r, 2)}  # fmt: skip
 
 
 def plan_levels(direction: int, plan: dict, tradable_from: datetime | None = None) -> Levels:
@@ -145,10 +173,31 @@ async def track_cards(
         cards = await repo.open_cards(s, day, replay_id)
         rows = await repo.journal_for(s, [c.id for c in cards]) if auto_take and cards else {}
         tracked = []
+        ec = cfg.strategy.entry
+        live = em.variant(ec.live_variant)
+        moved: list[Change] = []
         for c in cards:
             bars = await repo.minute_bars(s, c.symbol, c.approved_at, t, delay)
-            lv = card_levels(c)
-            tracked.append((c, lv, track(lv, bars, t)))
+            if live.plain:
+                lv = card_levels(c)
+                tracked.append((c, lv, track(lv, bars, t)))
+                continue
+            cand = await s.get(Candidate, c.candidate_id)
+            trend = await trend_as_of(s, cfg, c.symbol, c.approved_at, t)
+            tr, lv = em.run(base_levels(c, cand), live, bars, t, setup=c.setup, trend=trend, atr=_atr(cand),
+                            tolerance_atr=ec.tolerance_atr)  # fmt: skip
+            now_shown = card_levels(c)
+            if (lv.entry_low, lv.entry_high, lv.sl) != (
+                now_shown.entry_low,
+                now_shown.entry_high,
+                now_shown.sl,
+            ):
+                await repo.update_card(s, c.id, **_level_values(lv, c))
+                for k, val in _level_values(lv, c).items():
+                    setattr(c, k, val)
+                if tr.status == "new":
+                    moved.append(Change(c.id, c.symbol, "moved", t, lv.entry))
+            tracked.append((c, lv, tr))
         lim = await _limits(s, cfg, replay_id)
         taken_limit = lim.card_limit == "taken"
         system_fills = replay_id is not None or auto_take  # an entry the tracker fills is a trade
@@ -185,6 +234,7 @@ async def track_cards(
                 entries[cid] = ts
         cut = daily_cutoff(entries, lim.max_taken) if taken_limit else None
         for c, lv, tr in tracked:
+            guarded = live.guard and tr.status == "cancelled"  # the trend guard, before any limit
             if c.id in no_room:
                 tr = cancelled(lv, no_room[c.id])
             else:
@@ -197,7 +247,10 @@ async def track_cards(
             if not new:
                 continue
             await repo.update_card(s, c.id, **_card_values(tr))
-            changes += [Change(c.id, c.symbol, st, ts, px) for ts, st, px in tr.events if st in new]
+            note = "trend broke before the entry" if guarded and tr.status == "cancelled" else ""
+            changes += [Change(c.id, c.symbol, st, ts, px, note if st == "cancelled" else "")
+                        for ts, st, px in tr.events if st in new]  # fmt: skip
+        changes += moved
     return sorted(changes, key=lambda x: x.ts)
 
 
@@ -207,6 +260,33 @@ def _outcome(lv: Levels, bars: list, t: datetime) -> tuple[str, float | None, in
         return "no_data", None, 0
     tr = track(lv, bars, t)
     return (tr.status, tr.r_multiple, tr.exit_orders) if tr.final else None
+
+
+def ran(lv: Levels, bars: list, k: float = 2.0) -> bool:
+    """The price reached ``k`` R beyond the planned worst fill, after the entry opened and before the forced
+    exit: a run worth catching, entered or not."""
+    target = lv.entry + lv.direction * k * lv.r
+    return any(
+        (b.h >= target if lv.direction > 0 else b.l <= target)
+        for b in bars
+        if (lv.entry_from is None or b.ts >= lv.entry_from) and b.ts < lv.force_exit_at
+    )
+
+
+def entry_variants(
+    cand: Candidate, plan: dict, start: datetime, bars: list, trend: list[TrendPoint], t: datetime,
+    variants: list[em.Variant], tolerance_atr: float,
+) -> dict:  # fmt: skip
+    """The candidate's plan under each entry variant: {"run": bool, "variants": {name: [status, gross R,
+    exit orders, worst fill, R]}} (Metrics, entry modes)."""
+    lv = plan_levels(cand.direction, plan, start)
+    out: dict[str, list] = {}
+    setup, atr = str(plan.get("setup") or "pullback"), _atr(cand)
+    for v in variants:
+        tr, z = em.run(lv, v, bars, t, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr)
+        if tr.final:
+            out[v.name] = [tr.status, tr.r_multiple, tr.exit_orders, z.entry, round(z.r, 4)]
+    return {"run": ran(lv, bars), "variants": out}
 
 
 async def price_candidates(
@@ -219,6 +299,8 @@ async def price_candidates(
     async with sessions.begin() as s:
         wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
         cache: dict[str, list] = {}
+        trends: dict[str, list[TrendPoint]] = {}
+        variants = [em.variant(n) for n in cfg.strategy.entry.shadow]
         for cand in await repo.untracked_candidates(s, day, replay_id):
             plans = {k: v for k, v in ((cand.shadow or {}).get("plans") or {}).items() if v}
             main = cand.plan if isinstance(cand.plan, dict) else None
@@ -239,9 +321,57 @@ async def price_candidates(
             if plans:
                 outs = {k: _outcome(plan_levels(int(k), v, start), bars, t) for k, v in plans.items()}
                 shadow = dict(cand.shadow or {}) | {"outcomes": {k: list(o) for k, o in outs.items() if o}}
+            if main and variants:
+                if cand.symbol not in trends:  # the whole session's closes, once per stock
+                    day_start = cand.ts - timedelta(hours=8)
+                    trends[cand.symbol] = await trend_as_of(s, cfg, cand.symbol, day_start, t)
+                trend = [p for p in trends[cand.symbol] if p.at > cand.ts]
+                tol = cfg.strategy.entry.tolerance_atr
+                entry = entry_variants(cand, main, start, bars, trend, t, variants, tol)
+                shadow = dict(shadow if shadow is not None else cand.shadow or {}) | {"entry": entry}
             await repo.set_candidate_outcome(s, cand.id, status, r, t, shadow=shadow)
             n += 1
     return n
 
 
-__all__ = ["Change", "card_levels", "current_trader_delay", "plan_levels", "price_candidates", "track_cards"]
+async def price_entry_modes(
+    sessions: async_sessionmaker[AsyncSession],
+    cfg: AppConfig,
+    day,
+    t: datetime,
+    replay_id: int | None = None,
+    *,
+    force: bool = False,
+) -> int:
+    """Entry variants for candidates priced before the entry modes existed (or all with ``force``): the
+    same pricing ``price_candidates`` does at the close."""
+    delay = cfg.market_data.candle_available_delay_s
+    variants = [em.variant(n) for n in cfg.strategy.entry.shadow]
+    n = 0
+    async with sessions.begin() as s:
+        wait = timedelta(seconds=(await current_trader_delay(s, cfg)).seconds)
+        cache: dict[str, list] = {}
+        trends: dict[str, list[TrendPoint]] = {}
+        for cand in await repo.priced_candidates_of(s, day, replay_id):
+            main = cand.plan if isinstance(cand.plan, dict) else None
+            if not main or (not force and "entry" in (cand.shadow or {})):
+                continue
+            if cand.symbol not in cache:
+                cache[cand.symbol] = await repo.minute_bars(
+                    s, cand.symbol, cand.ts - timedelta(hours=8), t, delay
+                )
+                trends[cand.symbol] = await trend_as_of(s, cfg, cand.symbol, cand.ts - timedelta(hours=8), t)
+            bars = [b for b in cache[cand.symbol] if b.ts >= cand.ts]
+            trend = [p for p in trends[cand.symbol] if p.at > cand.ts]
+            entry = entry_variants(cand, main, cand.ts + wait, bars, trend, t, variants,
+                                   cfg.strategy.entry.tolerance_atr)  # fmt: skip
+            await repo.set_candidate_shadow(s, cand.id, dict(cand.shadow or {}) | {"entry": entry})
+            n += 1
+    return n
+
+
+__all__ = [
+    "price_entry_modes",
+    "Change", "base_levels", "card_levels", "current_trader_delay", "entry_variants", "plan_levels",
+    "price_candidates", "ran", "track_cards",
+]  # fmt: skip

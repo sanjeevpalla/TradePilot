@@ -12,6 +12,7 @@ from app.api.deps import AppState, db, require_user, state
 from app.api.schemas import (
     BaselinesReport,
     BreakdownsReport,
+    EntryModesReport,
     GuardOut,
     LatencyReport,
     PerformanceReport,
@@ -86,6 +87,14 @@ async def breakdowns(
 ) -> BreakdownsReport:
     """Cards by regime, evidence grade, reaction state, conviction, setup and market bias."""
     return BreakdownsReport(**r.head(), groups=await service.breakdowns(session, st.cfg, *r.args()))
+
+
+@router.get("/metrics/entry-modes", response_model=EntryModesReport)
+async def entry_modes(
+    r: Range = Depends(), st: AppState = Depends(state), session: AsyncSession = Depends(db)
+) -> EntryModesReport:
+    """Entry modes compared on the same plans: fills, runs caught, false entries and R after costs."""
+    return EntryModesReport(**r.head(), **await service.entry_modes(session, st.cfg, *r.args()))
 
 
 @router.get("/metrics/vetoes", response_model=list[VetoValueOut])

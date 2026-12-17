@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Box, Button, Chip, LinearProgress, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CancelIcon from "@mui/icons-material/Cancel";
@@ -250,6 +250,55 @@ const GROUP_LABEL: Record<string, string> = {
   setup: "Setup", bias_label: "Market bias", point_in_time: "Point in time",
 };
 
+function EntryModes({ r }: { r: Schemas["EntryModesReport"] }) {
+  const [pop, setPop] = useState<"cards" | "setups">("cards");
+  const rows = pop === "cards" ? r.cards : r.setups;
+  const best = Math.max(...rows.filter((v) => v.plans > 0).map((v) => v.r_per_plan ?? -Infinity));
+  return (
+    <Paper variant="outlined">
+      <Box sx={{ p: 2, pb: 0 }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600, flex: 1 }}>Entry modes (same plans, each way of filling)</Typography>
+          <ToggleButtonGroup size="small" exclusive value={pop} onChange={(_, v) => v && setPop(v)}>
+            <ToggleButton value="cards">Cards issued</ToggleButton>
+            <ToggleButton value="setups">Every setup</ToggleButton>
+          </ToggleButtonGroup>
+        </Stack>
+        <Typography variant="body2" sx={{ opacity: 0.75, mt: 0.5 }}>
+          fixed: the zone as made · tolerance: top raised · follow: a pullback zone moves with EMA9 / VWAP until it fills · +guard:
+          a close below VWAP or EMA21 cancels the wait · +confirm: the touching candle must close back above the zone. A run is a plan
+          whose price went 2R beyond its worst fill; a false entry is a fill stopped before TP1. R per plan counts a missed entry as 0.
+          Live uses <b>{r.live}</b>; change it on the Settings page only once a mode wins here over enough plans.
+        </Typography>
+      </Box>
+      <Table size="small">
+        <TableHead>
+          <TableRow>
+            <TableCell>Variant</TableCell><TableCell>Plans</TableCell><TableCell>Fills</TableCell><TableCell>Runs caught</TableCell>
+            <TableCell>False entries</TableCell><TableCell>Win rate</TableCell><TableCell>R / fill</TableCell><TableCell>R / plan</TableCell><TableCell>Total R</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((v) => (
+            <TableRow key={v.name} selected={v.live}>
+              <TableCell>{v.name}{v.live && <Chip size="small" label="live" sx={{ ml: 1 }} />}</TableCell>
+              <TableCell sx={num0}>{v.plans}</TableCell>
+              <TableCell sx={num0}>{v.fills} ({pct(v.fill_rate)})</TableCell>
+              <TableCell sx={num0}>{v.caught} of {v.runs}</TableCell>
+              <TableCell sx={num0}>{v.false_entries} ({pct(v.false_rate)})</TableCell>
+              <TableCell sx={num0}>{pct(v.win_rate)}</TableCell>
+              <TableCell sx={num0}>{fmtR(v.avg_r)}</TableCell>
+              <TableCell sx={{ ...num0, fontWeight: v.plans > 0 && v.r_per_plan === best ? 700 : 400 }}>{fmtR(v.r_per_plan)}</TableCell>
+              <TableCell sx={num0}>{fmtR(v.total_r)}</TableCell>
+            </TableRow>
+          ))}
+          {rows.every((v) => v.plans === 0) && <TableRow><TableCell colSpan={9} sx={{ opacity: 0.7 }}>No priced plan yet (priced after 15:15).</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </Paper>
+  );
+}
+
 export function MetricsPage() {
   const [end, setEnd] = useState(() => isoDay(new Date()));
   const [start, setStart] = useState(() => isoDay(new Date(Date.now() - 90 * 86_400_000)));
@@ -261,6 +310,7 @@ export function MetricsPage() {
   const base = useQuery({ queryKey: ["metrics", "base", ...key], queryFn: async () => unwrap(await api.GET("/api/v1/metrics/baselines", { params: { query } })) });
   const brk = useQuery({ queryKey: ["metrics", "brk", ...key], queryFn: async () => unwrap(await api.GET("/api/v1/metrics/breakdowns", { params: { query } })) });
   const vet = useQuery({ queryKey: ["metrics", "vet", ...key], queryFn: async () => unwrap(await api.GET("/api/v1/metrics/vetoes", { params: { query } })) });
+  const ent = useQuery({ queryKey: ["metrics", "entry", ...key], queryFn: async () => unwrap(await api.GET("/api/v1/metrics/entry-modes", { params: { query } })) });
   const p = perf.data;
   const err = perf.error ?? base.error ?? brk.error ?? vet.error;
 
@@ -422,6 +472,8 @@ export function MetricsPage() {
           </Table>
         </Paper>
       )}
+
+      {ent.data && <EntryModes r={ent.data} />}
 
       <Latency />
       <Replays onView={(id) => setReplay(id)} />
