@@ -129,7 +129,7 @@ SETTINGS: dict[str, Setting] = {
         unit="min",
     ),
     "vetoes.disabled": S(
-        _ENTRY, "multi", "Vetoes switched off (only 4 directionless day, 9 Nifty against and 10 bias "
+        _ENTRY, "multi", "Vetoes switched off (only 4 directionless day, 9 derivative OI and 10 bias "
         "conflict may be)", choices=(4, 9, 10),
     ),
     "vetoes.event_window_min": S(_ENTRY, "number", "Veto 5: minutes around RBI / Budget / CPI / FOMC", 0, 120,

@@ -157,8 +157,8 @@ export function JournalPage() {
           <Stat label="Actual P&L" value={taken.length ? `₹${pnl.toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "–"} />
         </Stack>
         <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.7 }}>
-          Theoretical: every card as if taken at the worst fill in the zone, half booked at TP1, SL then at entry,
-          stop assumed first when SL and a target fall in the same minute. Actual: your Kite fills (read-only).
+          Theoretical: every card as if taken at the worst fill in the zone, an equal part booked at each target, SL
+          trailing one target behind (to entry after TP1), stop assumed first when SL and a target fall in the same minute. Actual: your Kite fills (read-only).
           <Chip size="small" variant="outlined" label="before charges" sx={{ ml: 1 }} />
         </Typography>
       </Paper>

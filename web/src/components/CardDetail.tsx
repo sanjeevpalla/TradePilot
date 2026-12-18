@@ -96,7 +96,7 @@ export function CardDetail({ c }: { c: Schemas["TradeCardOut"] }) {
               </Typography>
             ))}
             {c.theoretical_r != null && (
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>Result {fmtR(c.theoretical_r)} (half at TP1, rest to exit)</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>Result {fmtR(c.theoretical_r)} (equal parts at each target, SL trailing one behind)</Typography>
             )}
           </Stack>
         </Box>
