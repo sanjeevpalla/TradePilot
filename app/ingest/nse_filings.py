@@ -41,6 +41,9 @@ def parse_announcements(
         if not uid:
             continue
         text = clean_text(r.get("attchmntText"))
+        # NSE's own summary of the attached PDF: the figures and dates that the one-line notice leaves
+        # out ("revision in transaction charges" vs "Rs 3,550 per crore of premium from 1 Jan").
+        summary = clean_text(r.get("voiceSummary"))
         name = (r.get("sm_name") or r.get("symbol") or "").strip()
         category = (r.get("desc") or "").strip() or None
         headline = text or " - ".join(x for x in (name, category) if x)
@@ -61,7 +64,7 @@ def parse_announcements(
                 publisher="NSE",
                 source_uid=uid,
                 headline=headline,
-                body=text,
+                body="\n\n".join(x for x in (text, summary) if x) or None,
                 url=r.get("attchmntFile"),
                 source_category=category,
                 symbol=(r.get("symbol") or "").strip() or None,

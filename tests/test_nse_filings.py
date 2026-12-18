@@ -32,6 +32,12 @@ def test_parse_fixture(cfg, fixture_bytes):
     assert i.source_category == "Acquisition"
     assert i.source_uid == "106885718"
     assert i.raw["hasXbrl"] is True
+    # The body carries NSE's summary of the PDF after the one-line notice: the LLM reads the details.
+    notice, summary = i.body.split("\n\n")
+    assert notice == i.headline
+    assert summary.startswith("Max Estates Limited announced on December 12, 2026")
+    no_summary = [x for x, r in zip(items, rows(fixture_bytes), strict=True) if not r.get("voiceSummary")]
+    assert all(x.body == x.headline for x in no_summary if x.body)
 
 
 @pytest.fixture

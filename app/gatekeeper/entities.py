@@ -221,8 +221,15 @@ class EntityLinker:
         # 2. Regulator and statistics sources are market-wide by nature.
         if source_type in self._macro_types:
             return LinkResult((), "macro_source", macro=True)
-        # 3. Alias table on the headline.
-        hits = [(s, a) for s, a in self._aliases.match(headline, at) if s in universe]
+        # 3. Alias table on the headline. An exchange filing without a source symbol ("Filer Limited: ...
+        #    informed the Exchange ... listed on BSE Limited") is about its filer only: companies its text
+        #    mentions (the exchange, an AMC behind an ETF, a lender) are not its subject.
+        text = headline
+        if source_type == "filing" and ": " in headline:
+            text = headline.split(": ", 1)[0]
+        hits = [(s, a) for s, a in self._aliases.match(text, at) if s in universe]
+        if not hits and text is not headline:
+            return LinkResult((), "not_universe")
         if hits:
             if len(hits) > self._max:  # "Stocks to watch: A, B, C, D ..." is not an event for any of them
                 return LinkResult((), "roundup", macro=self._macro.tags(headline),

@@ -123,6 +123,20 @@ def test_source_symbol_universe_macro_and_roundups():
     assert is_english("Infosys Q2: \u20b9 7,100 crore profit") and not is_english("1234 -- !!")
 
 
+def test_filing_without_symbol_links_only_its_filer():
+    # 2026-12-17: "... listed on BSE Limited" linked another company's filing to BSE
+    r = link("Laxmi Goldorna House Limited: Laxmi Goldorna House Limited has informed the Exchange that its "
+             "shares are listed on State Bank of India Limited", "filing")  # fmt: skip
+    assert r.method == "not_universe" and not r.linked
+    r = link(
+        "L&T Finance Limited: L&T Finance Limited has informed the Exchange about a loan from SBI", "filing"
+    )
+    assert r.symbols == ("LTF",)
+    # news is still matched on the whole headline; a filing without a "Filer: " prefix too
+    assert link("Infosys wins deal; SBI to fund it").symbols == ("INFY", "SBIN")
+    assert link("Infosys board approves buyback", "filing").symbols == ("INFY",)
+
+
 # -- near-duplicate window ---------------------------------------------------------------------------------
 def test_near_dup_window_respects_time():
     t = datetime(2026, 12, 14, 4, 0, tzinfo=UTC)
