@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
@@ -55,6 +55,7 @@ class Setup:
     at: datetime
     run: bool
     variants: dict[str, list]
+    tech: dict = field(default_factory=dict)  # T, its components and their inputs at the setup
 
 
 def _bars(rows: Sequence[Candle]) -> list[Bar]:
@@ -65,6 +66,17 @@ def _v8(tech, d: int, rsi_hi: float, rsi_lo: float) -> bool:
     if d > 0:
         return tech.price >= tech.vwap and tech.ema9 >= tech.ema21 and tech.rsi <= rsi_hi
     return tech.price <= tech.vwap and tech.ema9 <= tech.ema21 and tech.rsi >= rsi_lo
+
+
+def _tech(tech) -> dict:
+    """What the setup's T was made of, so T can be checked against outcomes and other formulas tried."""
+    raw = {
+        k: getattr(tech, k)
+        for k in ("price", "session_open", "vwap", "ema9", "ema21", "rsi", "atr", "rvol", "rs_pct")
+    }
+    return {"t": tech.score.t, "c": tech.score.components} | {
+        k: None if v is None else round(float(v), 4) for k, v in raw.items()
+    }
 
 
 def study_symbol(
@@ -133,7 +145,7 @@ def study_symbol(
                                    tolerance_atr=ec.tolerance_atr)  # fmt: skip
                     if tr.final:
                         res[v.name] = [tr.status, tr.r_multiple, tr.exit_orders, z.entry, round(z.r, 4)]
-                out.append(Setup(day, symbol, d, p.setup, t, ran(lv, day1), res))
+                out.append(Setup(day, symbol, d, p.setup, t, ran(lv, day1), res, _tech(tech)))
         i = j
     return out
 
@@ -220,7 +232,7 @@ def dump(setups: Sequence[Setup], path: str) -> None:
         for x in setups:
             f.write(json.dumps({"day": x.day.isoformat(), "symbol": x.symbol, "direction": x.direction,
                                 "setup": x.setup, "at": x.at.isoformat(), "run": x.run,
-                                "variants": x.variants}) + "\n")  # fmt: skip
+                                "variants": x.variants, "tech": x.tech}) + "\n")  # fmt: skip
 
 
 __all__ = ["Setup", "dump", "report", "run_study", "study_symbol"]
