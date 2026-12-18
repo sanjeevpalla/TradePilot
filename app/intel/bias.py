@@ -18,7 +18,15 @@ from datetime import datetime
 from app.core.config import BiasInputConfig, GlobalAnalystConfig
 
 LABELS = ("bullish", "neutral", "bearish", "risk_off")
-GEO_REASON = "major geopolitical event flagged"
+GEO_REASON = "major geopolitical event flagged"  # a risk-off reason on rows stored before 2026-12-19
+
+
+def geo_in_force(geo: dict | None, risk_off_reasons: list[str] | None) -> bool:
+    """Whether a stored bias run had the geo flag on. The flag is a warning: it never sets risk-off (a year
+    of India VIX spikes showed stress days were no worse for setups, and the flag fired in calm markets).
+    Rows stored before it carried ``confirmed`` only as a risk-off reason."""
+    g = geo or {}
+    return bool(g.get("confirmed", GEO_REASON in (risk_off_reasons or [])))
 
 
 @dataclass(frozen=True)
@@ -65,7 +73,6 @@ def compute_bias(
     now: datetime,
     *,
     spx_change: float | None = None,
-    geo_major: bool = False,
 ) -> BiasResult:
     inputs: dict[str, dict] = {}
     missing: list[str] = []
@@ -90,8 +97,6 @@ def compute_bias(
         reasons.append(f"India VIX up {vix.value:.1f}%")
     if spx_change is not None and spx_change < cfg.risk_off_spx_pct:
         reasons.append(f"S&P 500 futures down {abs(spx_change):.1f}%")
-    if geo_major:
-        reasons.append(GEO_REASON)
     if reasons:
         label = "risk_off"
     elif b >= cfg.bullish_at:

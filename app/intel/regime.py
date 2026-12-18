@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import AppConfig, RegimeConfig
 from app.db.repos import intel as repo
 from app.db.repos import market as market_repo
-from app.intel.bias import GEO_REASON
+from app.intel.bias import geo_in_force
 from app.quant import indicators as ind
 from app.reaction.features import Bar
 
@@ -173,7 +173,7 @@ async def regime_as_of(session: AsyncSession, cfg: AppConfig, t: datetime) -> Re
     events: list[str] = []
     if today in rc.event_dates:
         events.append(f"scheduled: {rc.event_dates[today]}")
-    if bias is not None and GEO_REASON in (bias.risk_off_reasons or []):  # the flag in force, not one grade
+    if bias is not None and geo_in_force(bias.geo, bias.risk_off_reasons):  # the flag in force, not one grade
         events.append(f"major geopolitical event: {(bias.geo or {}).get('event', '')}".rstrip(": "))
     if rc.event_day_keywords:
         # since the previous evening: overnight policy and budget news counts for the next session

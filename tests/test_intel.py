@@ -9,7 +9,7 @@ import pytest
 
 from app.core.config import BiasInputConfig, load_config
 from app.ingest.calendar import TradingCalendar
-from app.intel.bias import Observation, compute_bias, input_score
+from app.intel.bias import GEO_REASON, Observation, compute_bias, geo_in_force, input_score
 from app.intel.service import next_slot
 from app.intel.worker import due_slot, slot_trigger
 from tests.conftest import ROOT
@@ -61,6 +61,13 @@ def test_stale_input_scores_zero(cfg):
     assert "us_futures" in r.missing
 
 
+def test_geo_flag_is_a_warning_not_risk_off():
+    assert geo_in_force({"severity": "major", "confirmed": True}, [])
+    assert not geo_in_force({"severity": "major", "confirmed": False}, [])
+    assert geo_in_force({"severity": "major"}, [GEO_REASON])  # a row stored before the change
+    assert not geo_in_force(None, ["India VIX up 12.0%"])
+
+
 def test_risk_off_overrides(cfg):
     ga = cfg.global_analyst
     bull = {"us_futures": ob(0.8), "gift_premium": ob(0.5)}
@@ -68,7 +75,6 @@ def test_risk_off_overrides(cfg):
     assert r.label == "risk_off" and r.risk_off_reasons == ["India VIX up 12.0%"]
     assert compute_bias(ga, bull, NOW, spx_change=-1.6).label == "risk_off"
     assert compute_bias(ga, bull, NOW, spx_change=-1.4).label == "bullish"
-    assert compute_bias(ga, bull, NOW, geo_major=True).risk_off
     # a stale VIX spike does not trigger risk-off
     assert not compute_bias(ga, bull | {"india_vix": ob(12, age_h=40)}, NOW).risk_off
 

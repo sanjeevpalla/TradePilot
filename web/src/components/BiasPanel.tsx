@@ -50,11 +50,14 @@ export function BiasSummary({ b }: { b: Schemas["MarketBiasOut"] }) {
   const geo = b.geo as { severity?: string; event?: string; confirmed?: boolean } | null;
   // the geo flag changes only when two runs in a row agree (global_analyst.geo_confirm_runs)
   const major = geo?.severity === "major";
+  // a warning only: the flag never makes the day risk-off
   const geoNote =
     geo?.confirmed === undefined || geo.confirmed === major
-      ? ""
+      ? major
+        ? " · warning only, not risk-off"
+        : ""
       : major
-        ? " · not risk-off until the next run agrees"
+        ? " · not flagged until the next run agrees"
         : " · flag stays on until the next run agrees";
   return (
     <Stack spacing={1}>

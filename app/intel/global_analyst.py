@@ -20,7 +20,7 @@ from app.core.config import AppConfig
 from app.db.models import MarketBias
 from app.db.repos import intel as repo
 from app.db.repos import market as market_repo
-from app.intel.bias import GEO_REASON, Observation, compute_bias, geo_flag
+from app.intel.bias import Observation, compute_bias, geo_flag, geo_in_force
 from app.llm.client import LlmClient
 from app.llm.tasks import Headline, flag_geo_risk
 
@@ -93,7 +93,7 @@ async def gather(session: AsyncSession, cfg: AppConfig, t: datetime) -> tuple[di
 def _geo_seen(r: MarketBias) -> tuple[bool, bool]:
     """(graded major, flag in force) of an earlier run; runs before the hysteresis carry no ``confirmed``."""
     g = r.geo or {}
-    return g.get("severity") == "major", bool(g.get("confirmed", GEO_REASON in (r.risk_off_reasons or [])))
+    return g.get("severity") == "major", geo_in_force(r.geo, r.risk_off_reasons)
 
 
 async def run_bias(
@@ -130,7 +130,7 @@ async def run_bias(
     flagged = geo_flag(graded, [_geo_seen(r) for r in prior], ga.geo_confirm_runs)
     if geo is not None:
         geo = geo | {"confirmed": flagged}
-    result = compute_bias(ga, obs, t, spx_change=spx, geo_major=flagged)
+    result = compute_bias(ga, obs, t, spx_change=spx)  # the geo flag is shown, never risk-off
     async with sessions.begin() as s:
         row = await repo.add_bias(
             s,

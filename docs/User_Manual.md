@@ -234,7 +234,8 @@ Accuracy comes from your labels on the Evaluation page once enough exist; until 
 A daily view of the whole market, from six inputs: US futures, GIFT Nifty premium, India VIX, USD/INR, Brent, previous-day FII flow. Each scores +1 / 0 / −1 and is weighted into **B**.
 
 - B ≥ +0.3: **Bullish**. B ≤ −0.3: **Bearish**. Otherwise **Neutral**.
-- **Risk-off** overrides all of them when India VIX is up more than 10%, S&P futures are down more than 1.5%, or a major geopolitical event is flagged (and confirmed by two runs in a row). A risk-off market is a **No-Trade Day**: veto 3 rejects every card.
+- **Risk-off** overrides all of them when India VIX is up more than 10% or S&P futures are down more than 1.5%. A risk-off market is a **No-Trade Day**: veto 3 rejects every card.
+- A **major geopolitical event** flagged by the LLM (confirmed by two runs in a row) is a **warning only**: it is shown on the bias panel and marks the day as an event day in the regime, but it does not make the day risk-off. Until 19 Dec 2026 it did; it was changed because it fired while markets were calm (it blocked BSE on 18 Dec, which rose 9%), and a year of India VIX spikes showed market-stress days were no worse for setups than other days.
 
 ### Reaction state
 
@@ -339,9 +340,9 @@ Up to three banners can appear at the top:
 | **Label chip** (Bullish / Neutral / Bearish / Risk-off) | Today's bias (§4) |
 | **B = +0.30** | The weighted score behind the label |
 | **Trigger · time** | "scheduled 08:45", "macro" (re-run on macro news) or "manual", and when |
-| **Risk-off: …** (orange box) | The reasons, e.g. "India VIX up 11.2%", "major geopolitical event flagged" |
+| **Risk-off: …** (orange box) | The reasons, e.g. "India VIX up 11.2%", "S&P 500 futures down 1.8%" |
 | **Input chips** | One per input: US futures, GIFT premium, India VIX, USD/INR, Brent, FII flow. Green: bullish (+1), red: bearish (−1), grey: neutral, faded "n/a": missing or stale. Hover for score × weight, source and time |
-| **Geopolitics line** | The LLM's latest grade (none / elevated / major) and the event. "· not risk-off until the next run agrees" or "· flag stays on until the next run agrees" when a single run's grade differs from the flag in force. "Geopolitics not checked (no LLM)" means the LLM was unavailable: conviction is capped at Medium |
+| **Geopolitics line** | The LLM's latest grade (none / elevated / major) and the event. "· warning only, not risk-off" when the flag is on; "· not flagged until the next run agrees" or "· flag stays on until the next run agrees" when a single run's grade differs from the flag in force. "Geopolitics not checked (no LLM)" means the LLM was unavailable: conviction is capped at Medium |
 | **Regime chip** | Risk-off / High volatility / Trending (up/down) / Range / unknown. Hover for the reasons |
 | **Event day chip** | RBI policy, Budget, Fed decision or election results today |
 
@@ -349,7 +350,7 @@ Up to three banners can appear at the top:
 
 **Advantages.** Transparent: every input, its value, its age and its weight is visible. Missing inputs score 0 rather than block.
 
-**Limitations.** Inputs like US futures and FII flow describe the overnight and previous day; the bias can lag a sudden intraday change between runs. The geopolitical grade comes from an LLM and can swing; two runs in a row must agree before it changes the label.
+**Limitations.** Inputs like US futures and FII flow describe the overnight and previous day; the bias can lag a sudden intraday change between runs. The geopolitical grade comes from an LLM and can swing; two runs in a row must agree before the flag changes, and the flag is a warning only (it never blocks trades).
 
 ### 6.3 Watchlist panel
 
@@ -1157,7 +1158,7 @@ The tracker runs over closed 1-minute candles. R uses the worst fill in the zone
 | Brent change | 0.10 | −1.5% | +2% | 30 h |
 | FII net flow, previous day | 0.15 | +₹1,000 cr | −₹1,500 cr | 100 h |
 
-B ≥ 0.3 Bullish; B ≤ −0.3 Bearish; otherwise Neutral. **Risk-off** if India VIX is up > 10%, S&P futures are down > 1.5%, or the geopolitical flag is on. The geo flag (LLM over the last 18 h of macro news) turns on, or off, only when **two runs in a row** agree; a single "major" grade among "elevated" ones does not turn the market risk-off. Runs: 08:45, 11:00, 13:00 and on macro news (at most every 10 min).
+B ≥ 0.3 Bullish; B ≤ −0.3 Bearish; otherwise Neutral. **Risk-off** if India VIX is up > 10% or S&P futures are down > 1.5%. The geo flag (LLM over the last 18 h of macro news) turns on, or off, only when **two runs in a row** agree; it is a warning and an event-day mark for the regime, never risk-off. Runs: 08:45, 11:00, 13:00 and on macro news (at most every 10 min).
 
 ### 20.8 Safety: guard and kill switch
 
@@ -1225,7 +1226,7 @@ Slippage 0.05% per side; brokerage 0.03% per order capped at ₹20; STT 0.025% o
 | "New cards are paused: Kite not logged in" | No Kite token today | System page → Log in to Kite |
 | Top bar "Feed down" on a trading day | Kite login missing or rejected, or Kite outage | System page: Kite login tile; Fyers backup takes over when available |
 | Early-login warning on the Kite tile | Logged in between 06:00 and 07:30 | Clears after a check at or after 09:15 passes; or log in after 07:30 |
-| Market bias "Risk-off" with calm markets | The geopolitical flag (LLM) graded a story "major" on two runs in a row | It clears after two runs below major; the reason is on the bias panel |
+| Market bias "Risk-off" | India VIX up more than 10%, or S&P futures down more than 1.5% | The reason is on the bias panel; it clears at the next run after the move fades. A geopolitical flag alone shows "· warning only, not risk-off" |
 | "Geopolitics not checked (no LLM)" | LLM unavailable | Conviction is capped at Medium; check the Researcher tile for the LLM mode |
 | Card shows "template" next to the Why | The LLM was slow or its sentence used an unchecked fact | Nothing: the numbers are the same |
 | Card cancelled before entry | Trade limit reached, capital pool full, or the trend guard (trend broke) | See the lifecycle in "Chart & journal" |
