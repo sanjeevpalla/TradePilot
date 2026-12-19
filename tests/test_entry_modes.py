@@ -3,13 +3,14 @@ comparison (app.metrics.entry)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace as NS
 
 import pytest
 
 from app.core.clock import IST
+from app.core.config import EntryConfig
 from app.delivery import entry_modes as em
 from app.delivery.tracker import Levels, track
 from app.metrics import entry as cmp
@@ -62,6 +63,24 @@ def test_follow_moves_the_zone_with_ema9_and_catches_the_dip():
     # a breakout zone does not follow
     segs, _ = em.schedule(LV, v, setup="breakout", trend=TREND, atr=5.33, tolerance_atr=0.1)
     assert len(segs) == 1
+
+
+def test_market_fills_at_the_first_tradable_open_and_keeps_r():
+    v = em.variant("market")
+    tr, z = em.run(LV, v, RUN, at(15, 31), setup="pullback", trend=TREND, atr=5.33, tolerance_atr=0.1)
+    assert tr.triggered_at == at(11, 0) and z.entry_high == 1280.0  # the 11:00 open, no wait for the zone
+    assert (
+        z.r == pytest.approx(LV.r) and z.sl == pytest.approx(1272.0) and z.targets[0] == pytest.approx(1296.0)
+    )
+    # the trader's delay: the first candle that starts at or after tradable_from
+    late = replace(LV, tradable_from=at(11, 1) + timedelta(seconds=30))
+    tr, z = em.run(late, v, RUN, at(15, 31), setup="pullback", trend=TREND, atr=5.33, tolerance_atr=0.1)
+    assert tr.triggered_at == at(11, 2) and z.entry_high == RUN[2].o
+    # no candle before the card's validity ends: expired, no trade
+    tr, _ = em.run(LV, v, [], at(15, 31), setup="pullback", trend=TREND, atr=5.33, tolerance_atr=0.1)
+    assert (tr.status, tr.r_multiple) == ("expired", 0.0)
+    with pytest.raises(ValueError):
+        EntryConfig.model_validate({"mode": "market"})  # never a live mode
 
 
 def test_tolerance_raises_the_worst_fill_and_keeps_the_r_multiples():

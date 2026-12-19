@@ -776,6 +776,8 @@ strategy:
   #              targets move with it (R unchanged); Telegram sends the new numbers
   #   +guard:    a 5-minute close below VWAP or EMA21 while waiting cancels the card (trend broke)
   #   +confirm:  the 1-minute candle touching the zone must close at or above its top to fill
+  #   market:    shadow only: filled at the open of the first candle the trader can act on, stop and
+  #              targets moved with the fill (R unchanged): do news-driven runners pay entered at once?
   # Live: follow+guard+confirm, chosen by the one-year study (python -m app.metrics entry-study).
   entry:
     mode: follow
@@ -783,7 +785,7 @@ strategy:
     trend_guard: true
     confirm_fill: true
     shadow: [fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard,
-             follow+guard+confirm]
+             follow+guard+confirm, market]
 
 # Delivery (HLD §5.6, §7.3): card lifecycle, the LLM "Why", Telegram and the Kite journal (read-only).
 delivery:

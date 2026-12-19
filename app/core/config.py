@@ -626,14 +626,15 @@ class ReplayConfig(_Strict):
     poll_s: float = 10.0
 
 
-ENTRY_MODES = ("fixed", "tolerance", "follow")
+ENTRY_MODES = ("fixed", "tolerance", "follow", "market")  # market: shadow only, not a live mode
 
 
 class EntryConfig(_Strict):
     """How a card's entry fills (Long rules; Short is the mirror). ``mode``:
     fixed: the zone set when the card is made; tolerance: its top raised by ``tolerance_atr`` ATR (R from
     the higher worst fill); follow: a pullback zone moves with EMA9 / VWAP at each 5-minute close until it
-    fills, the stop and targets with it (R unchanged). ``trend_guard``: a 5-minute close below VWAP or EMA21
+    fills, the stop and targets with it (R unchanged); market (shadow only): filled at the first tradable
+    candle's open, stop and targets moved with it. ``trend_guard``: a 5-minute close below VWAP or EMA21
     cancels a waiting card. ``confirm_fill``: the 1-minute candle touching the zone must close at or above its
     top. ``shadow``: variants priced for every candidate (Metrics, entry modes): mode[+guard][+confirm]."""
 
@@ -644,7 +645,7 @@ class EntryConfig(_Strict):
     shadow: list[str] = Field(
         default_factory=lambda: [
             "fixed", "fixed+guard", "fixed+confirm", "tolerance", "tolerance+guard", "follow", "follow+guard",
-            "follow+guard+confirm",
+            "follow+guard+confirm", "market",
         ]
     )  # fmt: skip
 

@@ -8,6 +8,10 @@ A card's entry can fill in several ways; each is a *variant*, ``mode[+guard][+co
 - ``follow``: a pullback zone moves with the trend at each 5-minute close until it fills: its top goes to
   max(EMA9, VWAP), as when the card was made, and the stop and targets move with it, so R is unchanged.
   A breakout zone stays where it is.
+- ``market``: no waiting for the zone: filled at the open of the first candle the trader can act on (from
+  ``entry_from`` and ``tradable_from``), with the stop and targets moved with the fill, so R is unchanged.
+  Priced in the shadow only (paper evidence for news-driven runners); never a live mode. Guard and
+  confirm do not apply: there is no wait;
 - ``+guard``: while the card waits, a 5-minute close below VWAP or below EMA21 means the trend broke and
   the card is ``cancelled``;
 - ``+confirm``: the 1-minute candle touching the zone fills only if it closes at or above the zone's top.
@@ -172,6 +176,26 @@ def track_variant(
     return Track()  # still waiting
 
 
+def _market(lv: Levels, bars: Sequence[Bar], now: datetime, tick: float) -> tuple[Track, Levels]:
+    end = min(lv.valid_until, lv.force_exit_at)
+    for i, b in enumerate(bars):
+        if b.ts >= end:
+            break
+        if (lv.entry_from is not None and b.ts < lv.entry_from) or (
+            lv.tradable_from is not None and b.ts < lv.tradable_from
+        ):
+            continue
+        fill = tick_round(b.o, tick, "up" if lv.direction > 0 else "down")
+        moved = shift(lv, fill - lv.entry)
+        filled = replace(moved, entry_from=b.ts, tradable_from=None, valid_until=b.ts + BAR,
+                         force_exit_at=lv.force_exit_at)  # fmt: skip
+        return track(filled, bars[i:], now), moved
+    if now < end:
+        return Track(), lv  # still waiting for the first tradable candle
+    return Track(status="expired", events=[(end, "expired", lv.entry)], closed_at=end, exit_price=lv.entry,
+                 r_multiple=0.0), lv  # fmt: skip
+
+
 def run(
     lv: Levels,
     v: Variant,
@@ -187,6 +211,8 @@ def run(
     """(the variant's track, the levels it filled at, or those in force at ``now`` while it waits)."""
     if v.plain:
         return track(lv, bars, now), lv
+    if v.mode == "market":
+        return _market(lv, bars, now, tick)
     segs, cancel = schedule(lv, v, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr, tick=tick)
     tr = track_variant(lv, segs, cancel, bars, now, confirm=v.confirm)
     return tr, active(segs, tr.triggered_at or now)

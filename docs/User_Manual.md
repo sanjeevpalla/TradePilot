@@ -685,7 +685,7 @@ For each veto: how many setups it rejected (once per setup per day), how many wo
 
 ### 10.8 Entry modes
 
-The same plans priced under each way of filling the entry (§20.4): **fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard, follow+guard+confirm**. Toggle **Cards issued** or **Every setup** (every distinct plan, including vetoed ones).
+The same plans priced under each way of filling the entry (§20.4): **fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard, follow+guard+confirm, market**. Toggle **Cards issued** or **Every setup** (every distinct plan, including vetoed ones).
 
 | Column | Meaning |
 |---|---|
@@ -1126,6 +1126,7 @@ Vetoes 4, 9 and 10 can be switched off on the Settings page. Each veto's value i
 | **follow** | A pullback zone moves with max(EMA9, VWAP) at each 5-minute close until it fills; stop and targets move with it (R unchanged). Breakouts do not follow |
 | **+guard** | A 5-minute close below VWAP or EMA21 while waiting cancels the card |
 | **+confirm** | The 1-minute candle touching the zone must close back at or above the zone top |
+| **market** | Priced in the background only, never live: filled at the open of the first candle you could act on, without waiting for the zone; stop and targets move with the fill (R unchanged). Added 2026-12-19 to learn whether news-driven runners pay when entered at once: on technical setups alone (one-year study, 82,294 setups) a market entry for runners lost more than waiting (34.5% winners, −0.31R per fill), but that study had no news |
 
 **Live: follow + guard + confirm** (since 2026-12-17), chosen by a one-year study on 218 stocks and 69,446 setups. Against fixed, it caught 35% more big moves (runs of 2R or more), had fewer false entries (56% vs 63% of fills stopped before TP1) and earned +0.10R more per plan after costs, consistently across setups, directions and both halves of the year. All eight modes are still priced on every plan, so the Metrics page keeps comparing them.
 
