@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     # Free data API keys (HLD §5.1.2). A dataset or source that needs one stays off until it is set.
     finnhub_api_key: SecretStr = SecretStr("")
     eia_api_key: SecretStr = SecretStr("")
+    fred_api_key: SecretStr = SecretStr("")
 
     # LLM provider (HLD §9.2). Empty: the SDK's own ANTHROPIC_API_KEY is used if set, else LLM tasks are
     # off and take their fallbacks.

@@ -320,7 +320,8 @@ Without a Kite session the stream stays off, the System page shows a warning, an
 
 ### Free API keys (optional)
 
-`TP_FINNHUB_API_KEY` (finnhub.io) and `TP_EIA_API_KEY` (eia.gov/opendata) in `.env`, then
+`TP_FINNHUB_API_KEY` (finnhub.io), `TP_EIA_API_KEY` (eia.gov/opendata) and `TP_FRED_API_KEY`
+(fred.stlouisfed.org/docs/api/api_key.html) in `.env`, then
 `docker compose up -d --force-recreate ingestor api`. Until set, the dashboard shows them as "needs key".
 
 ### History backfill

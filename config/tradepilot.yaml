@@ -382,8 +382,9 @@ datasets:
   fred:
     kind: fred
     group: macro
-    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}&cosd={start}
+    url: https://api.stlouisfed.org/fred/series/observations   # official API; the keyless CSV is firewalled
     daily_at: ["06:30", "20:00"]
+    requires_key: fred_api_key
     options:
       backfill_start: "2015-01-01"     # first run only; later runs fetch the last 30 days
       series: {US10Y: DGS10, USD_BROAD: DTWEXBGS, FED_FUNDS: DFF}

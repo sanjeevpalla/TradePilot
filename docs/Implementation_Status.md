@@ -191,8 +191,8 @@ Status of the build against [TradePilot_HLD.md](TradePilot_HLD.md) (v1.3), secti
 | 29 | PIB | ✅ | RSS (also carries MoSPI releases) |
 | 30 | MOSPI | 🟡 | Release-calendar document recorded when it changes; MoSPI's calendar API refuses automated clients, so release dates are not parsed |
 | 31 | US-listed ADRs | ✅ | INFY, WIT, HDB, IBN, RDY via Yahoo chart API |
-| 32 | FRED | ✅ | US 10Y, broad dollar index, Fed funds; keyless CSV download (no API key needed); history from 2015 |
-| 33 | US EIA | ✅ | Weekly crude stocks; `TP_EIA_API_KEY` set 2026-12-13; parser tested on the documented shape only |
+| 32 | FRED | ✅ | US 10Y, broad dollar index, Fed funds; official API with `TP_FRED_API_KEY` (the keyless CSV download was firewalled for this network 2026-12-18); history from 2015 |
+| 33 | US EIA | ✅ | Weekly crude stocks; `TP_EIA_API_KEY` set 2026-12-13; sent with a `python-httpx` User-Agent (api.eia.gov refuses the browser-style one since 2026-12-18) |
 | 34 | GDELT | ✅ | 15-min event export → conflict, severe, India-conflict counts and average tone |
 | 35 | Business Standard | ✅ | 2 feeds |
 | 36 | Finnhub | ✅ | General news; `TP_FINNHUB_API_KEY` set 2026-12-13 (recording); parser tested on the documented shape only. Economic calendar not built (premium on Finnhub) |
@@ -451,7 +451,7 @@ Endpoints added for the foundation: `POST /auth/login`, `/auth/logout`, `GET /au
 | Python 3.11+ | Python 3.12 | |
 | `kiteconnect` SDK | Own httpx REST + asyncio WebSocket client | Async end to end; no order methods exist at all |
 | yfinance | Direct Yahoo chart API over the polite client | Same data, no pandas dependency, polite-polling rules apply |
-| FRED API key | Keyless FRED CSV download | Official download; nothing to configure |
+| FRED API key | ~~Keyless FRED CSV download~~ | Akamai began refusing the CSV download 2026-12-18; switched to the official API (free key) 2026-12-19 |
 | APScheduler | Own asyncio scheduler in the ingestor (`app/ingest/jobs.py`) | Ingestion schedules only; the HLD scheduler container comes with the pipeline |
 | React + TS (Vite), MUI, TanStack Query, Zustand, Lightweight Charts, generated API types | Same (React 19, MUI 9, TypeScript 5.9) | TypeScript held at 5.9 because openapi-typescript does not support 7 |
 | `app/ingest/` file names (§15) | `nse_filings.py`, `rss.py`, `exchange_data.py` (archives, surveillance, events, corporate actions, indices), `option_chain.py`, `macro.py` (global macro, NSDL, GDELT), `extra_sources.py` (deals, Finnhub, MoSPI), `jobs.py`, `datasets.py` | Grouped by data shape; same responsibilities |

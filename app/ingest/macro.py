@@ -8,7 +8,6 @@ never sees a number before TradePilot could have (HLD §5.1.6).
 from __future__ import annotations
 
 import asyncio
-import csv
 import html
 import io
 import logging
@@ -16,6 +15,8 @@ import re
 import zipfile
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+
+import httpx
 
 from app.core.clock import IST
 from app.db import models as m
@@ -140,17 +141,18 @@ class YahooQuotesDataset(_MacroBase):
         return await self._store(quotes, now) + await self._store(bars, now, lag)
 
 
-# -- FRED (keyless CSV download) ---------------------------------------------------------------------
-def parse_fred_csv(text: str, instrument: str, source: str) -> list[dict[str, Any]]:
+# -- FRED (official API, free key) -------------------------------------------------------------------
+# The keyless fredgraph.csv download sits behind Akamai, which started refusing this network in Dec 2026;
+# api.stlouisfed.org is the documented route for programs.
+def parse_fred_json(data: dict[str, Any], instrument: str, source: str) -> list[dict[str, Any]]:
     rows = []
     prev: float | None = None
-    for r in csv.reader(io.StringIO(text)):
-        if len(r) < 2 or not r[0][:4].isdigit():
+    for o in sorted(data.get("observations") or [], key=lambda o: o.get("date") or ""):
+        raw = o.get("value")
+        value = num(raw) if raw not in (None, ".") else None  # "." = no value (US holiday)
+        if value is None or not o.get("date"):
             continue
-        value = num(r[1]) if r[1] != "." else None
-        if value is None:
-            continue
-        day = date.fromisoformat(r[0])
+        day = date.fromisoformat(o["date"])
         change = (value / prev - 1) * 100 if prev else None
         rows.append(
             _row(instrument, datetime(day.year, day.month, day.day, tzinfo=UTC), value, change, source)
@@ -161,6 +163,7 @@ def parse_fred_csv(text: str, instrument: str, source: str) -> list[dict[str, An
 
 class FredDataset(_MacroBase):
     async def run(self, now: datetime) -> int:
+        key = self.ctx.secret("fred_api_key")
         total = 0
         for instrument, series in (self.ctx.option("series") or {}).items():
             async with self.ctx.sessions() as s:
@@ -170,10 +173,11 @@ class FredDataset(_MacroBase):
                 if last
                 else self.ctx.option("backfill_start", "2015-01-01")
             )
-            text = (await self.ctx.get(self.ctx.cfg.url.format(series=series, start=start))).decode()
+            params = {"series_id": series, "api_key": key, "file_type": "json", "observation_start": start}
+            data = await self.ctx.get_json(self.ctx.cfg.url, params=params)
             # FRED posts a day's value the next US business day: history counts from obs date + 1 day.
             total += await self._store(
-                parse_fred_csv(text, instrument, self.ctx.name), now, timedelta(days=1)
+                parse_fred_json(data, instrument, self.ctx.name), now, timedelta(days=1)
             )
         return total
 
@@ -222,7 +226,10 @@ class EiaDataset(_MacroBase):
                 "sort[0][direction]": "desc",
                 "length": "12",
             }
-            data = await self.ctx.get_json(self.ctx.cfg.url, params=params)
+            # api.eia.gov's firewall refuses our browser-style User-Agent (Dec 2026) but accepts one that
+            # names the HTTP library, which is what this request really is.
+            headers = {"User-Agent": f"TradePilot/0.1 python-httpx/{httpx.__version__}"}
+            data = await self.ctx.get_json(self.ctx.cfg.url, params=params, headers=headers)
             # The week ending Friday (period) is released the following Wednesday.
             total += await self._store(parse_eia(data, instrument, self.ctx.name), now, timedelta(days=6))
         return total

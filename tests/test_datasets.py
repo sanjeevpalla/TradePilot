@@ -169,11 +169,18 @@ def test_yahoo_chart():
     assert adr["meta"]["symbol"] == "INFY"
 
 
-def test_fred_csv():
-    rows = macro.parse_fred_csv(_text("fred_dgs10.csv"), "US10Y", "fred")
-    assert rows[-1]["value"] == 4.93 and rows[-1]["ts"] == datetime(2026, 12, 10, tzinfo=UTC)
-    assert rows[0]["change_pct"] is None and rows[-1]["change_pct"] is not None
-    assert macro.parse_fred_csv("observation_date,DGS10\n2026-12-01,.\n", "US10Y", "fred") == []  # holiday
+def test_fred_json():
+    # Shape of api.stlouisfed.org/fred/series/observations?file_type=json (documented; values as strings).
+    obs = [
+        {"realtime_start": "2026-12-19", "realtime_end": "2026-12-19", "date": d, "value": v}
+        for d, v in [("2026-12-10", "4.93"), ("2026-12-08", "4.90"), ("2026-12-09", ".")]
+    ]
+    rows = macro.parse_fred_json({"observations": obs}, "US10Y", "fred")
+    assert [r["value"] for r in rows] == [4.90, 4.93]  # sorted by date; "." (holiday) skipped
+    assert rows[-1]["ts"] == datetime(2026, 12, 10, tzinfo=UTC)
+    assert rows[0]["change_pct"] is None
+    assert rows[1]["change_pct"] == pytest.approx((4.93 / 4.90 - 1) * 100, abs=1e-4)
+    assert macro.parse_fred_json({}, "US10Y", "fred") == []
 
 
 def test_eia_documented_shape():
