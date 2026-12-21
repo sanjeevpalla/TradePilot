@@ -643,10 +643,12 @@ class EntryConfig(_Strict):
     tolerance_atr: float = Field(0.1, ge=0, le=1)
     trend_guard: bool = False
     confirm_fill: bool = False
+    guard_buffer_atr: float = Field(0.15, ge=0, le=2)  # +guardb: the close must be this many ATR beyond
     shadow: list[str] = Field(
         default_factory=lambda: [
             "fixed", "fixed+guard", "fixed+confirm", "tolerance", "tolerance+guard", "follow", "follow+guard",
-            "follow+guard+confirm", "market",
+            "follow+guard+confirm", "follow+confirm", "follow+guardb+confirm", "follow+guard2+confirm",
+            "market",
         ]
     )  # fmt: skip
 
@@ -655,8 +657,13 @@ class EntryConfig(_Strict):
     def _variants(cls, v: list[str]) -> list[str]:
         for name in v:
             mode, *flags = name.split("+")
-            if mode not in ENTRY_MODES or any(f not in ("guard", "confirm") for f in flags):
-                raise ValueError(f"unknown entry variant {name!r}: mode[+guard][+confirm]")
+            guards = [f for f in flags if f in ("guard", "guardb", "guard2")]
+            if (
+                mode not in ENTRY_MODES
+                or len(guards) > 1
+                or any(f not in (*guards, "confirm") for f in flags)
+            ):
+                raise ValueError(f"unknown entry variant {name!r}: mode[+guard|+guardb|+guard2][+confirm]")
         return v
 
     @property

@@ -786,8 +786,9 @@ strategy:
     tolerance_atr: 0.1
     trend_guard: true
     confirm_fill: true
+    guard_buffer_atr: 0.15      # +guardb (shadow): the close must be this many ATR beyond VWAP / EMA21
     shadow: [fixed, fixed+guard, fixed+confirm, tolerance, tolerance+guard, follow, follow+guard,
-             follow+guard+confirm, market]
+             follow+guard+confirm, follow+confirm, follow+guardb+confirm, follow+guard2+confirm, market]
 
 # Delivery (HLD §5.6, §7.3): card lifecycle, the LLM "Why", Telegram and the Kite journal (read-only).
 delivery:

@@ -107,6 +107,27 @@ def test_guard_cancels_a_waiting_card_when_the_trend_breaks():
     assert not em.broke(TrendPoint(at(11, 0), 99.0, 99.5, 100.0, 100.5), -1)
 
 
+def test_stricter_guards_ignore_a_close_just_past_vwap():
+    """MAHABANK, 21 Dec: a Short's close 0.13 above a flat VWAP. guard cancels; guardb (0.15 ATR buffer) and
+    guard2 (two closes in a row) do not; a clear break, or a second close past VWAP, still cancels."""
+    t0 = at(11, 0)
+    nudge = [TrendPoint(t0, 1266.0, 1270.0, 1265.0, 1266.1)]  # a Long: close just 0.1 below VWAP
+    kw = dict(setup="pullback", atr=5.33, tolerance_atr=0.1, guard_buffer_atr=0.15)
+    plain, _ = em.run(LV, em.variant("fixed+guard"), RUN, at(15, 31), trend=nudge, **kw)
+    buffered, _ = em.run(LV, em.variant("fixed+guardb"), RUN, at(15, 31), trend=nudge, **kw)
+    twice, _ = em.run(LV, em.variant("fixed+guard2"), RUN, at(15, 31), trend=nudge, **kw)
+    assert plain.status == "cancelled" and buffered.status != "cancelled" and twice.status != "cancelled"
+    clear = [TrendPoint(t0, 1263.0, 1270.0, 1265.0, 1266.1)]  # 2.9 below VWAP: beyond 0.15 x 5.33
+    assert em.run(LV, em.variant("fixed+guardb"), RUN, at(15, 31), trend=clear, **kw)[0].status == "cancelled"
+    two = nudge + [TrendPoint(t0 + timedelta(minutes=5), 1266.0, 1270.0, 1265.0, 1266.1)]
+    tr, _ = em.run(LV, em.variant("fixed+guard2"), RUN, at(15, 31), trend=two, **kw)
+    assert tr.status == "cancelled" and tr.closed_at == t0 + timedelta(minutes=5)
+    back = [nudge[0], TrendPoint(t0 + timedelta(minutes=5), 1269.0, 1270.0, 1265.0, 1266.1), two[1]]
+    assert em.run(LV, em.variant("fixed+guard2"), RUN, at(15, 31), trend=back, **kw)[0].status != "cancelled"
+    assert em.variant("follow+guardb+confirm") == em.Variant("follow", "guardb", True)
+    assert em.variant("follow+guard2+confirm").name == "follow+guard2+confirm"
+
+
 def test_confirm_needs_a_close_at_or_above_the_zone_top():
     knife = bars(
         at(11, 0), [(1274, 1274, 1269, 1270), (1270, 1271, 1266, 1267)] + [(1267, 1268, 1263, 1264)] * 5
@@ -167,6 +188,9 @@ def test_entry_config_validates_variants(cfg):
     assert EntryConfig(mode="follow", trend_guard=True).live_variant == "follow+guard"
     with pytest.raises(ValidationError):
         EntryConfig(shadow=["chase"])
+    with pytest.raises(ValidationError):
+        EntryConfig(shadow=["follow+guard+guardb"])  # one guard at a time
+    assert EntryConfig(shadow=["follow+guardb+confirm", "fixed+guard2"]).shadow[1] == "fixed+guard2"
     assert set(cfg.strategy.entry.shadow) >= {"fixed", "follow+guard"}
 
 

@@ -13,7 +13,9 @@ A card's entry can fill in several ways; each is a *variant*, ``mode[+guard][+co
   Priced in the shadow only (paper evidence for news-driven runners); never a live mode. Guard and
   confirm do not apply: there is no wait;
 - ``+guard``: while the card waits, a 5-minute close below VWAP or below EMA21 means the trend broke and
-  the card is ``cancelled``;
+  the card is ``cancelled``. Two stricter guards are priced in the shadow: ``+guardb`` needs the close
+  ``guard_buffer_atr`` ATR beyond the line (a stock drifting on a flat VWAP does not cancel), ``+guard2``
+  needs two such closes in a row;
 - ``+confirm``: the 1-minute candle touching the zone fills only if it closes at or above the zone's top.
 
 Until the fill, ``schedule`` gives the zone in force at each moment; from the fill on, the tracker runs the
@@ -35,15 +37,18 @@ from app.strategy.plan import tick_round
 Segments = list[tuple[datetime | None, Levels]]  # (in force from, levels); the first from the start
 
 
+GUARDS = ("guard", "guardb", "guard2")  # any close beyond / beyond by a buffer / two closes in a row
+
+
 @dataclass(frozen=True)
 class Variant:
-    mode: str  # fixed / tolerance / follow
-    guard: bool = False
+    mode: str  # fixed / tolerance / follow / market
+    guard: str = ""  # "" (none) or one of GUARDS
     confirm: bool = False
 
     @property
     def name(self) -> str:
-        return self.mode + ("+guard" if self.guard else "") + ("+confirm" if self.confirm else "")
+        return self.mode + (f"+{self.guard}" if self.guard else "") + ("+confirm" if self.confirm else "")
 
     @property
     def plain(self) -> bool:
@@ -53,7 +58,7 @@ class Variant:
 
 def variant(name: str) -> Variant:
     mode, *flags = name.split("+")
-    return Variant(mode, "guard" in flags, "confirm" in flags)
+    return Variant(mode, next((f for f in flags if f in GUARDS), ""), "confirm" in flags)
 
 
 def _multiples(lv: Levels) -> list[float]:
@@ -86,11 +91,12 @@ def shift(lv: Levels, delta: float) -> Levels:
     )
 
 
-def broke(p: TrendPoint, direction: int) -> bool:
-    """The trend the trade needs is gone: a close on the wrong side of VWAP or EMA21."""
+def broke(p: TrendPoint, direction: int, buffer: float = 0.0) -> bool:
+    """The trend the trade needs is gone: a close on the wrong side of VWAP or EMA21 (by more than
+    ``buffer``, in price)."""
     if direction > 0:
-        return p.close < p.vwap or p.close < p.ema21
-    return p.close > p.vwap or p.close > p.ema21
+        return p.close < p.vwap - buffer or p.close < p.ema21 - buffer
+    return p.close > p.vwap + buffer or p.close > p.ema21 + buffer
 
 
 def schedule(
@@ -102,6 +108,7 @@ def schedule(
     atr: float | None,
     tolerance_atr: float,
     tick: float = 0.05,
+    guard_buffer_atr: float = 0.0,
 ) -> tuple[Segments, datetime | None]:
     """(the zone over time, when the trend guard cancels the card or None)."""
     d = lv.direction
@@ -109,12 +116,17 @@ def schedule(
     segs: Segments = [(None, base)]
     cancel = None
     end = min(lv.valid_until, lv.force_exit_at)
+    buffer = guard_buffer_atr * atr if v.guard == "guardb" and atr else 0.0
+    need = 2 if v.guard == "guard2" else 1  # broken closes in a row that cancel
+    streak = 0
     for p in trend:
         if p.at >= end:
             break
-        if v.guard and broke(p, d):
-            cancel = p.at
-            break
+        if v.guard:
+            streak = streak + 1 if broke(p, d, buffer) else 0
+            if streak >= need:
+                cancel = p.at
+                break
         if v.mode == "follow" and setup == "pullback":
             top = max(p.ema9, p.vwap) if d > 0 else min(p.ema9, p.vwap)
             top = tick_round(top, tick, "up" if d > 0 else "down")
@@ -207,15 +219,28 @@ def run(
     atr: float | None,
     tolerance_atr: float,
     tick: float = 0.05,
+    guard_buffer_atr: float = 0.0,
 ) -> tuple[Track, Levels]:
     """(the variant's track, the levels it filled at, or those in force at ``now`` while it waits)."""
     if v.plain:
         return track(lv, bars, now), lv
     if v.mode == "market":
         return _market(lv, bars, now, tick)
-    segs, cancel = schedule(lv, v, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr, tick=tick)
+    segs, cancel = schedule(lv, v, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr, tick=tick,
+                            guard_buffer_atr=guard_buffer_atr)  # fmt: skip
     tr = track_variant(lv, segs, cancel, bars, now, confirm=v.confirm)
     return tr, active(segs, tr.triggered_at or now)
 
 
-__all__ = ["Variant", "active", "broke", "run", "schedule", "shift", "track_variant", "variant", "widen"]
+__all__ = [
+    "GUARDS",
+    "Variant",
+    "active",
+    "broke",
+    "run",
+    "schedule",
+    "shift",
+    "track_variant",
+    "variant",
+    "widen",
+]

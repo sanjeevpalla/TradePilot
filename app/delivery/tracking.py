@@ -200,7 +200,7 @@ async def track_cards(
             cand = await s.get(Candidate, c.candidate_id)
             trend = await trend_as_of(s, cfg, c.symbol, c.approved_at, t)
             tr, lv = em.run(base_levels(c, cand), live, bars, t, setup=c.setup, trend=trend, atr=_atr(cand),
-                            tolerance_atr=ec.tolerance_atr)  # fmt: skip
+                            tolerance_atr=ec.tolerance_atr, guard_buffer_atr=ec.guard_buffer_atr)  # fmt: skip
             now_shown = card_levels(c)
             if (lv.entry_low, lv.entry_high, lv.sl) != (
                 now_shown.entry_low,
@@ -294,7 +294,7 @@ def ran(lv: Levels, bars: list, k: float = 2.0) -> bool:
 
 def entry_variants(
     cand: Candidate, plan: dict, start: datetime, bars: list, trend: list[TrendPoint], t: datetime,
-    variants: list[em.Variant], tolerance_atr: float,
+    variants: list[em.Variant], tolerance_atr: float, guard_buffer_atr: float = 0.0,
 ) -> dict:  # fmt: skip
     """The candidate's plan under each entry variant: {"run": bool, "variants": {name: [status, gross R,
     exit orders, worst fill, R]}} (Metrics, entry modes)."""
@@ -302,7 +302,8 @@ def entry_variants(
     out: dict[str, list] = {}
     setup, atr = str(plan.get("setup") or "pullback"), _atr(cand)
     for v in variants:
-        tr, z = em.run(lv, v, bars, t, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr)
+        tr, z = em.run(lv, v, bars, t, setup=setup, trend=trend, atr=atr, tolerance_atr=tolerance_atr,
+                       guard_buffer_atr=guard_buffer_atr)  # fmt: skip
         if tr.final:
             out[v.name] = [tr.status, tr.r_multiple, tr.exit_orders, z.entry, round(z.r, 4)]
     return {"run": ran(lv, bars), "variants": out}
@@ -345,8 +346,9 @@ async def price_candidates(
                     day_start = cand.ts - timedelta(hours=8)
                     trends[cand.symbol] = await trend_as_of(s, cfg, cand.symbol, day_start, t)
                 trend = [p for p in trends[cand.symbol] if p.at > cand.ts]
-                tol = cfg.strategy.entry.tolerance_atr
-                entry = entry_variants(cand, main, start, bars, trend, t, variants, tol)
+                ec = cfg.strategy.entry
+                entry = entry_variants(cand, main, start, bars, trend, t, variants, ec.tolerance_atr,
+                                       ec.guard_buffer_atr)  # fmt: skip
                 shadow = dict(shadow if shadow is not None else cand.shadow or {}) | {"entry": entry}
             await repo.set_candidate_outcome(s, cand.id, status, r, t, shadow=shadow)
             n += 1
@@ -382,8 +384,9 @@ async def price_entry_modes(
                 trends[cand.symbol] = await trend_as_of(s, cfg, cand.symbol, cand.ts - timedelta(hours=8), t)
             bars = [b for b in cache[cand.symbol] if b.ts >= cand.ts]
             trend = [p for p in trends[cand.symbol] if p.at > cand.ts]
+            ec = cfg.strategy.entry
             entry = entry_variants(cand, main, cand.ts + wait, bars, trend, t, variants,
-                                   cfg.strategy.entry.tolerance_atr)  # fmt: skip
+                                   ec.tolerance_atr, ec.guard_buffer_atr)  # fmt: skip
             await repo.set_candidate_shadow(s, cand.id, dict(cand.shadow or {}) | {"entry": entry})
             n += 1
     return n

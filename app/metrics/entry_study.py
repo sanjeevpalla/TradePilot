@@ -142,7 +142,8 @@ def study_symbol(
                 res: dict[str, list] = {}
                 for v in variants:
                     tr, z = em.run(lv, v, day1, now, setup=p.setup, trend=trend, atr=tech.atr,
-                                   tolerance_atr=ec.tolerance_atr)  # fmt: skip
+                                   tolerance_atr=ec.tolerance_atr,
+                                   guard_buffer_atr=ec.guard_buffer_atr)  # fmt: skip
                     if tr.final:
                         res[v.name] = [tr.status, tr.r_multiple, tr.exit_orders, z.entry, round(z.r, 4)]
                 out.append(Setup(day, symbol, d, p.setup, t, ran(lv, day1), res, _tech(tech)))
