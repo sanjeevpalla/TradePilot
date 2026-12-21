@@ -291,3 +291,25 @@ async def test_cluster_waits_when_no_model_can_read_it(sessions):  # noqa: F811
             assert (await repo.latest_version(s, ids["INFY"])).stage == "gatekeeper"
     finally:
         await cleanup(sessions, prefix)
+
+
+async def test_ok_records_survive_the_generic_plan(sessions):  # noqa: F811
+    """Postgres plans a prepared statement generically from its 6th run on one connection; the ON CONFLICT
+    target must still match the partial unique index then, so the predicate is SQL, not a parameter."""
+    from app.llm import store
+
+    task = f"test_{uuid.uuid4().hex[:8]}"
+    try:
+        async with sessions.begin() as s:  # one connection: the same prepared INSERT runs 8 times
+            for i in range(8):
+                await store.record(s, task=task, model="m", prompt_version="v1", input_hash=f"h{i}",
+                                   input={"i": i}, output={"x": i}, status="ok")  # fmt: skip
+            await store.record(s, task=task, model="m", prompt_version="v1", input_hash="h0",
+                               input={"i": 0}, output={"x": 99}, status="ok")  # fmt: skip
+        async with sessions() as s:
+            rows = (await s.scalars(select(LlmCall).where(LlmCall.task == task))).all()
+        assert len(rows) == 8  # the duplicate of h0 is dropped, not an error
+        assert next(r for r in rows if r.input_hash == "h0").output == {"x": 0}
+    finally:
+        async with sessions.begin() as s:
+            await s.execute(delete(LlmCall).where(LlmCall.task == task))

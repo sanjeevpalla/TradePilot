@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,8 +34,11 @@ async def find_ok(
 async def record(session: AsyncSession, **values: Any) -> None:
     stmt = insert(LlmCall).values(**values)
     if values.get("status") == "ok":  # two workers racing on the same input: keep the first
+        # The predicate is SQL, not a bound parameter: Postgres matches a parameter to the partial index
+        # ux_llm_call_reuse only under a custom plan, so from a prepared statement's 6th run on a connection
+        # (the generic plan) every insert failed with "no unique or exclusion constraint matching".
         stmt = stmt.on_conflict_do_nothing(
             index_elements=["task", "model", "prompt_version", "input_hash"],
-            index_where=LlmCall.status == "ok",
+            index_where=text("status = 'ok'"),
         )
     await session.execute(stmt)
