@@ -397,7 +397,7 @@ The chip shows "preview · S as of HH:MM" before 09:05 (the list is not stored y
 | **Entry zone** | Buy (Long) or sell (Short) anywhere in this range. Below it: the entry window, e.g. "entry 10:00 – 10:42" (entry opens when the 5-minute candle in progress at the card closes, and the card expires after 45 min) |
 | **Stop-loss** | Exit price if wrong; "R = ₹8 / share" is the risk per share from the worst fill |
 | **TP1 · 2.0R … TP6 · 4.5R** | The target ladder. Each shows the price, how many shares to book there ("Sell 60 shares"), and where the stop moves after it ("then SL to entry", "then SL to TP1"). A tick ✓ marks targets already hit |
-| **Quantity · buy/sell** | Shares to trade and the money at risk, e.g. "risk ₹3,750 (0.75%)". The dotted note says which limit set the quantity: **set by risk** (normal), **set by MIS margin**, **set by liquidity**, or **set by capital pool**. Hover for the explanation |
+| **Quantity · buy/sell** | Shares to trade and the money at risk, e.g. "risk ₹3,750 (0.75%)". The dotted note says which limit set the quantity: **set by risk** (normal), **set by MIS margin**, **set by liquidity**, **set by pool share** (the card's half of the pool with 2 trades a day), or **set by capital pool** (what open trades leave). Hover for the explanation |
 | **Value** | Position value at the worst fill, and how much of the capital pool is free |
 
 **Meta lines**
@@ -932,6 +932,7 @@ When confirming a link you can tick **also add an alias** and type it, so the al
 | Trading capital | ₹5,00,000 | Used for all sizing: **set it to your capital** |
 | One capital pool | on | A card's position value is capped at capital × pool leverage, less what open trades hold (freed on exit) |
 | Pool size | 1× | Pool as a multiple of capital |
+| Split the pool | on | Each card's position value is capped at the pool ÷ the day's trades (max trades taken): with 2 trades a day and ₹5 lakh, ₹2.5 lakh each, so the first card cannot use the room the second needs |
 | Risk per card, High / Medium / Low | 1.0% / 0.75% / 0.5% | Money at risk at the stop, as % of capital. Halved on a directionless day (veto 4) |
 | Position value cap (MIS margin) | 5× | Position value at most capital × this |
 | Liquidity cap | 1% | Position value at most 1% of the stock's average 5-minute traded value |
@@ -1132,7 +1133,7 @@ Vetoes 4, 9 and 10 can be switched off on the Settings page. Each veto's value i
 | **Entry opens** | At the close of the 5-minute candle in progress at the card |
 | **Tradable from** | Sent time + your reaction delay (p75 of your fills, assumed 120 s until 20 fills): a touch before that is "missed" |
 | **Forced exit** | 15:15 |
-| **Quantity** | capital × risk% ÷ R, capped by MIS margin (5× capital), liquidity (1% of 5-min traded value) and the capital pool |
+| **Quantity** | capital × risk% ÷ R, capped by MIS margin (5× capital), liquidity (1% of 5-min traded value), the card's share of the pool (pool ÷ trades a day) and what open trades leave of the pool |
 
 ### 20.4 Entry modes
 

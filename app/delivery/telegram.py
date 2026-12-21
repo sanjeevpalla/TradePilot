@@ -87,6 +87,7 @@ CAPPED_BY = {  # the sizing limit that set a card's quantity (strategy.plan.posi
     "risk": "risk per trade",
     "margin": "MIS margin",
     "liquidity": "liquidity",
+    "pool_share": "its share of the pool",
     "capital": "capital pool",
 }
 

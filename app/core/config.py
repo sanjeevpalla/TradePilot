@@ -687,6 +687,9 @@ class StrategyConfig(_Strict):
     # (filled in the journal, not yet exited; replays: triggered, not closed). Off: each card on its own.
     capital_pool: bool = False
     pool_leverage: float = Field(1.0, gt=0)
+    # Pool split: each card's position value <= the pool / the day's trade slots (max_taken with card_limit
+    # taken, else 2 x cards_per_side), so one card cannot take the room the next trade needs
+    pool_split: bool = False
     liquidity_cap_pct: float = 1.0  # position value <= this % of the average 5-minute traded value
     high_at: float = 0.65  # |Score| for High conviction
     medium_at: float = 0.45

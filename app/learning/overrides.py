@@ -88,6 +88,10 @@ SETTINGS: dict[str, Setting] = {
         "what open trades hold (freed on exit)",
     ),
     "strategy.pool_leverage": S(_SIZE, "number", "Pool size as a multiple of capital", 0.25, 5, unit="×"),
+    "strategy.pool_split": S(
+        _SIZE, "bool", "Split the pool: a card's position value is capped at the pool ÷ the day's trades "
+        "(max trades taken), so one card cannot use the room of the next",
+    ),
     "strategy.risk_pct.High": S(_SIZE, "number", "Risk per card, High conviction", 0.05, 3, unit="%"),
     "strategy.risk_pct.Medium": S(_SIZE, "number", "Risk per card, Medium conviction", 0.05, 3, unit="%"),
     "strategy.risk_pct.Low": S(_SIZE, "number", "Risk per card, Low conviction", 0.05, 3, unit="%"),

@@ -3340,7 +3340,7 @@ export interface components {
             /** Capital Free */
             capital_free?: number | null;
             /** Qty Capped By */
-            qty_capped_by?: ("risk" | "margin" | "liquidity" | "capital") | null;
+            qty_capped_by?: ("risk" | "margin" | "liquidity" | "pool_share" | "capital") | null;
             /**
              * Conviction
              * @enum {string}

@@ -35,6 +35,7 @@ const CAPPED_BY: Record<string, [string, string]> = {
   risk: ["set by risk", "Risk per trade decided: capital × risk % ÷ R. The other limits allow more"],
   margin: ["set by MIS margin", "Position value capped at capital × MIS leverage"],
   liquidity: ["set by liquidity", "Capped at 1% of the stock's average 5-minute traded value, so the order does not move the price"],
+  pool_share: ["set by pool share", "Capped at this card's share of the pool: capital × pool leverage ÷ the day's trades (pool split)"],
   capital: ["set by capital pool", "Capped by what open trades leave of the capital pool (capital × pool leverage)"],
 };
 

@@ -510,7 +510,7 @@ class TradeCardOut(BaseModel):
     risk_amount: float
     risk_pct: float
     capital_free: float | None = None
-    qty_capped_by: Literal["risk", "margin", "liquidity", "capital"] | None = None
+    qty_capped_by: Literal["risk", "margin", "liquidity", "pool_share", "capital"] | None = None
     conviction: Literal["High", "Medium", "Low"]
     evidence_grade: str | None
     s: float

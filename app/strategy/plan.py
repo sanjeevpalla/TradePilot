@@ -146,8 +146,14 @@ class Size:
     qty: int
     risk_pct: float
     risk_amount: float  # qty x R
-    capped_by: str | None  # risk / margin / liquidity / capital
+    capped_by: str | None  # risk / margin / liquidity / pool_share / capital
     free: float | None = None  # capital pool left when sized (None: no pool)
+
+
+def pool_slots(sc: StrategyConfig) -> int:
+    """The day's trade slots the pool is split into (pool_split): max_taken with card_limit taken, else one
+    card a side x cards_per_side."""
+    return max(1, sc.max_taken if sc.card_limit == "taken" else 2 * sc.cards_per_side)
 
 
 def position_size(
@@ -159,9 +165,11 @@ def position_size(
     reduced: bool,
     avg_5m_value: float | None,
     free: float | None = None,
+    share: float | None = None,
 ) -> Size:
     """Qty = floor(capital x r / R), capped by MIS margin, 1% of the average 5-minute traded value and,
-    with a capital pool, by what the open trades leave of it (``free``, Rs of position value)."""
+    with a capital pool, by the card's share of it (``share``, Rs: pool / trade slots, with pool_split) and
+    by what the open trades leave of it (``free``, Rs of position value)."""
     worst = plan.entry_high if direction > 0 else plan.entry_low
     r_pct = cfg.risk_pct[conviction] / (2 if reduced else 1)
     qty, by = math.floor(cfg.capital * r_pct / 100 / plan.r), "risk"
@@ -172,6 +180,10 @@ def position_size(
         liq = math.floor(avg_5m_value * cfg.liquidity_cap_pct / 100 / worst)
         if liq < qty:
             qty, by = liq, "liquidity"
+    if share is not None:
+        cap = math.floor(max(share, 0.0) / worst)
+        if cap < qty:
+            qty, by = cap, "pool_share"
     if free is not None:
         cap = math.floor(max(free, 0.0) / worst)
         if cap < qty:

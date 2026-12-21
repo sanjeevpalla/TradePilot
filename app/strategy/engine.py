@@ -20,7 +20,7 @@ from app.core.config import CONVICTIONS, StrategyConfig, VetoConfig
 from app.quant.service import Technicals
 from app.reaction.features import Reaction
 from app.research.sentiment import Contribution
-from app.strategy.plan import Plan, Size, battle_plan, position_size
+from app.strategy.plan import Plan, Size, battle_plan, pool_slots, position_size
 from app.strategy.vetoes import MarketState, OptionFlow, TickerState, VetoResult, run_vetoes
 
 
@@ -225,8 +225,16 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
         return
     pool = sc.capital * sc.pool_leverage
     free = pool - day.deployed if sc.capital_pool else None
+    share = pool / pool_slots(sc) if sc.capital_pool and sc.pool_split else None
     d.size = position_size(
-        d.plan, d.direction, d.conviction, sc, reduced=reduced, avg_5m_value=x.avg_5m_value, free=free
+        d.plan,
+        d.direction,
+        d.conviction,
+        sc,
+        reduced=reduced,
+        avg_5m_value=x.avg_5m_value,
+        free=free,
+        share=share,
     )
     if d.size.qty < 1:
         if d.size.capped_by == "capital":

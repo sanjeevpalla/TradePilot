@@ -14,7 +14,7 @@ from app.quant.score import TechScore
 from app.quant.service import Technicals
 from app.research.sentiment import Contribution
 from app.strategy.engine import DayState, TickerInput, conviction_for, decide, why_template
-from app.strategy.plan import battle_plan, entry_start, position_size, tick_round
+from app.strategy.plan import battle_plan, entry_start, pool_slots, position_size, tick_round
 from app.strategy.vetoes import MarketState, TickerState, run_vetoes
 from tests.conftest import ROOT
 
@@ -156,6 +156,20 @@ def test_position_size(cfg):
     big = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=5_000_000)
     assert big.qty == 852 and big.capped_by == "risk"
     assert position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=-10.0).qty == 0
+    # pool split: the card's share caps it; what open trades leave wins when it is smaller
+    half = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=500_000, share=250_000)
+    assert half.capped_by == "pool_share" and half.qty == 250_000 // p.entry_high
+    tight = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=100_000, share=250_000)
+    assert tight.capped_by == "capital" and tight.qty == 100_000 // p.entry_high
+    roomy = position_size(p, 1, "Medium", sc, reduced=False, avg_5m_value=None, free=5e6, share=2e6)
+    assert roomy.capped_by == "risk" and roomy.qty == 852
+
+
+def test_pool_slots(cfg):
+    sc = cfg.strategy
+    assert pool_slots(sc.model_copy(update={"card_limit": "taken", "max_taken": 2})) == 2
+    assert pool_slots(sc.model_copy(update={"card_limit": "per_side", "cards_per_side": 1})) == 2
+    assert pool_slots(sc.model_copy(update={"card_limit": "taken", "max_taken": 3})) == 3
 
 
 # -- vetoes ------------------------------------------------------------------------------------------------

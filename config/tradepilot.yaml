@@ -750,6 +750,7 @@ strategy:
   mis_leverage: 5             # position value capped at capital x this
   capital_pool: true          # one pool: a card's position value <= capital x pool_leverage less open trades
   pool_leverage: 1            # (open = filled in Kite, not yet exited; freed on exit)
+  pool_split: true            # each card <= pool / max_taken (50% each with 2 trades a day)
   liquidity_cap_pct: 1.0      # ... and at 1% of the stock's average 5-minute traded value
   high_at: 0.65
   medium_at: 0.45
