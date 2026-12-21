@@ -35,7 +35,7 @@ def card(**kw):
         reaction_state="priced_in", why="Fraud at the bank; gapped down below VWAP.", status="expired",
         cancel_reason=None, approved_at=at(10, 20), entry_from=at(10, 25), valid_until=at(11, 5),
         force_exit_at=at(15, 15), tradable_from=None, triggered_at=None, closed_at=at(11, 5),
-        theoretical_r=0.0, status_at=at(11, 5),
+        theoretical_r=0.0, status_at=at(11, 5), record_only=None,
     )  # fmt: skip
     return NS(**(base | kw))
 
@@ -102,3 +102,15 @@ def test_a_stopped_card_reports_its_fill_and_the_warning_signs():
         "Stopped out 9 min after the entry.",
         "The warning signs were there: the move was late or rated priced in.",
     ]  # fmt: skip
+
+
+def test_a_record_only_card_says_it_was_never_a_trade():
+    c = card(status="force_exit", triggered_at=at(10, 30), closed_at=at(15, 15), theoretical_r=1.6,
+             record_only="trade_limit")  # fmt: skip
+    d = build(c, cand(), [(at(10, 30), "triggered", 90.08), (at(15, 15), "force_exit", 87.6)], None, None,
+              FALL, CLOSE, "follow+guard+confirm")  # fmt: skip
+    assert d.headline.startswith("TESTBANK Short (record only): ")
+    assert d.sections[2]["items"][0].startswith("Record only: the day's trades were already taken")
+    assert d.takeaways[0] == (
+        "Not a trade (the day's trades were already taken); as a trade it would have made +1.60R."
+    )

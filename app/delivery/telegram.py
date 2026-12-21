@@ -111,6 +111,16 @@ def status_text(c: TradeCard, status: str, price: float | None) -> str:
     return f"<b>{html.escape(c.symbol)} {side}</b>: {describe(status)}{at}{r}"
 
 
+def record_only_text(c: TradeCard, note: str) -> str:
+    """A card that was waiting is now past the day's limits: not a trade, tracked for the record only."""
+    side = "LONG" if c.direction > 0 else "SHORT"
+    why = f": {html.escape(note, quote=False)}" if note else ""
+    return (
+        f"<b>{html.escape(c.symbol)} {side}</b>: do not enter{why}. "
+        "Tracked for the record only (History, after the close)."
+    )
+
+
 def moved_text(c: TradeCard) -> str:
     """A waiting card's levels moved with the trend (entry mode follow): the numbers to use now."""
     side = "LONG" if c.direction > 0 else "SHORT"

@@ -103,11 +103,13 @@ async def day_state(
     when ``recard`` (strategy.recard_after_no_entry); it still counts towards max_cards_per_stock."""
     st = DayState()
     for c in await repo.cards_as_of(session, day, t, replay_id):
-        st.cards[c.direction] = st.cards.get(c.direction, 0) + 1
         st.per_symbol[c.symbol] = st.per_symbol.get(c.symbol, 0) + 1
         ended = c.status in NO_ENTRY_ENDS and c.status_at is not None and c.status_at <= t
         if not (recard and ended):
-            st.carded.add(c.symbol)
+            st.carded.add(c.symbol)  # one card a stock, record-only ones included
+        if c.record_only:
+            continue  # never a trade: no limit, loss or stop counts it
+        st.cards[c.direction] = st.cards.get(c.direction, 0) + 1
         if c.status in repo.CLOSED_LOSS and c.status_at is not None and c.status_at <= t:
             st.stopped.add(c.symbol)
             st.stops += 1
@@ -259,8 +261,8 @@ async def run_pipeline(
                 if d.selected:
                     card = _card_row(d, cand.id, t, today, bias, regime.label) | {"replay_id": replay_id}
                     card["tradable_from"] = t + wait  # live cards: reset to sent + delay on delivery
-                    if replay_id is not None:
-                        card["sent_at"] = t  # replays deliver nothing
+                    if replay_id is not None or d.record_only:
+                        card["sent_at"] = t  # replays and record-only cards deliver nothing
                     cards.append(await repo.add_card(s, **card))
             await repo.finish_run(
                 s, run_id, status="done", bias_label=bias.label if bias else None, regime=regime.label,
@@ -321,4 +323,5 @@ def _card_row(d: Decision, cand_id: int, t: datetime, day, bias, regime: str) ->
         reaction_state=d.reaction.state if d.reaction else None, why=why_template(d), why_source="template",
         cluster_id=d.strongest.cluster_id if d.strongest else None, status="new", approved_at=t,
         valid_until=p.valid_until, force_exit_at=p.force_exit_at, entry_from=p.entry_from, status_at=t,
+        record_only=d.record_only,
     )  # fmt: skip

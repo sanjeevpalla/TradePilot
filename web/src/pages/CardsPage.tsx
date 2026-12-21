@@ -14,7 +14,7 @@ import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
 import { BiasPanel } from "../components/BiasPanel";
 import { WatchlistPanel } from "../components/WatchlistPanel";
-import { CardDetail, CardStatusChip, fmtR } from "../components/CardDetail";
+import { CardDetail, CardStatusChip, RecordOnlyChip, fmtR } from "../components/CardDetail";
 import { GradeChip } from "./EventsPage";
 
 const CONVICTION_COLOR: Record<string, "success" | "warning" | "default"> = { High: "success", Medium: "warning", Low: "default" };
@@ -119,6 +119,7 @@ export function Card({ c, history = false }: { c: Schemas["TradeCardOut"]; histo
           </Tooltip>
         )}
         <Box sx={{ flex: 1 }} />
+        <RecordOnlyChip reason={c.record_only} />
         <CardStatusChip status={c.status} reason={c.cancel_reason} />
         {c.theoretical_r != null && (
           <Typography sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums",

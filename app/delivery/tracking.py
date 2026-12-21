@@ -20,7 +20,7 @@ from app.db.repos import delivery as repo
 from app.db.repos import settings as settings_repo
 from app.db.repos import strategy as strategy_repo
 from app.delivery import entry_modes as em
-from app.delivery.tracker import Levels, Track, apply_cutoff, cancelled, daily_cutoff, fit_qty, track
+from app.delivery.tracker import Levels, Track, apply_cutoff, daily_cutoff, fit_qty, track
 from app.metrics.latency import TraderDelay, trader_delay
 from app.quant.service import TrendPoint, trend_as_of
 
@@ -29,7 +29,8 @@ from app.quant.service import TrendPoint, trend_as_of
 class Change:
     card_id: int
     symbol: str
-    status: str  # a lifecycle status, or "moved": a waiting card's levels changed (entry mode follow)
+    status: str  # a lifecycle status; "moved": a waiting card's levels changed (entry mode follow);
+    # "record_only": a waiting card fell past the day's limits, tracked for the record only from now
     ts: datetime
     price: float | None
     note: str = ""  # e.g. why a card was cancelled
@@ -115,6 +116,11 @@ CANCEL_NOTE = {
     "trade_limit": "the day's trades were already taken",
     "capital": "no capital left in the pool at the fill",
 }
+RECORD_NOTE = {
+    "trade_limit": "the day's trades are already taken",
+    "card_limit": "the day's cards are already issued",
+    "capital": "no capital left in the pool at the fill",
+}
 
 
 def cancel_reason(tr: Track, *, capital: bool, by_cutoff: bool, guarded: bool) -> str | None:
@@ -175,11 +181,12 @@ async def track_cards(
     ``auto_take`` (paper trading, live cards only) journals each triggered card at the tracker's fills.
 
     With ``card_limit: taken``, once the day's ``max_taken`` trades have filled (journal entry fills live,
-    paper ones included; triggered entries in a replay), every card still waiting is ``cancelled``.
+    paper ones included; triggered entries in a replay), every card still waiting turns ``record_only``:
+    tracked to its natural end like any card, but never a trade (no paper fill, no count, no capital).
 
     Capital pool, where the system fills (paper auto-take, replays): each new entry, in fill order, gets
     the card's quantity cut to what the pool has left at that moment (a card is sized when issued, against
-    the open trades then, and waiting cards hold none); with nothing left it is ``cancelled``, not a trade.
+    the open trades then, and waiting cards hold none); with nothing left it turns ``record_only``.
     A trader filling by hand cuts the quantity himself (the card's Telegram note)."""
     delay = cfg.market_data.candle_available_delay_s
     auto_take = auto_take and replay_id is None
@@ -221,11 +228,11 @@ async def track_cards(
             if tracked and (taken_limit or (system_fills and lim.pool is not None))
             else {}
         )
-        no_room: dict[int, datetime] = {}  # cancelled at the fill: no capital left in the pool
+        no_room: dict[int, datetime] = {}  # record only from the fill: no capital left in the pool
         if system_fills:
             new = sorted(
                 ((tr.triggered_at, c.id, c, lv, tr) for c, lv, tr in tracked
-                 if tr.triggered_at is not None and c.id not in entries
+                 if tr.triggered_at is not None and c.id not in entries and not c.record_only
                  and (replay_id is not None or paper_may_write(rows.get(c.id)))),
                 key=lambda x: (x[0], x[1]),
             )  # fmt: skip
@@ -233,7 +240,7 @@ async def track_cards(
             for ts, cid, c, lv, tr in new:
                 prior = daily_cutoff(entries, lim.max_taken) if taken_limit else None
                 if prior is not None and ts >= prior.at:
-                    continue  # past the day's trades: cancelled by the cut-off below
+                    continue  # past the day's trades: record only, by the cut-off below
                 if lim.pool is not None:
                     held = await strategy_repo.deployed_value(s, day, ts, replay_id) + sum(
                         v for a, z, v in held_now if a <= ts and (z is None or z > ts)
@@ -250,14 +257,29 @@ async def track_cards(
         cut = daily_cutoff(entries, lim.max_taken) if taken_limit else None
         for c, lv, tr in tracked:
             guarded = live.guard and tr.status == "cancelled"  # the trend guard, before any limit
-            before = tr
-            if c.id in no_room:
-                tr = cancelled(lv, no_room[c.id])
-            else:
-                tr = apply_cutoff(lv, tr, cut, c.id, c.approved_at)
-            reason = cancel_reason(tr, capital=c.id in no_room, by_cutoff=tr is not before, guarded=guarded)
-            if auto_take and paper_may_write(rows.get(c.id)) and (v := paper_journal(c, lv, tr)):
+            record, record_at = c.record_only, None
+            if record is None and c.id in no_room:
+                record, record_at = "capital", no_room[c.id]
+            elif (
+                record is None
+                and cut is not None
+                and apply_cutoff(lv, tr, cut, c.id, c.approved_at) is not tr
+            ):
+                record, record_at = "trade_limit", max(cut.at, c.approved_at)
+            reason = cancel_reason(tr, capital=False, by_cutoff=False, guarded=guarded)
+            if (
+                record is None
+                and auto_take
+                and paper_may_write(rows.get(c.id))
+                and (v := paper_journal(c, lv, tr))
+            ):
                 await repo.upsert_journal(s, c.id, t, **v)
+            if record_at is not None:
+                await repo.update_card(s, c.id, record_only=record)
+                c.record_only = record
+                changes.append(
+                    Change(c.id, c.symbol, "record_only", record_at, lv.entry, RECORD_NOTE[record])
+                )
             if not tr.events:
                 continue
             new = set(await repo.add_events(s, c.id, tr.events))

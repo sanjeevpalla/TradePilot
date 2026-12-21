@@ -1,11 +1,12 @@
 """Capital pool at the fill (paper auto-take and replays): waiting cards are sized when issued, so each new
-entry is cut to what the pool has left when it fills, or cancelled when nothing is left."""
+entry is cut to what the pool has left when it fills; with nothing left the card is tracked for the record
+only, never a trade."""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.db.models import Candle, PipelineRun, Replay, TradeCard
 from app.db.repos import strategy as strategy_repo
@@ -60,7 +61,7 @@ async def _three_cards(sessions):  # noqa: F811
     return rp.id, ids
 
 
-async def test_entries_cut_to_the_pool_then_cancelled(sessions, cfg):  # noqa: F811
+async def test_entries_cut_to_the_pool_then_record_only(sessions, cfg):  # noqa: F811
     sc = cfg.strategy.model_copy(
         update={"capital_pool": True, "pool_leverage": 1.0, "capital": 500_000, "card_limit": "taken",
                 "max_taken": 5}
@@ -72,20 +73,28 @@ async def test_entries_cut_to_the_pool_then_cancelled(sessions, cfg):  # noqa: F
         await track_cards(sessions, cfg, DAY, T0 + timedelta(minutes=10), replay_id=rp_id)
         async with sessions() as s:
             a, b, c = [await s.get(TradeCard, i) for i in ids]
-            # A: Rs 3 lakh of the 5 lakh pool; B: cut to the 2 lakh left; C: nothing left, not a trade
+            # A: Rs 3 lakh of the 5 lakh pool; B: cut to the 2 lakh left; C: nothing left, record only:
+            # tracked as it would have run (its entry at 09:34), but holding no capital
             assert a.status == "triggered" and a.qty == 3000 and a.qty_capped_by is None
             assert b.status == "triggered" and b.qty == 2000 and b.risk_amount == 10000.0
             assert b.qty_capped_by == "capital" and b.capital_free == 200_000
-            assert c.status == "cancelled" and c.closed_at == T0 + timedelta(minutes=4) and c.qty == 3000
-            assert c.cancel_reason == "capital" and a.cancel_reason is None and b.cancel_reason is None
+            assert a.record_only is None and b.record_only is None and c.record_only == "capital"
+            assert c.status == "triggered" and c.triggered_at == T0 + timedelta(minutes=4) and c.qty == 3000
+            assert c.cancel_reason is None
             assert await strategy_repo.deployed_value(s, DAY, T0 + timedelta(minutes=5), rp_id) == 500_000
-            assert (await s.scalars(select(TradeCard.triggered_at).where(TradeCard.id == c.id))).one() is None
+            assert await strategy_repo.taken_count(s, DAY, T0 + timedelta(minutes=10), rp_id) == 2
+        # a later pass keeps it record only, tracked on to its natural end
+        await track_cards(sessions, cfg, DAY, T0 + timedelta(minutes=20), replay_id=rp_id)
+        async with sessions() as s:
+            c = await s.get(TradeCard, ids[2])
+            assert c.record_only == "capital" and c.status == "triggered"
+            assert await strategy_repo.taken_count(s, DAY, T0 + timedelta(minutes=20), rp_id) == 2
     finally:
         await _cleanup(sessions)
 
 
-async def test_waiting_card_cancelled_by_the_trade_limit(sessions, cfg):  # noqa: F811
-    """No pool, two trades a day: A and B fill, C (still waiting) is cancelled for the trade limit."""
+async def test_waiting_card_record_only_past_the_trade_limit(sessions, cfg):  # noqa: F811
+    """No pool, two trades a day: A and B fill; C, still waiting, is tracked for the record only."""
     sc = cfg.strategy.model_copy(update={"capital_pool": False, "card_limit": "taken", "max_taken": 2})
     cfg = cfg.model_copy(update={"strategy": sc})
     await _cleanup(sessions)
@@ -94,7 +103,7 @@ async def test_waiting_card_cancelled_by_the_trade_limit(sessions, cfg):  # noqa
         await track_cards(sessions, cfg, DAY, T0 + timedelta(minutes=10), replay_id=rp_id)
         async with sessions() as s:
             a, b, c = [await s.get(TradeCard, i) for i in ids]
-            assert a.status == b.status == "triggered" and a.cancel_reason is None
-            assert c.status == "cancelled" and c.cancel_reason == "trade_limit"
+            assert a.status == b.status == "triggered" and a.record_only is None and b.record_only is None
+            assert c.record_only == "trade_limit" and c.status == "triggered" and c.cancel_reason is None
     finally:
         await _cleanup(sessions)

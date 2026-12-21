@@ -227,3 +227,38 @@ async def test_explain_grounded_rejected_and_timeout():
     assert await explain(FakeLlm(good, delay=0.5), facts, 0.05) == (None, None)  # type: ignore[arg-type]
     assert await explain(FakeLlm(None, "off"), facts, 1) == (None, None)  # type: ignore[arg-type]
     assert await explain(None, facts, 1) == (None, None)
+
+
+async def test_record_only_card_gets_one_do_not_enter_then_silence():
+    from app.delivery.deliver import announce_changes
+    from app.delivery.tracking import Change
+
+    c = card(record_only="trade_limit")
+
+    class Session:
+        async def get(self, model, i):
+            return c
+
+    class Sessions:
+        def __call__(self):
+            return self
+
+        async def __aenter__(self):
+            return Session()
+
+        async def __aexit__(self, *a):
+            return False
+
+    sent: list[tuple[str, str]] = []
+
+    class Note:
+        async def once(self, key, text, ttl_s=0):
+            sent.append((key, text))
+            return True
+
+    changes = [Change(7, "ABC", "record_only", T0, 100.0, "the day's trades are already taken"),
+               Change(7, "ABC", "triggered", T0, 100.0)]  # fmt: skip
+    await announce_changes(Sessions(), changes, Note(), None)  # type: ignore[arg-type]
+    text = ("<b>ABC LONG</b>: do not enter: the day's trades are already taken. "
+            "Tracked for the record only (History, after the close).")  # fmt: skip
+    assert sent == [("card:7:record_only", text)]

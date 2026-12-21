@@ -8,13 +8,14 @@ import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtDay, fmtTime } from "../format";
-import { CardStatusChip, fmtR } from "../components/CardDetail";
+import { CardStatusChip, RecordOnlyChip, fmtR } from "../components/CardDetail";
 import { GradeChip } from "./EventsPage";
 import { Card } from "./CardsPage";
 
 type Entry = Schemas["JournalEntry"];
 type Outcome = "won" | "lost" | "flat" | "no_entry" | "open";
 type ResultFilter = "all" | "won" | "lost" | "no_entry" | "open";
+type KindFilter = "all" | "trades" | "record";
 
 const isoDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const inr = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -106,7 +107,12 @@ function Row({ e }: { e: Entry }) {
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{inr(c.sl)}</TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.targets.length ? inr(c.targets[0]) : "–"}</TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.qty.toLocaleString("en-IN")}</TableCell>
-        <TableCell><CardStatusChip status={c.status} reason={c.cancel_reason} /></TableCell>
+        <TableCell>
+          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap" }}>
+            <CardStatusChip status={c.status} reason={c.cancel_reason} />
+            <RecordOnlyChip reason={c.record_only} />
+          </Stack>
+        </TableCell>
         <TableCell sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: rColor(c.theoretical_r) }}>
           {fmtR(c.theoretical_r)}
         </TableCell>
@@ -130,10 +136,12 @@ function Row({ e }: { e: Entry }) {
 }
 
 function Day({ day, entries }: { day: string; entries: Entry[] }) {
-  const closed = entries.filter((e) => e.card.theoretical_r != null);
+  const trades = entries.filter((e) => !e.card.record_only);
+  const record = entries.length - trades.length;
+  const closed = trades.filter((e) => e.card.theoretical_r != null);
   const total = closed.reduce((s, e) => s + (e.card.theoretical_r ?? 0), 0);
-  const won = entries.filter((e) => outcome(e.card) === "won").length;
-  const lost = entries.filter((e) => outcome(e.card) === "lost").length;
+  const won = trades.filter((e) => outcome(e.card) === "won").length;
+  const lost = trades.filter((e) => outcome(e.card) === "lost").length;
   return (
     <Paper variant="outlined">
       <Stack direction="row" spacing={1.5} useFlexGap
@@ -142,10 +150,11 @@ function Day({ day, entries }: { day: string; entries: Entry[] }) {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {entries.length} card{entries.length === 1 ? "" : "s"}
           {won + lost > 0 && ` · ${won} won · ${lost} lost`}
+          {record > 0 && ` · ${record} record only`}
         </Typography>
         <Box sx={{ flex: 1 }} />
         {closed.length > 0 && (
-          <Tooltip title="Theoretical result of the day's closed cards (before charges)">
+          <Tooltip title="Theoretical result of the day's closed cards, record-only ones left out (before charges)">
             <Typography sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: rColor(total) }}>
               {fmtR(total)}
             </Typography>
@@ -186,6 +195,7 @@ export function HistoryPage() {
   const [start, setStart] = useState(() => isoDay(new Date(Date.now() - 90 * 86_400_000)));
   const [side, setSide] = useState<"all" | "long" | "short">("all");
   const [result, setResult] = useState<ResultFilter>("all");
+  const [kind, setKind] = useState<KindFilter>("all");
   const [symbol, setSymbol] = useState("");
   const q = useQuery({
     queryKey: ["journal", start, end],
@@ -199,11 +209,12 @@ export function HistoryPage() {
       const c = e.card;
       if (side !== "all" && (c.direction > 0) !== (side === "long")) return false;
       if (sym && !c.symbol.includes(sym)) return false;
+      if (kind !== "all" && Boolean(c.record_only) !== (kind === "record")) return false;
       if (result === "all") return true;
       const o = outcome(c);
       return result === "won" ? o === "won" : result === "lost" ? o === "lost" : o === result;
     });
-  }, [q.data, side, result, symbol]);
+  }, [q.data, side, result, symbol, kind]);
 
   // Newest day first; within a day, in the order the cards were issued.
   const days = useMemo(() => {
@@ -214,10 +225,13 @@ export function HistoryPage() {
       .map(([day, es]) => [day, es.sort((x, y) => x.card.approved_at.localeCompare(y.card.approved_at))] as const);
   }, [rows]);
 
-  const closed = rows.filter((e) => e.card.theoretical_r != null && !NO_ENTRY.has(e.card.status));
+  const trades = rows.filter((e) => !e.card.record_only);
+  const record = rows.filter((e) => e.card.record_only);
+  const closed = trades.filter((e) => e.card.theoretical_r != null && !NO_ENTRY.has(e.card.status));
   const won = closed.filter((e) => outcome(e.card) === "won").length;
   const lost = closed.filter((e) => outcome(e.card) === "lost").length;
-  const total = rows.reduce((s, e) => s + (e.card.theoretical_r ?? 0), 0);
+  const total = trades.reduce((s, e) => s + (e.card.theoretical_r ?? 0), 0);
+  const recordTotal = record.reduce((s, e) => s + (e.card.theoretical_r ?? 0), 0);
   const badRange = start > end;
 
   return (
@@ -238,6 +252,12 @@ export function HistoryPage() {
           <MenuItem value="no_entry">No entry</MenuItem>
           <MenuItem value="open">Open</MenuItem>
         </TextField>
+        <TextField select size="small" label="Cards" value={kind} sx={{ width: 150 }}
+          onChange={(e) => setKind(e.target.value as KindFilter)}>
+          <MenuItem value="all">All</MenuItem>
+          <MenuItem value="trades">Trades</MenuItem>
+          <MenuItem value="record">Record only</MenuItem>
+        </TextField>
         <TextField size="small" type="date" label="From" value={start} onChange={(e) => setStart(e.target.value)}
           slotProps={{ inputLabel: { shrink: true } }} />
         <TextField size="small" type="date" label="To" value={end} onChange={(e) => setEnd(e.target.value)}
@@ -253,10 +273,14 @@ export function HistoryPage() {
           <Stat label="Entered and closed" value={`${closed.length} · ${won} won · ${lost} lost`} />
           <Stat label="Win rate" value={won + lost ? `${Math.round((100 * won) / (won + lost))}%` : "–"} />
           <Stat label="Theoretical result" value={fmtR(total)} color={rColor(total)} />
+          {record.length > 0 && (
+            <Stat label={`Record only (${record.length})`} value={fmtR(recordTotal)} color={rColor(recordTotal)} />
+          )}
         </Stack>
         <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.7 }}>
           Every live card, as if taken at the worst fill in the zone (equal parts at each target, SL trailing one
-          behind). Click a card for the day's explanation (after the close), its chart, lifecycle and journal.
+          behind). Record-only cards came past the day's limits (trades taken, no capital free): tracked the same
+          way but never trades, so they are counted apart. Click a card for the day's explanation (after the close), its chart, lifecycle and journal.
           <Chip size="small" variant="outlined" label="before charges" sx={{ ml: 1 }} />
         </Typography>
       </Paper>

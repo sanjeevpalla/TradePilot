@@ -129,7 +129,8 @@ export function JournalPage() {
     queryKey: ["journal", start, end],
     queryFn: async () => unwrap(await api.GET("/api/v1/journal", { params: { query: { start, end } } })),
   });
-  const rows = q.data ?? [];
+  // record-only cards (past the day's limits) were never trades: the History page shows them
+  const rows = (q.data ?? []).filter((e) => !e.card.record_only);
   const closed = rows.filter((e) => e.card.theoretical_r != null);
   const theo = closed.reduce((s, e) => s + (e.card.theoretical_r ?? 0), 0);
   const taken = rows.filter((e) => e.journal?.taken);

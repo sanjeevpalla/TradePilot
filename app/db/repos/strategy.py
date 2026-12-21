@@ -90,6 +90,7 @@ async def taken_count(session: AsyncSession, day: date, t: datetime, replay_id: 
         stmt = select(func.count()).where(
             TradeCard.trading_day == day,
             TradeCard.replay_id == replay_id,
+            TradeCard.record_only.is_(None),  # never a trade
             TradeCard.triggered_at.is_not(None),
             TradeCard.triggered_at <= ensure_utc(t),
         )
@@ -116,6 +117,7 @@ async def entry_times(
         stmt = select(TradeCard.id, TradeCard.triggered_at).where(
             TradeCard.trading_day == day,
             TradeCard.replay_id == replay_id,
+            TradeCard.record_only.is_(None),  # never a trade
             TradeCard.triggered_at.is_not(None),
             TradeCard.triggered_at <= t,
         )
@@ -156,6 +158,7 @@ async def deployed_value(
         select(TradeCard.qty, TradeCard.direction, TradeCard.entry_low, TradeCard.entry_high).where(
             TradeCard.trading_day == day,
             TradeCard.replay_id == replay_id,
+            TradeCard.record_only.is_(None),  # never a trade
             TradeCard.triggered_at.is_not(None),
             TradeCard.triggered_at <= t,
             (TradeCard.closed_at.is_(None)) | (TradeCard.closed_at > t),

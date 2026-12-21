@@ -72,6 +72,11 @@ def _inr(x: float) -> str:
     return f"{'−' if x < 0 else ''}₹{abs(x):,.{0 if abs(x) >= 100 else 2}f}"
 
 
+RECORD_WHY = {
+    "trade_limit": "the day's trades were already taken",
+    "card_limit": "the day's cards were already issued",
+    "capital": "no capital was free in the pool",
+}
 CAPPED = {
     "risk": "risk", "margin": "MIS margin", "liquidity": "liquidity", "pool_share": "its share of the pool",
     "capital": "the capital pool",
@@ -130,8 +135,11 @@ def build(
     status = STATUS_WORDS.get(c.status, c.status)
     out = Debrief(available=True)
     cancel = CANCEL_WHY.get(c.cancel_reason or "") if c.status == "cancelled" else None
+    record = RECORD_WHY.get(c.record_only or "", "past the day's limits") if c.record_only else None
     out.headline = (
-        f"{c.symbol} {side}: {status}"
+        f"{c.symbol} {side}"
+        + (" (record only)" if record else "")
+        + f": {status}"
         + (f" ({cancel})" if cancel else "")
         + (f" · {_r(c.theoretical_r)}" if entered and c.theoretical_r is not None else "")
     )
@@ -196,6 +204,8 @@ def build(
     after = day_after(lv, bars, start, close)
     hap = [f"{_t(ts)} {_event(st)}" + (f" at {_p(px)}" if px is not None and st not in NO_ENTRY else "")
            for ts, st, px in events]  # fmt: skip
+    if record:
+        hap.insert(0, f"Record only: {record}, so it was never a trade. What follows is what its plan did.")
     if c.status == "cancelled" and c.cancel_reason == "trend_guard" and guard_point is not None:
         g = guard_point
         line = "VWAP" if (g.close > g.vwap if not long else g.close < g.vwap) else "EMA21"
@@ -275,6 +285,9 @@ def takeaways(
     """A few plain conclusions, in the order they matter."""
     out: list[str] = []
     best = after["best_r"] if after else None
+    if c.record_only and entered and c.theoretical_r is not None:
+        why = RECORD_WHY.get(c.record_only, "it came past the day's limits")
+        out.append(f"Not a trade ({why}); as a trade it would have made {_r(c.theoretical_r)}.")
     if not entered and best is not None:
         if best >= 2:
             why = CANCEL_WHY.get(c.cancel_reason or "", "the price never came back to the entry zone")

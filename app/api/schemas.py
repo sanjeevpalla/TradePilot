@@ -536,6 +536,7 @@ class TradeCardOut(BaseModel):
     exit_price: float | None = None
     theoretical_r: float | None = None
     cancel_reason: Literal["trend_guard", "trade_limit", "capital"] | None = None
+    record_only: Literal["trade_limit", "card_limit", "capital"] | None = None
 
 
 class CandidateOut(BaseModel):

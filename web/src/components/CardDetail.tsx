@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Box, Button, Chip, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton,
-  ToggleButtonGroup, Typography,
+  ToggleButtonGroup, Tooltip, Typography,
 } from "@mui/material";
 import { api, unwrap, type Schemas } from "../api/client";
 import { fmtIst } from "../format";
@@ -40,6 +40,22 @@ export function cardStatusText(status: string, reason?: string | null): string {
 export function CardStatusChip({ status, reason }: { status: string; reason?: string | null }) {
   const color = TP.test(status) ? "success" : (CARD_STATUS_COLOR[status] ?? "default");
   return <Chip size="small" color={color} label={cardStatusText(status, reason)} />;
+}
+
+// a card past the day's limits: issued and tracked, never a trade (trade_card.record_only)
+const RECORD_TEXT: Record<string, string> = {
+  trade_limit: "The day's trades were already taken: tracked for the record only, not to trade",
+  card_limit: "The day's cards were already issued: tracked for the record only, not to trade",
+  capital: "No capital was free in the pool: tracked for the record only, not to trade",
+};
+
+export function RecordOnlyChip({ reason }: { reason?: string | null }) {
+  if (!reason) return null;
+  return (
+    <Tooltip title={RECORD_TEXT[reason] ?? "Tracked for the record only, not to trade"}>
+      <Chip size="small" variant="outlined" color="secondary" label="record only" />
+    </Tooltip>
+  );
 }
 
 export const fmtR = (r: number | null | undefined) => (r == null ? "–" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);

@@ -4,6 +4,8 @@ Every ticker with a non-zero S becomes a candidate and is stored, whether it is 
 reason it stopped. Qualifying candidates are taken in rank order (highest Score for Long, lowest for Short)
 through the battle plan and the veto chain; those that pass become cards: up to ``cards_per_side`` a day
 (``card_limit`` per_side), or every one until ``max_taken`` trades are taken (``card_limit`` taken).
+Past that limit, or with no capital free in the pool, a card is still issued and tracked, for the record
+only (``record_only``): never sent as a trade, filled or counted, but kept for the History page and analysis.
 Reaction, regime and evidence are recorded but do not change the score (HLD decision 18), except
 that a "late" card has S halved and conviction Low (Spec v2 §7.5) unless its technicals confirm the news (T at
 least ``t_min`` in the news direction): the market has reacted and is still moving, so the news keeps its
@@ -78,6 +80,7 @@ class Decision:
     strongest: Contribution | None = None
     price: float | None = None
     t_confirms: bool = False  # T at least t_min in the news direction (a late card is then not penalised)
+    record_only: str | None = None  # a card past the day's limits: trade_limit / card_limit / capital
 
     @property
     def selected(self) -> bool:
@@ -187,13 +190,14 @@ def decide(
             x = by_input[d.symbol]
             if sc.card_limit == "taken":
                 if day.taken >= sc.max_taken:
-                    d.reason = f"daily limit: {day.taken} of {sc.max_taken} trades taken"
-                    continue
+                    d.record_only = "trade_limit"
+                    d.reason = f"record only: daily limit, {day.taken} of {sc.max_taken} trades taken"
             elif day.cards.get(sign, 0) >= sc.cards_per_side:
+                d.record_only = "card_limit"
                 d.reason = (
-                    f"daily limit of {sc.cards_per_side} {'Long' if sign > 0 else 'Short'} card(s) reached"
+                    f"record only: daily limit of {sc.cards_per_side} {'Long' if sign > 0 else 'Short'} "
+                    "card(s) reached"
                 )
-                continue
             _card(d, x, market, day, sc, vc, tz)
     return out
 
@@ -224,23 +228,21 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
         )
         return
     pool = sc.capital * sc.pool_leverage
-    free = pool - day.deployed if sc.capital_pool else None
+    # a record-only card holds no capital: sized as if the pool were free
+    free = pool - day.deployed if sc.capital_pool and d.record_only is None else None
     share = pool / pool_slots(sc) if sc.capital_pool and sc.pool_split else None
-    d.size = position_size(
-        d.plan,
-        d.direction,
-        d.conviction,
-        sc,
-        reduced=reduced,
-        avg_5m_value=x.avg_5m_value,
-        free=free,
-        share=share,
-    )
+
+    def size(free: float | None) -> Size:
+        return position_size(d.plan, d.direction, d.conviction, sc, reduced=reduced,
+                             avg_5m_value=x.avg_5m_value, free=free, share=share)  # fmt: skip
+
+    d.size = size(free)
+    if d.size.qty < 1 and d.size.capped_by == "capital":
+        d.record_only = "capital"
+        d.reason = f"record only: ₹{day.deployed:,.0f} of ₹{pool:,.0f} in open trades"
+        d.size = size(None)
     if d.size.qty < 1:
-        if d.size.capped_by == "capital":
-            d.status, d.reason = "vetoed", f"capital: ₹{day.deployed:,.0f} of ₹{pool:,.0f} in open trades"
-        else:
-            d.status, d.reason = "vetoed", f"size: quantity 0 (capped by {d.size.capped_by})"
+        d.status, d.reason = "vetoed", f"size: quantity 0 (capped by {d.size.capped_by})"
         return
     if market.paused:
         d.status, d.reason = "vetoed", f"kill switch: cards paused ({market.paused})"
@@ -248,8 +250,10 @@ def _card(d: Decision, x: TickerInput, market: MarketState, day: DayState, sc, v
     if market.guard:
         d.status, d.reason = "vetoed", f"system pause: {market.guard}"
         return
-    d.status, d.reason = "card", ""
-    day.cards[d.direction] = day.cards.get(d.direction, 0) + 1
+    d.status = "card"
+    if d.record_only is None:
+        d.reason = ""
+        day.cards[d.direction] = day.cards.get(d.direction, 0) + 1
     day.carded.add(d.symbol)
     day.per_symbol[d.symbol] = day.per_symbol.get(d.symbol, 0) + 1
 

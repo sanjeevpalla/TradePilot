@@ -15,13 +15,14 @@ REVIEWED = ("target", "sl", "break_even", "trail_stop", "force_exit")  # entered
 
 
 async def unreviewed_cards(session: AsyncSession, limit: int) -> list[TradeCard]:
-    """Live cards that were entered and have closed, with no review yet, oldest first."""
+    """Live cards that were entered and have closed, with no review yet, oldest first (not record-only)."""
     stmt = (
         select(TradeCard)
         .outerjoin(CardReview, CardReview.card_id == TradeCard.id)
         .where(
             CardReview.card_id.is_(None),
             TradeCard.replay_id.is_(None),
+            TradeCard.record_only.is_(None),
             TradeCard.status.in_(REVIEWED),
             TradeCard.triggered_at.is_not(None),
             TradeCard.closed_at.is_not(None),

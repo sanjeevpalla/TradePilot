@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import AppConfig
 from app.db.models import Candidate, TradeCard
 from app.db.repos import delivery as repo
-from app.delivery.telegram import Telegram, card_text, moved_text, status_text
+from app.delivery.telegram import Telegram, card_text, moved_text, record_only_text, status_text
 from app.delivery.tracking import Change, current_trader_delay
 from app.llm.client import LlmClient
 from app.llm.tasks import explain_card
@@ -157,7 +157,11 @@ async def announce_changes(
         c = cards.get(ch.card_id)
         if c is None:
             continue
-        if ch.status == "moved":  # one message per new zone
+        if ch.status == "record_only":  # a waiting card fell past the day's limits: do not enter it
+            await notifier.once(f"card:{c.id}:record_only", record_only_text(c, ch.note), ttl_s=86_400)
+        elif c.record_only:
+            pass  # tracked for the record only: the UI hears of it, Telegram does not
+        elif ch.status == "moved":  # one message per new zone
             await notifier.once(
                 f"card:{c.id}:moved:{c.entry_low}:{c.entry_high}", moved_text(c), ttl_s=86_400
             )

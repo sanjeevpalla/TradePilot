@@ -3459,6 +3459,8 @@ export interface components {
             theoretical_r?: number | null;
             /** Cancel Reason */
             cancel_reason?: ("trend_guard" | "trade_limit" | "capital") | null;
+            /** Record Only */
+            record_only?: ("trade_limit" | "card_limit" | "capital") | null;
         };
         /**
          * TradeLink

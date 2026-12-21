@@ -275,7 +275,9 @@ def test_decide_ranks_selects_and_limits(cfg):
     out = {d.symbol: d for d in decide(inputs, market(), DayState(), sc, vc, IST)}
     assert out["BBB"].status == "card" and out["BBB"].rank == 1 and out["BBB"].conviction == "High"
     assert out["BBB"].score == pytest.approx(0.6 * 0.8 + 0.4 * 0.6)
-    assert out["AAA"].status == "not_selected" and "daily limit" in out["AAA"].reason
+    # past the per-side limit: still a card, for the record only
+    assert out["AAA"].status == "card" and out["AAA"].record_only == "card_limit"
+    assert "record only: daily limit" in out["AAA"].reason and out["BBB"].record_only is None
     assert "|S| 0.20" in out["CCC"].reason
     assert "does not confirm" in out["DDD"].reason
     assert out["EEE"].reason == "evidence grade C"
@@ -292,9 +294,10 @@ def test_taken_limit_issues_every_card_until_trades_are_taken(cfg):
     assert day.cards == {1: 3}
     done = DayState(taken=2)
     d = decide([inp("DDD", 0.9)], market(), done, sc, cfg.vetoes, IST)[0]
-    assert d.status == "not_selected" and d.reason == "daily limit: 2 of 2 trades taken"
+    assert d.status == "card" and d.record_only == "trade_limit"
+    assert d.reason == "record only: daily limit, 2 of 2 trades taken" and done.cards == {}  # counts nothing
     one = decide([inp("DDD", 0.9)], market(), DayState(taken=1), sc, cfg.vetoes, IST)[0]
-    assert one.status == "card"
+    assert one.status == "card" and one.record_only is None
 
 
 def test_capital_pool_sizes_on_what_open_trades_leave(cfg):
@@ -303,7 +306,9 @@ def test_capital_pool_sizes_on_what_open_trades_leave(cfg):
     assert d.status == "card" and d.size.free == 300_000
     assert d.size.qty * d.plan.entry_high <= 300_000
     full = decide([inp("BBB", 0.8)], market(), DayState(deployed=499_990), sc, cfg.vetoes, IST)[0]
-    assert full.status == "vetoed" and full.reason == "capital: ₹499,990 of ₹500,000 in open trades"
+    # no capital free: a card for the record only, sized as if the pool were free
+    assert full.status == "card" and full.record_only == "capital" and full.size.qty > 1
+    assert full.reason == "record only: ₹499,990 of ₹500,000 in open trades" and full.size.free is None
     off = decide([inp("CCC", 0.8)], market(), DayState(deployed=499_990),
                  sc.model_copy(update={"capital_pool": False}), cfg.vetoes, IST)[0]  # fmt: skip
     assert off.status == "card" and off.size.free is None
@@ -472,7 +477,11 @@ async def test_day_state_recard(monkeypatch):
         NS(symbol="LATER", direction=1, status="expired", status_at=at + timedelta(minutes=5)),  # replay
         NS(symbol="CAN", direction=-1, status="cancelled", status_at=at - timedelta(minutes=9)),
         NS(symbol="WON", direction=1, status="target", status_at=at - timedelta(minutes=9)),
+        NS(symbol="REC", direction=-1, status="sl", status_at=at - timedelta(minutes=9),
+           record_only="capital"),  # fmt: skip
     ]
+    for c in cards:
+        c.record_only = getattr(c, "record_only", None)
 
     async def cards_as_of(*a, **k):
         return cards
@@ -484,7 +493,8 @@ async def test_day_state_recard(monkeypatch):
     monkeypatch.setattr(pipeline.repo, "taken_count", zero)
     monkeypatch.setattr(pipeline.repo, "deployed_value", zero)
     st = await pipeline.day_state(None, at.date(), at)
-    assert st.carded == {"LIVE", "LATER", "CAN", "WON"}  # expired / missed by now: free for a new card
+    assert st.carded == {"LIVE", "LATER", "CAN", "WON", "REC"}  # expired / missed by now: free for a new card
     assert st.per_symbol["EXP"] == 1 and st.cards == {1: 5, -1: 1}
+    assert st.stops == 0 and "REC" not in st.stopped  # a record-only stop is no trade's loss
     old = await pipeline.day_state(None, at.date(), at, recard=False)
     assert old.carded == {c.symbol for c in cards}

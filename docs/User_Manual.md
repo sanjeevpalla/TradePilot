@@ -423,7 +423,8 @@ The chip shows "preview · S as of HH:MM" before 09:05 (the list is not stored y
 | trailing stop after TP2+ | Back to the previous target after TP2 or later |
 | expired (no entry) | The zone was not reached within the 45 minutes |
 | missed | The zone was touched only before you could have acted (within your measured reaction delay after the card was sent) |
-| cancelled | No trade. The chip says why: **trend broke before the entry** (trend guard), **the day's trades were taken** (trade limit), or **no capital left in the pool** (at the fill). Telegram gives the same reason |
+| cancelled | No trade. The chip says why: **trend broke before the entry** (trend guard). Cards before 2026-12-22 may also say **the day's trades were taken** or **no capital left in the pool**: since then those cards are kept as record only (below). Telegram gives the same reason |
+| **record only** (extra chip) | The card came past the day's limits: the day's trades were already taken, or no capital was free in the pool. It is **not a trade**: do not take it. It is tracked to its natural end like any card (its status and R show what the plan did), is not sent to Telegram, takes no paper fill and holds no capital, and is left out of every trade count, the daily loss limit, the kill switch, Metrics, Reviews and the Journal. It is there for the History page and analysis. A card that was waiting when the limit filled turns record only, and Telegram says once "do not enter" |
 | 15:15 exit | Still open at the forced exit, closed at 15:15 |
 
 **Entry modes: what you may see while waiting.** With the live entry mode **follow + guard + confirm** (§20.4):
@@ -473,16 +474,17 @@ Click a row to see the **veto chips**: one per veto checked, in order. Green out
 
 ### 6.6 Card history (History page)
 
-**What.** Every live card ever issued, grouped by trading day, newest day first (the last 90 days by default). Each day shows its number of cards, how many won and lost, and the day's theoretical result. Click a card to open the full card as it looked on the Cards page, with its chart, lifecycle and journal.
+**What.** Every live card ever issued, record-only ones included, grouped by trading day, newest day first (the last 90 days by default). Each day shows its number of cards, how many won and lost, how many were record only, and the day's theoretical result (trades only). Click a card to open the full card as it looked on the Cards page, with its chart, lifecycle and journal.
 
 | Control | Use |
 |---|---|
 | **Stock** | Only cards for stocks whose symbol contains this text |
 | **All / Long / Short** | One side only |
 | **Result** | Won, Lost, No entry (expired, missed or cancelled) or Open (not closed yet) |
+| **Cards** | All, Trades, or Record only (cards past the day's limits, see §6.4) |
 | **From / To** | The date range, at most a year |
 
-The summary strip adds up the cards shown: days with cards, entered-and-closed cards with wins and losses, win rate, and the theoretical result before charges.
+The summary strip adds up the cards shown: days with cards, entered-and-closed cards with wins and losses, win rate, and the theoretical result before charges. These count trades only; record-only cards get their own tile with their combined R, so you can see what the signals past the limit would have added.
 
 **Explanation of the day.** After the market closes on a card's day (15:30 IST), and once the card has finished, opening it shows a detailed explanation above the card:
 
@@ -931,8 +933,8 @@ When confirming a link you can tick **also add an alias** and type it, so the al
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Daily card limit | taken | taken / per_side | **taken**: cards in any direction until the max trades are taken; **per_side**: N Long and N Short cards a day |
-| Trades taken a day | 2 | 1–10 | With "taken": once this many entries fill, waiting cards are cancelled and no new ones are issued |
-| Long and Short cards a day | 1 | 1–5 | With "per_side" |
+| Trades taken a day | 2 | 1–10 | With "taken": once this many entries fill, waiting cards and every new card are **record only**: tracked for History and analysis, never traded |
+| Long and Short cards a day | 1 | 1–5 | With "per_side"; cards past it are record only |
 | New card after one with no entry | on | — | A card that expired or was missed lets the stock get a new card |
 | Cards on one stock a day | 2 | 1–5 | Upper limit per stock |
 | Daily loss limit: stop-losses | 2 | 1–10 | Veto 2 stops new cards after this many stops today |
@@ -1163,7 +1165,7 @@ Vetoes 4, 9 and 10 can be switched off on the Settings page. Each veto's value i
 
 ### 20.5 Card limits and re-cards
 
-- **card_limit taken**: cards in any direction until **2 trades are taken** (a Kite or paper fill); waiting cards are then cancelled.
+- **card_limit taken**: cards in any direction until **2 trades are taken** (a Kite or paper fill). Every qualifying card after that, and every card still waiting then, is **record only**: issued and tracked to its natural end, but never sent to Telegram, filled or counted. A card with no capital free in the pool (when issued, or at the fill) is record only too. Record-only cards still pass every veto; they exist so the History page and later analysis see every signal the rules found, not just the first two.
 - A stock gets **one card at a time**. If its card **expired or was missed** with no entry, it may get a new card later, up to **2 cards per stock a day**. A card that was live, traded or cancelled still blocks the stock.
 
 ### 20.6 Lifecycle and theoretical R
@@ -1178,6 +1180,8 @@ The tracker runs over closed 1-minute candles. R uses the worst fill in the zone
 | target | every part at its target |
 | force_exit | parts booked, the rest at the 15:15 price |
 | expired, missed, cancelled | no trade (0, not counted as a trade) |
+
+A record-only card gets the same states and R, but it is never counted as a trade: History shows its R apart from the trades'.
 
 ### 20.7 Daily market bias
 

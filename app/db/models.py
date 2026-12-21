@@ -687,6 +687,8 @@ class TradeCard(Base):
     theoretical_r: Mapped[float | None] = mapped_column(Float)
     # cancelled before the entry: trend_guard / trade_limit / capital (None: not cancelled, or before 0029)
     cancel_reason: Mapped[str | None] = mapped_column(String(12))
+    # past the day's limits: tracked for the record only, never a trade (trade_limit / card_limit / capital)
+    record_only: Mapped[str | None] = mapped_column(String(12))
     why_draft: Mapped[str | None] = mapped_column(Text)
     replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
 
