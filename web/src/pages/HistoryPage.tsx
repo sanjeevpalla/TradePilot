@@ -39,6 +39,46 @@ function Stat({ label, value, color }: { label: string; value: string; color?: s
   );
 }
 
+/** The end-of-day explanation of a card: served once the market has closed on its day. */
+function Debrief({ id }: { id: number }) {
+  const q = useQuery({
+    queryKey: ["debrief", id],
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/cards/{card_id}/debrief", { params: { path: { card_id: id } } })),
+    staleTime: 10 * 60_000,
+  });
+  if (q.isLoading) return <Typography variant="body2" sx={{ opacity: 0.7 }}>Loading the day's explanation…</Typography>;
+  if (q.error) return <Alert severity="error">{q.error.message}</Alert>;
+  const d = q.data;
+  if (!d) return null;
+  if (!d.available) return <Alert severity="info">{d.note}</Alert>;
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>{d.headline}</Typography>
+      <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
+        {d.sections.map((sec) => (
+          <Box key={sec.title}>
+            <Typography variant="overline" sx={{ color: "text.secondary", lineHeight: 1.6 }}>{sec.title}</Typography>
+            <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+              {sec.items.map((it, i) => (
+                <Typography component="li" variant="body2" key={i} sx={{ mb: 0.25 }}>{it}</Typography>
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+      {d.takeaways.length > 0 && (
+        <Alert severity="info" icon={false} sx={{ mt: 2 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Takeaways</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+            {d.takeaways.map((t, i) => <Typography component="li" variant="body2" key={i}>{t}</Typography>)}
+          </Box>
+        </Alert>
+      )}
+    </Paper>
+  );
+}
+
 function Row({ e }: { e: Entry }) {
   const [open, setOpen] = useState(false);
   const c = e.card;
@@ -78,9 +118,10 @@ function Row({ e }: { e: Entry }) {
       <TableRow>
         <TableCell colSpan={14} sx={{ py: 0, borderBottom: open ? undefined : 0 }}>
           <Collapse in={open} unmountOnExit>
-            <Box sx={{ py: 1.5 }}>
+            <Stack spacing={1.5} sx={{ py: 1.5 }}>
+              <Debrief id={c.id} />
               <Card c={c} history />
-            </Box>
+            </Stack>
           </Collapse>
         </TableCell>
       </TableRow>
@@ -215,7 +256,7 @@ export function HistoryPage() {
         </Stack>
         <Typography variant="caption" sx={{ display: "block", mt: 1, opacity: 0.7 }}>
           Every live card, as if taken at the worst fill in the zone (equal parts at each target, SL trailing one
-          behind). Click a card for its chart, lifecycle and journal.
+          behind). Click a card for the day's explanation (after the close), its chart, lifecycle and journal.
           <Chip size="small" variant="outlined" label="before charges" sx={{ ml: 1 }} />
         </Typography>
       </Paper>

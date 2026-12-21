@@ -580,6 +580,21 @@ class PipelineRunOut(BaseModel):
     duration_ms: int | None
 
 
+class DebriefSection(BaseModel):
+    title: str
+    items: list[str]
+
+
+class CardDebrief(BaseModel):
+    """End-of-day explanation of a card (History page); ``available`` False before the close."""
+
+    available: bool
+    note: str = ""
+    headline: str = ""
+    sections: list[DebriefSection] = []
+    takeaways: list[str] = []
+
+
 class CardsToday(BaseModel):
     trading_day: date
     cards: list[TradeCardOut]

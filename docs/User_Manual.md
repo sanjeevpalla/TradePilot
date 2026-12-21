@@ -484,6 +484,19 @@ Click a row to see the **veto chips**: one per veto checked, in order. Green out
 
 The summary strip adds up the cards shown: days with cards, entered-and-closed cards with wins and losses, win rate, and the theoretical result before charges.
 
+**Explanation of the day.** After the market closes on a card's day (15:30 IST), and once the card has finished, opening it shows a detailed explanation above the card:
+
+| Section | What it says |
+|---|---|
+| **Why it was issued** | The setup, the news (S) and chart (T) scores, the grade and conviction, the reason written on the card, the market context (bias, regime, relative volume), and any warning signs (late, priced in, Low conviction) |
+| **The plan** | The zone, stop, targets and 1R, the size and what limited it (risk, capital, the pool share), and the entry and expiry times |
+| **What happened** | Each step with its time: entry, targets, stop, expiry or cancellation. A cancelled card names the reason; for the trend guard, the 5-minute candle and the line (VWAP or EMA21) it closed beyond. A card that expired says how close the price came to the zone. Your own fills and rupee P&L, if you journalled them |
+| **The rest of the day** | The day's high, low and close after the card was issued, the best move in R from the worst fill, the worst move against it, and when TP1 would have been reached |
+| **Other entry modes** | The same plan priced with every entry mode (gross R), with the live mode marked |
+| **Review** | The review's cause and notes, if the card was reviewed |
+
+A short **Takeaways** box ends it: for example "the idea was right: the price moved 4.4R in the card's direction, but there was no entry", "stopped out 9 min after the entry", or "entry mode market would have made +2.12R, against no trade for the live mode". Before the close, the panel says when the explanation will be ready.
+
 **Why.** The Cards page shows only today. History lets you look back at any day's cards exactly as they were issued, and see how they played out.
 
 **Limitations.** Days without a card are not listed. Replay cards are not shown. A past card has no **Seen** button: marking it seen later would record a false reaction time.

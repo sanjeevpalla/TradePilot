@@ -373,6 +373,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cards/{card_id}/debrief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Debrief
+         * @description Why the card was issued, what it planned, what happened and what the rest of the day did; built once
+         *     the market has closed for the card's day.
+         */
+        get: operations["debrief_api_v1_cards__card_id__debrief_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cards/{card_id}/seen": {
         parameters: {
             query?: never;
@@ -1496,6 +1517,34 @@ export interface components {
             /** Source */
             source: string;
         };
+        /**
+         * CardDebrief
+         * @description End-of-day explanation of a card (History page); ``available`` False before the close.
+         */
+        CardDebrief: {
+            /** Available */
+            available: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Headline
+             * @default
+             */
+            headline: string;
+            /**
+             * Sections
+             * @default []
+             */
+            sections: components["schemas"]["DebriefSection"][];
+            /**
+             * Takeaways
+             * @default []
+             */
+            takeaways: string[];
+        };
         /** CardEventOut */
         CardEventOut: {
             /**
@@ -1618,6 +1667,13 @@ export interface components {
             computed_at: string;
             /** Tables */
             tables: components["schemas"]["DatasetTable"][];
+        };
+        /** DebriefSection */
+        DebriefSection: {
+            /** Title */
+            title: string;
+            /** Items */
+            items: string[];
         };
         /** DecisionIn */
         DecisionIn: {
@@ -4104,6 +4160,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TradeCardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    debrief_api_v1_cards__card_id__debrief_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardDebrief"];
                 };
             };
             /** @description Validation Error */

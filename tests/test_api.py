@@ -151,6 +151,7 @@ async def test_login_and_read_endpoints(client):
     ).status_code == 422
     assert (await client.get("/api/v1/journal/trades", params={"day": "2001-01-01"})).json() == []
     assert (await client.get("/api/v1/cards/999999999/journal")).status_code == 404
+    assert (await client.get("/api/v1/cards/999999999/debrief")).status_code == 404
     assert (await client.put("/api/v1/cards/999999999/journal", json={"taken": True})).status_code == 404
     link = await client.post("/api/v1/journal/trades/kite/nope/link", json={"card_id": None})
     assert link.status_code == 404

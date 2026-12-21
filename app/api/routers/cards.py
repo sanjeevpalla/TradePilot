@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AppState, db, require_user, state
-from app.api.schemas import CandidateOut, CardsToday, PipelineRunOut, TradeCardOut
+from app.api.schemas import CandidateOut, CardDebrief, CardsToday, PipelineRunOut, TradeCardOut
 from app.db.repos import strategy as repo
+from app.delivery.debrief import card_debrief
 from app.intel.service import day_of
 
 router = APIRouter(tags=["cards"], dependencies=[Depends(require_user)])
@@ -36,6 +38,18 @@ async def card(card_id: int, session: AsyncSession = Depends(db)) -> TradeCardOu
     if c is None:
         raise HTTPException(404, f"card {card_id} not found")
     return TradeCardOut.model_validate(c, from_attributes=True)
+
+
+@router.get("/cards/{card_id}/debrief", response_model=CardDebrief)
+async def debrief(
+    card_id: int, st: AppState = Depends(state), session: AsyncSession = Depends(db)
+) -> CardDebrief:
+    """Why the card was issued, what it planned, what happened and what the rest of the day did; built once
+    the market has closed for the card's day."""
+    d = await card_debrief(session, st.cfg, card_id, st.clock.now())
+    if d is None:
+        raise HTTPException(404, f"card {card_id} not found")
+    return CardDebrief(**asdict(d))
 
 
 @router.post("/cards/{card_id}/seen", response_model=TradeCardOut)
