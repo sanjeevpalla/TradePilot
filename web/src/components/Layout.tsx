@@ -8,6 +8,7 @@ import {
 import { alpha } from "@mui/material/styles";
 import ViewAgendaOutlined from "@mui/icons-material/ViewAgendaOutlined";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
+import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
 import RateReviewOutlined from "@mui/icons-material/RateReviewOutlined";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
@@ -37,6 +38,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: "Trading",
     items: [
       { path: "/cards", label: "Cards", icon: <ViewAgendaOutlined />, hint: "Today's trade cards and candidates" },
+      { path: "/history", label: "History", icon: <HistoryOutlined />, hint: "Every card, by date" },
       { path: "/journal", label: "Journal", icon: <MenuBookOutlined />, hint: "What you took, from Kite" },
       { path: "/reviews", label: "Reviews", icon: <RateReviewOutlined />, hint: "Why each closed card won or lost" },
       { path: "/proposals", label: "Proposals", icon: <ScienceOutlined />, hint: "Champion and challengers" },

@@ -291,7 +291,7 @@ Every card is also priced "as if taken" by the tracker: entry at the worst fill 
 
 | Group | Pages | Use it for |
 |---|---|---|
-| **Trading** | Cards, Journal, Reviews, Proposals | Day-to-day trading decisions and their follow-up |
+| **Trading** | Cards, History, Journal, Reviews, Proposals | Day-to-day trading decisions and their follow-up |
 | **Analysis** | Metrics, Evaluation, Market, Sentiment, News, Events, Entities | Understanding results, the news and the data |
 | **System** | Settings, System | Configuring limits and checking the machinery |
 
@@ -470,6 +470,23 @@ Click a row to see the **veto chips**: one per veto checked, in order. Green out
 **Advantages.** Full transparency; the "If taken" column shows whether each veto is protecting you or blocking winners (summed up on the Metrics page).
 
 **Limitations.** "If taken" is filled only after 15:15. A candidate exists only for stocks with news sentiment; stocks moving on chart alone never appear.
+
+### 6.6 Card history (History page)
+
+**What.** Every live card ever issued, grouped by trading day, newest day first (the last 90 days by default). Each day shows its number of cards, how many won and lost, and the day's theoretical result. Click a card to open the full card as it looked on the Cards page, with its chart, lifecycle and journal.
+
+| Control | Use |
+|---|---|
+| **Stock** | Only cards for stocks whose symbol contains this text |
+| **All / Long / Short** | One side only |
+| **Result** | Won, Lost, No entry (expired, missed or cancelled) or Open (not closed yet) |
+| **From / To** | The date range, at most a year |
+
+The summary strip adds up the cards shown: days with cards, entered-and-closed cards with wins and losses, win rate, and the theoretical result before charges.
+
+**Why.** The Cards page shows only today. History lets you look back at any day's cards exactly as they were issued, and see how they played out.
+
+**Limitations.** Days without a card are not listed. Replay cards are not shown. A past card has no **Seen** button: marking it seen later would record a false reaction time.
 
 ---
 

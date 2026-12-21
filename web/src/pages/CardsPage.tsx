@@ -83,7 +83,9 @@ function Meta({ items }: { items: (string | null | false)[] }) {
   );
 }
 
-function Card({ c }: { c: Schemas["TradeCardOut"] }) {
+/** The full card. ``history``: a past card (Card history page), so no "Seen" button: marking it seen now
+ * would record a false reaction time (latency metrics). */
+export function Card({ c, history = false }: { c: Schemas["TradeCardOut"]; history?: boolean }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const seen = useMutation({
@@ -125,7 +127,7 @@ function Card({ c }: { c: Schemas["TradeCardOut"] }) {
         )}
         {c.seen_at ? (
           <Typography variant="caption" sx={{ opacity: 0.7 }}>seen {fmtIst(c.seen_at)}</Typography>
-        ) : (
+        ) : history ? null : (
           <Button size="small" variant="contained" onClick={() => seen.mutate()} disabled={seen.isPending}>
             Seen
           </Button>

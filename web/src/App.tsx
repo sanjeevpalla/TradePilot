@@ -12,6 +12,7 @@ import { SentimentPage } from "./pages/SentimentPage";
 import { MarketPage } from "./pages/MarketPage";
 import { CardsPage } from "./pages/CardsPage";
 import { JournalPage } from "./pages/JournalPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { ReviewsPage } from "./pages/ReviewsPage";
 import { EntitiesPage } from "./pages/EntitiesPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
@@ -38,6 +39,7 @@ export function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route path="/cards" element={<CardsPage />} />
+        <Route path="/history" element={<HistoryPage />} />
         <Route path="/journal" element={<JournalPage />} />
         <Route path="/reviews" element={<ReviewsPage />} />
         <Route path="/proposals" element={<ProposalsPage />} />
