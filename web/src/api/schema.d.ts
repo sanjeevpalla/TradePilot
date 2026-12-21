@@ -3401,6 +3401,8 @@ export interface components {
             exit_price?: number | null;
             /** Theoretical R */
             theoretical_r?: number | null;
+            /** Cancel Reason */
+            cancel_reason?: ("trend_guard" | "trade_limit" | "capital") | null;
         };
         /**
          * TradeLink

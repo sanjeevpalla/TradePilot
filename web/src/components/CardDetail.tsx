@@ -16,12 +16,19 @@ const CARD_STATUS_COLOR: Record<string, "default" | "info" | "success" | "error"
 const CARD_STATUS_TEXT: Record<string, string> = {
   new: "waiting for entry", triggered: "in the entry zone", target: "all targets hit", sl: "stopped out",
   break_even: "break-even after TP1", trail_stop: "trailing stop after TP2+", expired: "expired (no entry)",
-  missed: "missed (zone reached before you could act)", cancelled: "cancelled (trade limit or capital pool full)",
+  missed: "missed (zone reached before you could act)", cancelled: "cancelled (no entry)",
   force_exit: "15:15 exit",
 };
 const TP = /^tp(\d)$/;
+// why a card was cancelled before its entry (trade_card.cancel_reason)
+const CANCEL_TEXT: Record<string, string> = {
+  trend_guard: "cancelled: trend broke before the entry",
+  trade_limit: "cancelled: the day's trades were taken",
+  capital: "cancelled: no capital left in the pool",
+};
 
-export function cardStatusText(status: string): string {
+export function cardStatusText(status: string, reason?: string | null): string {
+  if (status === "cancelled" && reason && CANCEL_TEXT[reason]) return CANCEL_TEXT[reason];
   const m = TP.exec(status);
   if (m) {
     const k = Number(m[1]);
@@ -30,9 +37,9 @@ export function cardStatusText(status: string): string {
   return CARD_STATUS_TEXT[status] ?? status;
 }
 
-export function CardStatusChip({ status }: { status: string }) {
+export function CardStatusChip({ status, reason }: { status: string; reason?: string | null }) {
   const color = TP.test(status) ? "success" : (CARD_STATUS_COLOR[status] ?? "default");
-  return <Chip size="small" color={color} label={cardStatusText(status)} />;
+  return <Chip size="small" color={color} label={cardStatusText(status, reason)} />;
 }
 
 export const fmtR = (r: number | null | undefined) => (r == null ? "–" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
@@ -92,7 +99,7 @@ export function CardDetail({ c }: { c: Schemas["TradeCardOut"] }) {
             <Typography variant="body2">{fmtIst(c.approved_at)} · issued</Typography>
             {(j.data?.events ?? []).map((e) => (
               <Typography key={e.status} variant="body2">
-                {fmtIst(e.ts)} · {cardStatusText(e.status)}{e.price != null && ` at ${e.price}`}
+                {fmtIst(e.ts)} · {cardStatusText(e.status, c.cancel_reason)}{e.price != null && ` at ${e.price}`}
               </Typography>
             ))}
             {c.theoretical_r != null && (

@@ -110,6 +110,21 @@ async def _limits(s: AsyncSession, cfg: AppConfig, replay_id: int | None) -> _Li
     )
 
 
+CANCEL_NOTE = {
+    "trend_guard": "trend broke before the entry",
+    "trade_limit": "the day's trades were already taken",
+    "capital": "no capital left in the pool at the fill",
+}
+
+
+def cancel_reason(tr: Track, *, capital: bool, by_cutoff: bool, guarded: bool) -> str | None:
+    """Why ``tr`` is cancelled: the capital pool at the fill, the day's trade limit (cut-off), or the
+    trend guard while waiting; None when it is not cancelled."""
+    if tr.status != "cancelled":
+        return None
+    return "capital" if capital else "trade_limit" if by_cutoff else "trend_guard" if guarded else None
+
+
 def _card_values(tr: Track) -> dict:
     v: dict = {"status": tr.status}
     if tr.events:
@@ -235,10 +250,12 @@ async def track_cards(
         cut = daily_cutoff(entries, lim.max_taken) if taken_limit else None
         for c, lv, tr in tracked:
             guarded = live.guard and tr.status == "cancelled"  # the trend guard, before any limit
+            before = tr
             if c.id in no_room:
                 tr = cancelled(lv, no_room[c.id])
             else:
                 tr = apply_cutoff(lv, tr, cut, c.id, c.approved_at)
+            reason = cancel_reason(tr, capital=c.id in no_room, by_cutoff=tr is not before, guarded=guarded)
             if auto_take and paper_may_write(rows.get(c.id)) and (v := paper_journal(c, lv, tr)):
                 await repo.upsert_journal(s, c.id, t, **v)
             if not tr.events:
@@ -246,8 +263,10 @@ async def track_cards(
             new = set(await repo.add_events(s, c.id, tr.events))
             if not new:
                 continue
-            await repo.update_card(s, c.id, **_card_values(tr))
-            note = "trend broke before the entry" if guarded and tr.status == "cancelled" else ""
+            await repo.update_card(
+                s, c.id, **_card_values(tr), **({"cancel_reason": reason} if reason else {})
+            )
+            note = CANCEL_NOTE.get(reason or "", "")
             changes += [Change(c.id, c.symbol, st, ts, px, note if st == "cancelled" else "")
                         for ts, st, px in tr.events if st in new]  # fmt: skip
         changes += moved

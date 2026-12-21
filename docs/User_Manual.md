@@ -423,7 +423,7 @@ The chip shows "preview · S as of HH:MM" before 09:05 (the list is not stored y
 | trailing stop after TP2+ | Back to the previous target after TP2 or later |
 | expired (no entry) | The zone was not reached within the 45 minutes |
 | missed | The zone was touched only before you could have acted (within your measured reaction delay after the card was sent) |
-| cancelled | The day's trade limit was reached, the capital pool was full when it would have filled, or the trend guard cancelled it while waiting |
+| cancelled | No trade. The chip says why: **trend broke before the entry** (trend guard), **the day's trades were taken** (trade limit), or **no capital left in the pool** (at the fill). Telegram gives the same reason |
 | 15:15 exit | Still open at the forced exit, closed at 15:15 |
 
 **Entry modes: what you may see while waiting.** With the live entry mode **follow + guard + confirm** (§20.4):
@@ -1248,7 +1248,7 @@ Slippage 0.05% per side; brokerage 0.03% per order capped at ₹20; STT 0.025% o
 | Market bias "Risk-off" | India VIX up more than 10%, or S&P futures down more than 1.5% | The reason is on the bias panel; it clears at the next run after the move fades. A geopolitical flag alone shows "· warning only, not risk-off" |
 | "Geopolitics not checked (no LLM)" | LLM unavailable | Conviction is capped at Medium; check the Researcher tile for the LLM mode |
 | Card shows "template" next to the Why | The LLM was slow or its sentence used an unchecked fact | Nothing: the numbers are the same |
-| Card cancelled before entry | Trade limit reached, capital pool full, or the trend guard (trend broke) | See the lifecycle in "Chart & journal" |
+| Card cancelled before entry | The card's status names the cause: trend guard, trade limit or capital pool | See the lifecycle in "Chart & journal" |
 | Card "missed" | The zone was touched before you could have acted | Normal; your reaction time is on the Metrics latency table |
 | A stock's news isn't linked | Name not in the alias table | Entities page; add an alias when confirming |
 | Kite fill not in the journal | Outside the 90-min match window or a different stock | Journal → link the fill |

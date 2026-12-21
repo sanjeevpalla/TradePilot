@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.delivery.tracker import Levels, track
+from app.delivery.tracker import Levels, cancelled, track
 from tests.test_reaction import IST, B
 
 T0 = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
@@ -194,3 +194,14 @@ def test_fit_qty_cuts_to_the_capital_left():
     assert fit_qty(10, 5_000, 100.0) == 10  # room for all of it: unchanged
     assert fit_qty(10, 0, 100.0) == 0 and fit_qty(10, -500, 100.0) == 0  # pool full (or over)
     assert fit_qty(10, 5_000, 0.0) == 0
+
+
+def test_cancel_reason():
+    from app.delivery.tracking import cancel_reason
+
+    off = cancelled(LONG, T0)
+    live = track(LONG, [], T0)
+    assert cancel_reason(off, capital=True, by_cutoff=False, guarded=False) == "capital"
+    assert cancel_reason(off, capital=False, by_cutoff=True, guarded=True) == "trade_limit"  # the cut-off won
+    assert cancel_reason(off, capital=False, by_cutoff=False, guarded=True) == "trend_guard"
+    assert cancel_reason(live, capital=False, by_cutoff=False, guarded=False) is None

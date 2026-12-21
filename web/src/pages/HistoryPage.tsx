@@ -66,7 +66,7 @@ function Row({ e }: { e: Entry }) {
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{inr(c.sl)}</TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.targets.length ? inr(c.targets[0]) : "–"}</TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{c.qty.toLocaleString("en-IN")}</TableCell>
-        <TableCell><CardStatusChip status={c.status} /></TableCell>
+        <TableCell><CardStatusChip status={c.status} reason={c.cancel_reason} /></TableCell>
         <TableCell sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: rColor(c.theoretical_r) }}>
           {fmtR(c.theoretical_r)}
         </TableCell>

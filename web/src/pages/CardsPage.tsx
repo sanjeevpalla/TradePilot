@@ -119,7 +119,7 @@ export function Card({ c, history = false }: { c: Schemas["TradeCardOut"]; histo
           </Tooltip>
         )}
         <Box sx={{ flex: 1 }} />
-        <CardStatusChip status={c.status} />
+        <CardStatusChip status={c.status} reason={c.cancel_reason} />
         {c.theoretical_r != null && (
           <Typography sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums",
             color: c.theoretical_r > 0 ? "success.light" : c.theoretical_r < 0 ? "error.light" : "text.primary" }}>

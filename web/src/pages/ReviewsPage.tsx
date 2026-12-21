@@ -53,7 +53,7 @@ function ReviewCard({ r }: { r: Schemas["ReviewOut"] }) {
       <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }} useFlexGap>
         <Typography variant="h6" sx={{ fontWeight: 600 }}>{c.symbol}</Typography>
         <Typography>{c.direction > 0 ? "Long" : "Short"}</Typography>
-        <CardStatusChip status={c.status} />
+        <CardStatusChip status={c.status} reason={c.cancel_reason} />
         <Typography sx={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmtR(r.theoretical_r)}</Typography>
         <Chip size="small" variant="outlined" label={r.kind === "loss" ? "losing card: root cause" : "winning card: light review"} />
         <Typography variant="caption" sx={{ opacity: 0.7 }}>closed {c.closed_at ? fmtIst(c.closed_at) : "–"}</Typography>

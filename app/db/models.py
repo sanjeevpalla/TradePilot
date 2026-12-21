@@ -685,6 +685,8 @@ class TradeCard(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     exit_price: Mapped[float | None] = mapped_column(Float)
     theoretical_r: Mapped[float | None] = mapped_column(Float)
+    # cancelled before the entry: trend_guard / trade_limit / capital (None: not cancelled, or before 0029)
+    cancel_reason: Mapped[str | None] = mapped_column(String(12))
     why_draft: Mapped[str | None] = mapped_column(Text)
     replay_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("replay.id", ondelete="CASCADE"))
 

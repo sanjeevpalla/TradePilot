@@ -38,7 +38,7 @@ function Row({ e }: { e: Schemas["JournalEntry"] }) {
         <TableCell sx={{ fontWeight: 600 }}>{c.symbol}</TableCell>
         <TableCell>{c.direction > 0 ? "Long" : "Short"}</TableCell>
         <TableCell>{c.conviction}</TableCell>
-        <TableCell><CardStatusChip status={c.status} /></TableCell>
+        <TableCell><CardStatusChip status={c.status} reason={c.cancel_reason} /></TableCell>
         <TableCell sx={{ fontVariantNumeric: "tabular-nums" }}>{fmtR(c.theoretical_r)}</TableCell>
         <TableCell sx={{ whiteSpace: "nowrap" }}>
           {j?.taken == null ? "–" : j.taken ? "Taken" : "Skipped"}

@@ -25,7 +25,7 @@ STATUS_TEXT = {
     "trail_stop": "trailing stop hit: rest out at the previous target",
     "expired": "expired: entry not reached in time",
     "missed": "missed: the entry zone was reached before you could act",
-    "cancelled": "cancelled: the day's trades are taken, or no capital left in the pool, so no entry",
+    "cancelled": "cancelled before the entry: no trade",
     "force_exit": "15:15 forced exit",
 }
 CLOSED = ("target", "sl", "break_even", "trail_stop", "force_exit")
