@@ -23,6 +23,7 @@ from app.api.schemas import (
     SourceHealth,
     StrategyStatus,
 )
+from app.core.clock import IST
 from app.delivery import service as delivery
 from app.gatekeeper import service as gatekeeper
 from app.ingest import service as ingest
@@ -41,6 +42,9 @@ _datasets_cache: tuple[float, Datasets] | None = None
 async def health(st: AppState = Depends(state), session: AsyncSession = Depends(db)) -> Health:
     now = st.clock.now()
     trading = st.calendar.is_trading_now(now)
+    ist = now.astimezone(IST)
+    hours = st.calendar.market_hours(ist.date(), st.cfg.session.market_open, st.cfg.session.market_close)
+    market_open = hours is not None and hours[0] <= ist.time() < hours[1]
     stats = {r[0]: r for r in await ingest.recording_stats(session, now)}
     sources = []
     for h in await ingest.source_health(st.redis, st.cfg, st.settings):
@@ -69,7 +73,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
     dl = DeliveryStatus(**await delivery.status(session, st.redis, st.cfg, st.settings, now))
     bad = (
         any(s.status == "stale" for s in sources)
-        or (trading and feed.status == "down")
+        or (market_open and feed.status == "down")  # after the close the last status is stale, not a fault
         or backup.status in ("stale", "failed")
         or any(b.rejected_at is not None for b in brokers)
         or gk.status == "down"
@@ -83,6 +87,7 @@ async def health(st: AppState = Depends(state), session: AsyncSession = Depends(
         now=now,
         config_version=st.loaded.version,
         trading_day=trading,
+        market_open=market_open,
         tier=ingest.session_tier(now, trading, st.cfg),
         feed=feed,
         brokers=brokers,

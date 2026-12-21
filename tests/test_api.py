@@ -94,6 +94,7 @@ async def test_login_and_read_endpoints(client):
     assert h["status"] in ("ok", "degraded")
     assert {s["name"] for s in h["sources"]} >= {"nse_filings_json", "et_markets"}
     assert [b["broker"] for b in h["brokers"]] == ["kite", "fyers"]
+    assert isinstance(h["market_open"], bool) and (h["trading_day"] or not h["market_open"])
 
     news = (await client.get("/api/v1/news", params={"limit": 5})).json()
     assert len(news["items"]) <= 5

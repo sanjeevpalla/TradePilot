@@ -511,10 +511,23 @@ export function SystemPage() {
           </Typography>
         </Tile>
         <Tile title={h.feed.source === "fyers" ? "Market feed: Fyers backup" : "Kite market feed"}>
-          <StatusChip status={h.feed.status} />
-          <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
-            {h.feed.detail ?? (h.feed.at ? `since ${fmtIst(h.feed.at)}` : "not started")}
-          </Typography>
+          {h.market_open ? (
+            <>
+              <StatusChip status={h.feed.status} />
+              <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+                {h.feed.detail ?? (h.feed.at ? `since ${fmtIst(h.feed.at)}` : "not started")}
+              </Typography>
+            </>
+          ) : (
+            <>
+              <StatusChip status="unknown" label="market closed" />
+              <Typography variant="body2" sx={{ mt: 1, opacity: 0.8 }}>
+                {h.feed.at
+                  ? `last: ${h.feed.status}${h.feed.detail ? ` (${h.feed.detail})` : ""} at ${fmtIst(h.feed.at)}`
+                  : "not started"}
+              </Typography>
+            </>
+          )}
         </Tile>
         {h.brokers.map((b) => (
           <BrokerTile key={b.broker} b={b} />

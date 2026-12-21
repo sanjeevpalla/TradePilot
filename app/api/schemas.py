@@ -135,6 +135,7 @@ class Health(BaseModel):
     now: datetime
     config_version: str
     trading_day: bool
+    market_open: bool = False  # in market hours now (normal or special session): the feed must be up
     tier: str
     feed: FeedStatus
     brokers: list[BrokerSessionStatus]

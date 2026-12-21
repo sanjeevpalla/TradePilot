@@ -211,9 +211,9 @@ export function Layout() {
                 <>
                   <StatusChip status={health.data.status} label={`System ${health.data.status}`} />
                   <StatusChip
-                    status={health.data.trading_day ? health.data.feed.status : "unknown"}
+                    status={health.data.market_open ? health.data.feed.status : "unknown"}
                     label={
-                      !health.data.trading_day
+                      !health.data.market_open
                         ? "Market closed"
                         : `Feed ${health.data.feed.status}${health.data.feed.source === "fyers" ? " · Fyers backup" : ""}`
                     }

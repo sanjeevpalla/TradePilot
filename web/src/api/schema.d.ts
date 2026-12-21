@@ -2150,6 +2150,11 @@ export interface components {
             config_version: string;
             /** Trading Day */
             trading_day: boolean;
+            /**
+             * Market Open
+             * @default false
+             */
+            market_open: boolean;
             /** Tier */
             tier: string;
             feed: components["schemas"]["FeedStatus"];
